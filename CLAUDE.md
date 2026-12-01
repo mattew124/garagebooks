@@ -24,7 +24,9 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   and the suite must pass both ways (`TEST_TESLAMATE=0 .venv/bin/python -m pytest -q` is the plain run).
 - The app connects as TeslaMate's own database user and creates its `garagebooks` schema itself
   on start (`garagebooks/schema.sql`, idempotent, no setup scripts). It must only ever touch
-  `expenses.*` and read `cars`, `positions` and `charging_processes`. `scripts/provision-db.sh`
+  `garagebooks.*` and read `cars`, `positions` and `charging_processes`, with one exception: the Tesla invoice sync (`tesla.py`)
+  may set `charging_processes.cost` of a charge it matched, never any other column or table, and not at all while the
+  Tesla page's "Set the cost in TeslaMate" is off. `scripts/provision-db.sh`
   and `db/grants.sql` are the optional least-privilege path (`SKIP_MIGRATE=1`): keep them working.
 - Invoice files on disk go through `garagebooks/storage.py` (`LocalFolder`), which keeps every path inside
   `INVOICES_DIR`. Never open a path built from a request any other way, never create `INVOICES_DIR`

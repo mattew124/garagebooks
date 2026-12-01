@@ -14,6 +14,7 @@ nav = [
   { "Invoice folder on the server" = "local-folder.md" },
   { "Importing invoices" = "importing.md" },
   { "Invoices by email" = "mailbox.md" },
+  { "Tesla invoices and service history" = "tesla.md" },
   { "Reminders" = "reminders.md" },
   { "Notifications" = "notifications.md" },
   { "Scheduled jobs" = "scheduled-jobs.md" },

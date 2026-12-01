@@ -7,6 +7,16 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Tesla charging invoices and service history.** Connect your Tesla account (**Settings → Tesla**) and GarageBooks
+  downloads each charging invoice, keeps the PDF in the car's invoice folder, adds a charging expense for it, and sets the
+  cost of the matching TeslaMate charge to the invoiced amount; that expense is then held at 0.00 and linked to the
+  charge, so nothing counts twice. Finished service visits come in as Service expenses with the work done. Needs
+  `GARAGEBOOKS_ENCRYPTION_KEY`, a Tesla developer app and each car's VIN: see [Tesla invoices and service
+  history](docs/tesla.md). Thanks to deece's [tesla_invoice_downloader](https://github.com/deece/tesla_invoice_downloader)
+  for showing the way (no code is shared). Upgrade: pull the new image; the schema gains `tesla_*` tables and
+  `expense.teslamate_charge_id`. On the restricted database role, re-run `scripts/provision-db.sh` first: it now also grants
+  `UPDATE (cost)` on `charging_processes`, the only write to TeslaMate, used only while **Set the cost in TeslaMate** is on.
+
 - **Development:** `scripts/sweep.sh` reports, and with `--apply` removes, the worktrees, branches and dangling
   anonymous Docker volumes that merged work leaves behind. It is a dry run unless `--apply` is given. Nothing for
   installers to do.

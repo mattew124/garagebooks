@@ -1,0 +1,443 @@
+"""Tesla's Fleet API: charging invoices (and TeslaMate's cost) and service history.
+
+Tesla is FakeTesla, handed in as the transport, so these run offline and can see what would have been sent.
+Its records use invented values.
+"""
+
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
+
+import psycopg
+import pytest
+from cryptography.fernet import Fernet
+from psycopg.rows import dict_row
+
+from garagebooks import create_app, sources, tesla
+from tests.test_app import ORIGIN, category_id
+
+KEY = Fernet.generate_key().decode()
+VIN = "5YJ3E1EA7KF000000"
+PDF = b"%PDF-1.4 tesla invoice"
+STARTED = "2026-11-20T01:30:00Z"
+
+
+def session(sid="S1", start=STARTED, total="12.50", kwh="30.5", invoice="INV1", vin=VIN):
+    return {"sessionId": sid, "vin": vin, "chargeStartDateTime": start, "siteLocationName": "Example Supercharger",
+            "fees": [{"feeType": "CHARGING", "usageBase": kwh, "totalDue": total, "currencyCode": "AUD"},
+                     {"feeType": "PARKING", "usageBase": 0, "totalDue": "0", "currencyCode": "AUD"}],
+            "invoices": [{"contentId": invoice}] if invoice else []}
+
+
+class FakeTesla:
+    def __init__(self, sessions=(), visits=(), details=None):
+        self.sessions, self.visits, self.details = list(sessions), list(visits), details or {}
+        self.calls, self.refreshes, self.fail = [], 0, {}
+
+    def __call__(self, method, url, data=None, headers=None, timeout=60):
+        self.calls.append((method, url))
+        u = urlparse(url)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path.endswith("/oauth2/v3/token"):
+            form = {k: v[0] for k, v in parse_qs(data.decode()).items()}
+            if form["grant_type"] == "refresh_token":
+                if form["refresh_token"] != f"refresh-{self.refreshes}":
+                    return 400, b"{}"
+                self.refreshes += 1
+            return 200, json.dumps({"access_token": "access", "refresh_token": f"refresh-{self.refreshes}", "expires_in": 3600}).encode()
+        assert headers["Authorization"] == "Bearer access"
+        for path, status in self.fail.items():
+            if u.path.endswith(path):
+                return status, b""
+        if u.path.endswith("/dx/charging/history"):
+            size, page = int(q["pageSize"]), int(q["pageNo"])
+            mine = [s for s in self.sessions if q.get("vin") in (None, s["vin"])]
+            return 200, json.dumps({"data": mine[(page - 1) * size:page * size]}).encode()
+        if "/dx/charging/invoice/" in u.path:
+            return 200, PDF
+        if u.path.endswith("/service_history"):
+            return 200, json.dumps({"response": {"service_visits": self.visits, "pagination": {"next": None, "count": None, "pages": None}}}).encode()
+        if "/service_history/" in u.path:
+            return 200, json.dumps({"response": self.details[u.path.rsplit("/", 1)[1]]}).encode()
+        return 404, b""
+
+
+def fleet(fake):
+    return tesla.Fleet(KEY, fake, sleep=lambda s: None)
+
+
+# ---- reading Tesla's records ----------------------------------------------------------
+
+def test_charge_of_sums_the_fees():
+    c = tesla.charge_of(session())
+    assert c["amount"] == Decimal("12.50") and c["kwh"] == Decimal("30.500") and c["invoice"] == "INV1"
+    assert c["started_at"] == datetime(2026, 11, 20, 1, 30, tzinfo=UTC) and c["currency"] == "AUD"
+
+
+def test_charge_of_without_a_session_or_time_is_nothing():
+    assert tesla.charge_of({"chargeStartDateTime": STARTED}) is None
+    assert tesla.charge_of({"sessionId": "S1", "chargeStartDateTime": "not a date"}) is None
+
+
+def test_charge_without_fees_has_no_amount_rather_than_zero():
+    assert tesla.charge_of({"sessionId": "S1", "chargeStartDateTime": STARTED})["amount"] is None
+
+
+def test_records_of_finds_the_list_wherever_tesla_puts_it():
+    assert tesla.records_of([{"a": 1}]) == [{"a": 1}]
+    assert tesla.records_of({"response": [{"a": 1}]}) == [{"a": 1}]
+    assert tesla.records_of({"nothing": 1}) == []
+
+
+def test_visit_of_a_warranty_visit_costs_nothing():
+    v = tesla.visit_of({"service_visit_id": "V1", "completed_at": "2026-10-01T02:00:00Z", "visit_type": "mobile", "status": "delivered"},
+                       {"cost": None, "work_items": [{"description": "Replace cabin air filter", "pay_type": "warranty"}]})
+    assert v["amount"] == Decimal(0) and v["free"] and v["work"] == ["Replace cabin air filter"]
+
+
+# ---- the client -----------------------------------------------------------------------
+
+def test_client_pages_through_history_and_asks_for_the_vin():
+    fake = FakeTesla([session(f"S{i}", vin=VIN) for i in range(120)])
+    got = fleet(fake).charging_history("NA", "access", VIN)
+    assert len(got) == 120
+    assert all("fleet-api.prd.na.vn.cloud.tesla.com" in url and f"vin={VIN}" in url for _, url in fake.calls)
+
+
+def test_client_uses_the_eu_host_for_eu():
+    fake = FakeTesla([session()])
+    fleet(fake).charging_history("EU", "access")
+    assert "fleet-api.prd.eu.vn.cloud.tesla.com" in fake.calls[0][1]
+
+
+def test_client_waits_and_retries_when_rate_limited():
+    class Limited(FakeTesla):
+        def __call__(self, *a, **kw):
+            if not self.calls:
+                self.calls.append(("GET", "limited"))
+                return 429, b""
+            return super().__call__(*a, **kw)
+    assert fleet(Limited([session()])).charging_history("NA", "access") == [session()]
+
+
+def test_client_says_so_when_the_token_or_scope_is_refused():
+    fake = FakeTesla()
+    fake.fail = {"/history": 401}
+    with pytest.raises(tesla.SignInExpired):
+        fleet(fake).charging_history("NA", "access")
+    fake.fail = {"/history": 403}
+    with pytest.raises(tesla.TeslaError, match="scopes"):
+        fleet(fake).charging_history("NA", "access")
+
+
+def test_client_refuses_an_invoice_that_is_not_a_pdf():
+    class Html(FakeTesla):
+        def __call__(self, method, url, *a, **kw):
+            return (200, b"<html>") if "/invoice/" in url else super().__call__(method, url, *a, **kw)
+    with pytest.raises(tesla.TeslaError):
+        fleet(Html()).invoice_pdf("NA", "access", "INV1")
+
+
+def test_service_visits_are_kept_once_when_a_page_repeats_one():
+    visit = {"service_visit_id": "V1", "completed_at": "2026-10-01T02:00:00Z"}
+    assert len(fleet(FakeTesla(visits=[visit, visit])).service_visits("NA", "access", VIN)) == 1
+
+
+def test_service_visits_follow_next_until_it_is_null():
+    pages = {None: ({"service_visits": [{"service_visit_id": "V1"}], "pagination": {"next": 2}}),
+             "2": ({"service_visits": [{"service_visit_id": "V2"}], "pagination": {"next": None}})}
+
+    class Paged(FakeTesla):
+        def __call__(self, method, url, *a, **kw):
+            if "service_history" in url:
+                self.calls.append((method, url))
+                return 200, json.dumps({"response": pages[parse_qs(urlparse(url).query).get("page", [None])[0]]}).encode()
+            return super().__call__(method, url, *a, **kw)
+    assert [v["service_visit_id"] for v in fleet(Paged()).service_visits("NA", "access", VIN)] == ["V1", "V2"]
+
+
+# ---- syncing into the database --------------------------------------------------------
+
+@pytest.fixture()
+def car(admin):
+    admin.execute("UPDATE garagebooks.car SET vin = %s WHERE id = 1", (VIN,))
+    return 1
+
+
+def kept(admin):
+    """What the upload stand-in is asked to keep."""
+    calls = []
+
+    def upload(car_id, when, vendor, amount, pdf):
+        calls.append((car_id, when, vendor, amount, pdf))
+        return "invoice_path", f"/Charging/{len(calls)}.pdf"
+    upload.calls = calls
+    return upload
+
+
+NO_TESLAMATE = sources.TeslaMate()
+
+
+def sync(admin, fake, upload, teslamate=NO_TESLAMATE, write_cost=True):
+    return tesla.sync_charging(admin, fleet(fake), "NA", "access", upload, teslamate, write_cost)
+
+
+def test_a_charge_becomes_an_expense_with_its_invoice(admin, car):
+    up = kept(admin)
+    sync(admin, FakeTesla([session()]), up)
+    e = admin.execute("SELECT * FROM garagebooks.expense").fetchone()
+    assert e["amount"] == Decimal("12.50") and e["vendor"] == "Example Supercharger" and e["invoice_path"] == "/Charging/1.pdf"
+    assert e["category_id"] == category_id(admin, "Charging") and "30.500 kWh" in e["notes"] and "S1" in e["notes"]
+    assert up.calls[0][4] == PDF and up.calls[0][2] == "Example Supercharger"
+    link = admin.execute("SELECT * FROM garagebooks.tesla_charge").fetchone()
+    assert link["expense_id"] == e["id"] and link["invoice_id"] == "INV1"
+
+
+def test_a_charge_is_brought_in_once(admin, car):
+    fake, up = FakeTesla([session()]), kept(admin)
+    sync(admin, fake, up)
+    sync(admin, fake, up)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 1 and len(up.calls) == 1
+
+
+def test_a_deleted_expense_does_not_come_back(admin, car):
+    fake, up = FakeTesla([session()]), kept(admin)
+    sync(admin, fake, up)
+    admin.execute("DELETE FROM garagebooks.expense")
+    sync(admin, fake, up)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
+
+
+def test_no_invoice_folder_still_makes_the_expense(admin, car):
+    sync(admin, FakeTesla([session()]), lambda *a: None)
+    e = admin.execute("SELECT invoice_path, invoice_url FROM garagebooks.expense").fetchone()
+    assert e == {"invoice_path": None, "invoice_url": None}
+
+
+def test_a_failing_storage_does_not_lose_the_charge(admin, car):
+    def broken(*a):
+        raise OSError("disk full")
+    sync(admin, FakeTesla([session()]), broken)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 1
+
+
+def test_an_expense_already_entered_gets_the_invoice_not_a_twin(admin, car):
+    admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount) VALUES (1, %s, %s, 12.50)",
+                  (category_id(admin, "Charging"), datetime(2026, 11, 20, 2, 0, tzinfo=UTC)))
+    sync(admin, FakeTesla([session()]), kept(admin))
+    rows = admin.execute("SELECT invoice_path FROM garagebooks.expense").fetchall()
+    assert rows == [{"invoice_path": "/Charging/1.pdf"}]
+    assert admin.execute("SELECT expense_id FROM garagebooks.tesla_charge").fetchone()["expense_id"] is not None
+
+
+def test_a_free_session_makes_no_expense(admin, car):
+    sync(admin, FakeTesla([session(total="0.00")]), kept(admin))
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.tesla_charge").fetchone()["n"] == 1
+
+
+def test_a_car_without_a_vin_is_not_asked_about(admin):
+    fake = FakeTesla([session()])
+    sync(admin, fake, kept(admin))
+    assert not fake.calls
+
+
+def test_another_cars_session_is_ignored(admin, car):
+    sync(admin, FakeTesla([session(vin="5YJ3E1EA7KF999999")]), kept(admin))
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.tesla_charge").fetchone()["n"] == 0
+
+
+# ---- TeslaMate's cost -----------------------------------------------------------------
+
+TM = sources.TeslaMate(sources.OK, charging=True)
+
+
+def teslamate_charge(admin, start="2026-11-20 01:33:00", cost=None):
+    admin.execute("INSERT INTO positions (latitude, longitude, date, odometer, car_id) VALUES (0, 0, %s, 1000, 1)", (start,))
+    return admin.execute("INSERT INTO charging_processes (start_date, position_id, cost, car_id) "
+                         "VALUES (%s, (SELECT max(id) FROM positions), %s, 1) RETURNING id", (start, cost)).fetchone()["id"]
+
+
+@pytest.mark.teslamate
+def test_the_invoice_sets_teslamates_cost_and_the_expense_holds_it_at_zero(admin, car):
+    tm_id = teslamate_charge(admin, cost=Decimal("9.99"))
+    sync(admin, FakeTesla([session()]), kept(admin), TM)
+    assert admin.execute("SELECT cost FROM charging_processes WHERE id = %s", (tm_id,)).fetchone()["cost"] == Decimal("12.50")
+    e = admin.execute("SELECT amount, teslamate_charge_id, invoice_path, notes FROM garagebooks.expense").fetchone()
+    assert e["teslamate_charge_id"] == tm_id and e["amount"] == 0 and e["invoice_path"] == "/Charging/1.pdf"
+    assert "Invoiced 12.50" in e["notes"] and f"charge {tm_id}" in e["notes"] and "30.500 kWh" in e["notes"]
+    assert admin.execute("SELECT teslamate_charge_id, cost_set_at FROM garagebooks.tesla_charge").fetchone()["teslamate_charge_id"] == tm_id
+    # the charge is in the total once: TeslaMate's, not the expense's
+    admin.execute("SELECT garagebooks.build_ownership(true)")
+    assert admin.execute("SELECT charging_total FROM garagebooks.ownership WHERE car_id = 1").fetchone()["charging_total"] == Decimal("12.50")
+    assert sources.charging_cost(admin, TM, 1).value == Decimal("12.50")
+
+
+@pytest.mark.teslamate
+def test_a_charge_teslamate_has_not_logged_yet_is_matched_later(admin, car):
+    fake, up = FakeTesla([session()]), kept(admin)
+    sync(admin, fake, up, TM)
+    assert admin.execute("SELECT teslamate_charge_id FROM garagebooks.tesla_charge").fetchone()["teslamate_charge_id"] is None
+    tm_id = teslamate_charge(admin)
+    assert admin.execute("SELECT amount FROM garagebooks.expense").fetchone()["amount"] == Decimal("12.50")   # counted until TeslaMate has it
+    sync(admin, fake, up, TM)
+    assert admin.execute("SELECT cost FROM charging_processes WHERE id = %s", (tm_id,)).fetchone()["cost"] == Decimal("12.50")
+    assert admin.execute("SELECT amount FROM garagebooks.expense").fetchone()["amount"] == 0
+
+
+@pytest.mark.teslamate
+def test_a_charge_far_from_the_session_is_not_matched(admin, car):
+    tm_id = teslamate_charge(admin, start="2026-11-20 03:00:00", cost=Decimal("1.00"))
+    sync(admin, FakeTesla([session()]), kept(admin), TM)
+    assert admin.execute("SELECT cost FROM charging_processes WHERE id = %s", (tm_id,)).fetchone()["cost"] == Decimal("1.00")
+
+
+@pytest.mark.teslamate
+def test_two_equally_close_charges_are_not_guessed_between(admin, car):
+    a = teslamate_charge(admin, start="2026-11-20 01:25:00")
+    b = teslamate_charge(admin, start="2026-11-20 01:35:00")
+    sync(admin, FakeTesla([session()]), kept(admin), TM)
+    assert [r["cost"] for r in admin.execute("SELECT cost FROM charging_processes WHERE id IN (%s, %s)", (a, b))] == [None, None]
+
+
+@pytest.mark.teslamate
+def test_with_the_setting_off_teslamate_is_left_alone_and_the_expense_counts(admin, car):
+    tm_id = teslamate_charge(admin)
+    sync(admin, FakeTesla([session()]), kept(admin), TM, write_cost=False)
+    assert admin.execute("SELECT cost FROM charging_processes WHERE id = %s", (tm_id,)).fetchone()["cost"] is None
+    e = admin.execute("SELECT amount, teslamate_charge_id FROM garagebooks.expense").fetchone()
+    assert e == {"amount": Decimal("12.50"), "teslamate_charge_id": None}
+
+
+@pytest.mark.teslamate
+def test_the_app_role_may_set_only_the_cost(pg, admin):
+    with psycopg.connect(pg.app_url, autocommit=True) as conn:
+        conn.execute("UPDATE public.charging_processes SET cost = 1 WHERE false")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("UPDATE public.charging_processes SET car_id = 2 WHERE false")
+
+
+# ---- service history ------------------------------------------------------------------
+
+VISIT = {"service_visit_id": "V1", "completed_at": "2026-10-01T02:00:00Z", "status": "delivered", "visit_type": "service_center"}
+DETAIL = {"V1": {**VISIT, "currency": "AUD", "cost": {"subtotal": "100.00", "tax": "10.00", "total": "110.00", "paid": "110.00", "due": "0.00"},
+                 "work_items": [{"correction_code": "X1", "description": "Replace cabin air filter and wiper blades", "pay_type": "customer_pay"}]}}
+
+
+def service(admin, fake):
+    return tesla.sync_service(admin, fleet(fake), "NA", "access")
+
+
+def test_a_service_visit_becomes_a_service_expense(admin, car):
+    service(admin, FakeTesla(visits=[VISIT], details=DETAIL))
+    e = admin.execute("SELECT e.*, c.name AS category FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id").fetchone()
+    assert e["category"] == "Service" and e["amount"] == Decimal("110.00") and e["vendor"] == "Tesla Service Centre"
+    assert "V1" in e["notes"] and "cabin air filter" in e["notes"]
+    assert e["occurred_at"] == datetime(2026, 10, 1, 2, 0, tzinfo=UTC)
+
+
+def test_the_service_items_the_work_names_are_ticked(admin, car):
+    service(admin, FakeTesla(visits=[VISIT], details=DETAIL))
+    names = [r["item"] for r in admin.execute("SELECT item FROM garagebooks.expense_service")]
+    assert names == ["Cabin air filter"]
+
+
+def test_a_warranty_visit_is_recorded_at_nothing(admin, car):
+    detail = {"V1": {**DETAIL["V1"], "cost": None, "currency": "AUD"}}
+    service(admin, FakeTesla(visits=[VISIT], details=detail))
+    e = admin.execute("SELECT amount, notes FROM garagebooks.expense").fetchone()
+    assert e["amount"] == 0 and "no charge" in e["notes"]
+
+
+def test_a_visit_is_brought_in_once(admin, car):
+    fake = FakeTesla(visits=[VISIT], details=DETAIL)
+    service(admin, fake)
+    service(admin, fake)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 1
+
+
+# ---- the page and the sign-in ---------------------------------------------------------
+
+@pytest.fixture()
+def web(pg, admin, monkeypatch):
+    monkeypatch.delenv("BASE_PATH", raising=False)
+    monkeypatch.setenv("APP_TZ", "Australia/Brisbane")
+    monkeypatch.setenv("GARAGEBOOKS_ENCRYPTION_KEY", KEY)
+    fake = FakeTesla([session()], [VISIT], DETAIL)
+    app = create_app(connect=lambda: psycopg.connect(pg.app_url, row_factory=dict_row), tesla_transport=fake)
+    app.testing = True
+    app.fake = fake
+    return app.test_client(), fake
+
+
+def connect_tesla(client):
+    client.post("/tesla/credentials", headers=ORIGIN, data={"client_id": "client-id-123", "client_secret": "s3cret", "region": "NA"})
+    page = client.post("/tesla/connect", headers=ORIGIN)
+    url = [u for u in page.get_data(as_text=True).split('"') if u.startswith("https://auth.tesla.com")][0].replace("&amp;", "&")
+    q = parse_qs(urlparse(url).query)
+    return client.get("/tesla/callback", query_string={"code": "abc", "state": q["state"][0]}), q
+
+
+def test_the_page_says_how_to_turn_it_on_without_the_key(pg, admin, monkeypatch):
+    monkeypatch.delenv("GARAGEBOOKS_ENCRYPTION_KEY", raising=False)
+    monkeypatch.delenv("EXPENSES_ENCRYPTION_KEY", raising=False)
+    app = create_app(connect=lambda: psycopg.connect(pg.app_url, row_factory=dict_row))
+    app.testing = True
+    page = app.test_client().get("/tesla")
+    assert page.status_code == 200 and b"GARAGEBOOKS_ENCRYPTION_KEY" in page.data
+    assert app.test_client().post("/tesla/connect", headers=ORIGIN).status_code == 404
+
+
+def test_sign_in_stores_the_refresh_token_encrypted(web, admin):
+    client, fake = web
+    r, q = connect_tesla(client)
+    assert r.status_code == 303
+    assert q["client_id"] == ["client-id-123"] and q["redirect_uri"] == ["http://localhost/tesla/callback"]
+    assert "vehicle_charging_cmds" in q["scope"][0] and "offline_access" in q["scope"][0]
+    row = admin.execute("SELECT * FROM garagebooks.tesla_account").fetchone()
+    assert "refresh-0" not in row["refresh_token"] and "s3cret" not in row["client_secret"] and row["auth_state"] is None
+
+
+def test_a_callback_from_another_browser_is_refused(web, admin):
+    client, _ = web
+    client.post("/tesla/credentials", headers=ORIGIN, data={"client_id": "client-id-123", "client_secret": "s", "region": "NA"})
+    client.post("/tesla/connect", headers=ORIGIN)
+    client.delete_cookie("tesla_sign_in")
+    assert client.get("/tesla/callback", query_string={"code": "abc", "state": "guess"}).status_code == 400
+    assert admin.execute("SELECT refresh_token FROM garagebooks.tesla_account").fetchone()["refresh_token"] is None
+
+
+def test_the_sync_button_brings_both_in_and_rotates_the_refresh_token(web, admin, car):
+    client, fake = web
+    connect_tesla(client)
+    page = client.post("/tesla/sync", headers=ORIGIN)
+    assert page.status_code == 200 and b"1 new charges" in page.data and b"1 new service visits" in page.data
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 2
+    assert fake.refreshes == 1 and "refresh-1" == tesla.Fleet(KEY).decrypt(
+        admin.execute("SELECT refresh_token FROM garagebooks.tesla_account").fetchone()["refresh_token"])
+
+
+def test_a_refused_sign_in_is_recorded_and_said(web, admin, car):
+    client, fake = web
+    connect_tesla(client)
+    fake.refreshes = 5          # Tesla no longer knows the stored token
+    page = client.post("/tesla/sync", headers=ORIGIN)
+    assert b"no longer accepts" in page.data
+    assert admin.execute("SELECT signin_lost_at FROM garagebooks.tesla_account").fetchone()["signin_lost_at"] is not None
+
+
+def test_disconnect_keeps_what_was_brought_in(web, admin, car):
+    client, _ = web
+    connect_tesla(client)
+    client.post("/tesla/sync", headers=ORIGIN)
+    client.post("/tesla/disconnect", headers=ORIGIN)
+    assert admin.execute("SELECT refresh_token FROM garagebooks.tesla_account").fetchone()["refresh_token"] is None
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 2
+
+
+def test_the_jobs_do_nothing_until_tesla_is_connected(web, admin):
+    client, _ = web
+    scheduler = client.application.extensions["scheduler"]
+    assert {"tesla_charging", "tesla_service"} <= set(scheduler.jobs)
+    assert scheduler.jobs["tesla_charging"].run(admin) == "no Tesla connected"
