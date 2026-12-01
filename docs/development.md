@@ -25,13 +25,22 @@ the `empty_db` fixture for one about a database with no TeslaMate, which then ru
 never queries TeslaMate's tables itself: it asks `garagebooks/sources.py` ("which cars?", "what was the
 odometer?", "what did charging cost?") and handles "no answer".
 
+## Where the pages are
+
+`create_app` (`garagebooks/__init__.py`) only wires things together. `wiring.py` sets up the database, TeslaMate,
+the invoice storages, the template helpers and the request hooks; `schedule.py` adds the scheduled jobs. Each area's
+pages are one module of `garagebooks/routes/` with a `register(app, ctx)`. A view takes the application context
+(`ctx`: `ctx.connect()`, `ctx.tz`, `ctx.teslamate()` and so on, see `routes/context.py`) as its first argument and is
+put on the app with `@routes.get(...)` / `@routes.post(...)`, so endpoint names stay plain for `url_for`. Keep a view
+short: reading the form, checking it and saving are separate functions, because the lint caps a function's branches.
+
 ## Reuse before you build
 
 A second page that shows something an existing page already shows uses that page's code, not a copy that
 drifts. Before writing a list, a form, a filter, a table or a query, look for the one that exists, and extend
 it so both places use it. For example, the expense list (its filters, sort links, rows and tiles, and the live
 filtering in `app.js`) is the partial `templates/_expense_list.html`, built by `list_context()` in
-`garagebooks/__init__.py`: the All page and the Claims page both render it, and a new filter (a car, say) is
+`garagebooks/routes/expenses.py`: the All page and the Claims page both render it, and a new filter (a car, say) is
 added there once and appears on both. Put a new column or state behind a flag that the partial's callers set,
 the way `ledger` adds the claim column. If the existing code can't do what you need without bending it out of
 shape, change it first, in its own commit, then use it. Reviewers will ask where the duplicate came from.
