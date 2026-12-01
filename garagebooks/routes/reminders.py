@@ -59,11 +59,11 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         items = open_items(ctx, conn)
         done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
-        page = reminder_form_context(ctx, conn)
+        form = reminder_form_context(ctx, conn)
     return render_template("reminders.html", items=items, resolved=done, page=page,
                            pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
-                           message=MESSAGES.get(request.args.get("msg", "")), **page), status
+                           message=MESSAGES.get(request.args.get("msg", "")), **form), status
 
 
 @routes.get("/reminders")
