@@ -165,16 +165,14 @@ def test_a_bracket_out_of_order_is_an_error():
         ato.parse_resident(bad)
 
 
-def test_a_tax_figure_that_does_not_add_up_is_an_error():
-    # $4,020 is what the 15c bracket accumulates by $45,000; any other figure means a misread page
-    bad = RESIDENT.replace("$4,020 plus 30c", "$9,999 plus 30c")
+@pytest.mark.parametrize("old,new", [
+    ("$4,020 plus 30c", "$9,999 plus 30c"),           # $4,020 is what the 15c bracket accumulates by $45,000
+    ("15c for each", "150c for each")],               # not a percentage
+    ids=["tax-figure-does-not-add-up", "rate-is-not-a-percentage"])
+def test_a_misread_page_is_an_error(old, new):
+    assert old in RESIDENT
     with pytest.raises(ato.RatesError):
-        ato.parse_resident(bad)
-
-
-def test_a_rate_that_is_not_a_percentage_is_an_error():
-    with pytest.raises(ato.RatesError):
-        ato.parse_resident(RESIDENT.replace("15c for each", "150c for each"))
+        ato.parse_resident(RESIDENT.replace(old, new))
 
 
 # ---- putting it together ---------------------------------------------------------
