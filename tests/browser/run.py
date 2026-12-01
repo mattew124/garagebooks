@@ -1227,6 +1227,18 @@ def test_settings_file_name_defaults_can_be_edited(page):
     shot(page, "settings-phone")
 
 
+def test_tesla_page(page):
+    """The Tesla page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
+    page.goto(UI)
+    page.get_by_role("button", name="Menu").click()      # the page is phone-sized here
+    page.locator("header").get_by_role("link", name="Tesla", exact=True).first.click()
+    page.wait_for_url(re.compile(re.escape(UI + "tesla") + r"(\?.*)?$"))
+    assert page.locator("h1").text_content() == "Tesla", page.locator("h1").text_content()
+    text = page.locator("main").inner_text()
+    assert "GARAGEBOOKS_ENCRYPTION_KEY" in text or "Client ID" in text, text
+    shot(page, "tesla-page")
+
+
 def test_settings_lists_the_scheduled_jobs(page):
     """Settings > Scheduled jobs: each built-in job with how often it runs and how its last run went. Read-only."""
     page.goto(UI + "settings")
@@ -1234,7 +1246,7 @@ def test_settings_lists_the_scheduled_jobs(page):
     assert section.locator("h2").text_content() == "Scheduled jobs", section.locator("h2").text_content()
     assert section.locator("#jobs-where").inner_text().strip(), "it says where the jobs run"
     names = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.job)")
-    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "teslamate"], names
+    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "tesla_charging", "tesla_service", "teslamate"], names
     states = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.state)")
     assert set(states) <= {"never", "ok", "failed", "running"}, states
     assert "every hour" in section.locator('li[data-job="teslamate"]').inner_text()
@@ -2479,6 +2491,7 @@ def main():
         step("OneDrive page and upload field", test_onedrive_page, page)
         step("a PDF dropped on the form is chosen and read", test_pdf_can_be_dropped_on_the_form, page)
         step("file name settings start from the real defaults", test_settings_file_name_defaults_can_be_edited, page)
+        step("Tesla page opens from the Settings menu", test_tesla_page, page)
         step("Settings lists the scheduled jobs", test_settings_lists_the_scheduled_jobs, page)
         step("Connect OneDrive goes to Microsoft", test_connect_reaches_microsoft, page)
         step("folder browser (read-only)", test_folder_browser, page)
