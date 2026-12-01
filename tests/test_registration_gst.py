@@ -41,9 +41,12 @@ def test_the_gst_and_payment_references_are_read_from_a_registration_notice():
     assert (got["bpay_biller_code"], got["bpay_ref"]) == ("12345", "9876 5432 1098")
 
 
-def test_a_notice_with_no_gst_line_leaves_it_empty_rather_than_guessing():
-    text = NOTICE.replace("   GST included in CTP insurance premium     $18.18\n", "")
-    assert invoices.propose("", "x.pdf", text, CATS)["gst_amount"] is None
+@pytest.mark.parametrize("old, new", [
+    ("   GST included in CTP insurance premium     $18.18\n", ""),     # no GST line: empty, not a guess
+    ("$18.18", "$900.00"),                                              # more than the total: not used
+], ids=["no-gst-line", "gst-over-the-total"])
+def test_a_gst_that_is_missing_or_impossible_is_left_empty(old, new):
+    assert invoices.propose("", "x.pdf", NOTICE.replace(old, new), CATS)["gst_amount"] is None
 
 
 def test_other_documents_read_no_gst_or_references():
@@ -51,11 +54,6 @@ def test_other_documents_read_no_gst_or_references():
     got = invoices.propose("", "x.pdf", text, CATS)
     assert got["category"] == "Tyres" or got["category"] is None
     assert (got["gst_amount"], got["card_payment_ref"], got["bpay_biller_code"], got["bpay_ref"]) == (None, None, None, None)
-
-
-def test_a_gst_that_is_more_than_the_total_is_not_used():
-    text = NOTICE.replace("$18.18", "$900.00")
-    assert invoices.propose("", "x.pdf", text, CATS)["gst_amount"] is None
 
 
 # ---- the database ---------------------------------------------------------------------------
@@ -292,8 +290,7 @@ def test_no_online_reference_means_none_not_the_customer_or_bpay_reference():
 
 def test_a_gst_of_the_whole_ctp_premium_is_never_taken():
     text = LAYOUT.replace("incl GST of $20.00", "").replace("incl GST of $10.00", "")
-    assert invoices.propose("", "x.pdf", text, CATS)["gst_amount"] in (None, D("10.00"), D("20.00"))
-    assert invoices.propose("", "x.pdf", text, CATS)["gst_amount"] not in (D("400.00"), D("200.00"))
+    assert invoices.propose("", "x.pdf", text, CATS)["gst_amount"] is None       # not the premium's 200.00 or 400.00
 
 
 # ---- the references belong to registrations only --------------------------------------------------
