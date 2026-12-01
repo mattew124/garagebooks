@@ -106,11 +106,7 @@ def test_how_often_is_said_in_words(every, words):
     assert jobtext.every_in_words(every) == words
 
 
-# ---- with TeslaMate present, absent and held back -------------------------------------------------
-
-def test_the_section_is_there_with_teslamate_present(pg, clean, monkeypatch):
-    assert 'id="scheduled-jobs"' in start(pg.app_url, monkeypatch).get("/settings").data.decode()
-
+# ---- with TeslaMate absent and held back (present: the tests above) -------------------------------------------------
 
 def test_the_section_is_there_with_no_teslamate_at_all(empty_db, monkeypatch):
     page = start(empty_db, monkeypatch, real=True).get("/settings").data.decode()
