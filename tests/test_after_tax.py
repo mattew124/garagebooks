@@ -606,7 +606,7 @@ def test_the_panels_are_left_out_unless_asked_for():
     plain = dashboard.render("UTC", "", after_tax=False)
     assert not set(AFTER_TAX_PANELS) & set(panel_titles(plain))
     shipped = json.loads(dashboard.SOURCE.read_text())
-    assert [p for p in plain["panels"]] == [p for p in shipped["panels"] if p["title"] not in dashboard.AFTER_TAX_PANELS]
+    assert list(plain["panels"]) == [p for p in shipped["panels"] if p["title"] not in dashboard.AFTER_TAX_PANELS]
 
 
 def test_the_app_writes_the_panels_only_with_a_rate_and_a_lease_and_rewrites_when_either_changes(empty_db, monkeypatch, tmp_path):

@@ -241,7 +241,7 @@ def wheels_in(subtypes):
     """The wheels aCar's sub-types say were done, or None: 'Brakes (rear)' is the rear pair, and all of Tire A
     to D is all four (which wheel each letter is, aCar doesn't say, so fewer of them say nothing)."""
     lower = {s.strip().lower() for s in subtypes}
-    if TYRE_POSITIONS <= lower:
+    if lower >= TYRE_POSITIONS:
         return ["FL", "FR", "RL", "RR"]
     got = set()
     for name in lower:
@@ -314,14 +314,12 @@ def parse(data, vehicle=None, fill_ups=True):
     meta_header, meta_rows = tables.get("Metadata", ([], []))
     date_format = (_reader(meta_header)(meta_rows[0], "Date Format") if meta_rows else "") or DEFAULT_DATE_FORMAT
 
-    vehicles = []
     header, rows = tables.get("Vehicles", ([], []))
     get = _reader(header)
-    for row in rows:
-        if get(row, "Name"):
-            vehicles.append({"name": get(row, "Name"), "make": get(row, "Make"), "model": get(row, "Model"),
-                             "year": get(row, "Year"), "body_type": get(row, "Body Type"), "vin": get(row, "VIN"),
-                             "engine": get(row, "Engine"), "kind": guess_kind(get(row, "Engine"))})
+    vehicles = [{"name": get(row, "Name"), "make": get(row, "Make"), "model": get(row, "Model"),
+                 "year": get(row, "Year"), "body_type": get(row, "Body Type"), "vin": get(row, "VIN"),
+                 "engine": get(row, "Engine"), "kind": guess_kind(get(row, "Engine"))}
+                for row in rows if get(row, "Name")]
 
     left_out, records = Counter(), []
 

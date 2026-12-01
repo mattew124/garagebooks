@@ -185,7 +185,6 @@ def next_reminder(reminder, resolved_on, odometer_km):
 
 # ---- what is due, for the pages -----------------------------------------------------------
 
-KINDS = {"reminder": "Reminder", "registration": "Registration", "lease_end": "Lease"}
 
 
 def due_items(conn, teslamate, today, now, car_id=None):

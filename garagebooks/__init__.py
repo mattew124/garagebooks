@@ -29,6 +29,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import acar, ato, claims as claim_lib, dashboard, db, docinfo, drivestore, fuel, geocode, icons, invoices, jobs, jobtext, lease, leaseform, logs, notices, notify, onedrive, outlook, reminders, sources, storage, tax, updates, validation
+import contextlib
 
 log = logging.getLogger("garagebooks.app")
 
@@ -857,10 +858,8 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
         if car:
             view["car"] = car
         for key in ("from", "to"):
-            try:
+            with contextlib.suppress(ValueError):
                 view[key] = date.fromisoformat(request.values.get(key, "")).isoformat()
-            except ValueError:
-                pass
         if connector is not None and request.values.get("state") in LIST_STATES:
             view["state"] = request.values["state"]
         return view
@@ -1667,9 +1666,9 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
         state = teslamate(conn)
         # Each car's odometer now, so a standard reminder's first due reading can be worked out on the page.
         odometers = {c["id"]: sources.odometer_at(conn, state, c["id"], now) for c in cars}
-        return dict(cars=cars, categories=db.categories(conn), item_choices=db.service_items(conn), lead_days=reminders.DEFAULT_LEAD_DAYS,
-                    lead_km=reminders.DEFAULT_LEAD_KM, standard=reminders.STANDARD,
-                    odometers={k: v.km for k, v in odometers.items() if v}, today_iso=now.date().isoformat())
+        return {"cars": cars, "categories": db.categories(conn), "item_choices": db.service_items(conn), "lead_days": reminders.DEFAULT_LEAD_DAYS,
+                    "lead_km": reminders.DEFAULT_LEAD_KM, "standard": reminders.STANDARD,
+                    "odometers": {k: v.km for k, v in odometers.items() if v}, "today_iso": now.date().isoformat()}
 
     def render_reminders(errors=None, values=None, status=200):
         page = max(request.args.get("page", 1, type=int) or 1, 1)
@@ -2006,10 +2005,8 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
                                 notice=notice, status=502)
         reference = claim_lib.text(reply.body.get("reference"), 200)
         health = {}
-        try:
+        with contextlib.suppress(claim_lib.ConnectorError):
             health = connector.health().body
-        except claim_lib.ConnectorError:
-            pass
         provider = claim_lib.text(health.get("provider"), 100) or claim_lib.text(reply.body.get("provider"), 100) or "provider"
         # A renewal's fields (the licence number, the payment references) are sent and never kept: only how it went.
         kept_fields = {"method": "renewal"} if method == "renewal" else fields

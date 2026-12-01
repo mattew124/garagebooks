@@ -12,6 +12,7 @@ import sys
 import time
 
 from playwright.sync_api import expect, sync_playwright
+import contextlib
 
 BASE = os.environ.get("BASE_PATH", "/garagebooks-dev")
 UI = f"http://garagebooks-dev:8080{BASE}/"
@@ -2420,10 +2421,8 @@ def test_claims(page):
         page.goto(UI)
         expect(page.locator("tbody tr", has_text=MARKER).locator("a.claim-link")).to_have_count(1)
     finally:
-        try:
+        with contextlib.suppress(Skip):
             fake_connector(page)
-        except Skip:
-            pass
         remove_marked(page)
 
 

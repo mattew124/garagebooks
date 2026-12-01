@@ -1420,11 +1420,10 @@ def history_since(conn, tz, today, margin_days=90, full=False):
 def sync_state(conn):
     """-> the one provider_sync row (state, started_at, finished_at, outcome, message, since). 'running' for more
     than half an hour counts as dead."""
-    row = conn.execute(
+    return conn.execute(
         "SELECT state, started_at, finished_at, outcome, message, since,"
         " (state = 'running' AND started_at > now() - interval '30 minutes') AS running"
         " FROM garagebooks.provider_sync WHERE id = 1").fetchone()
-    return row
 
 
 def begin_sync(conn, since):

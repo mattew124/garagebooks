@@ -5,20 +5,42 @@ target-version = "py314"
 extend-exclude = [".dev", ".claude"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP"]
+select = [
+    "E", "F", "W", "B", "UP",
+    "C90",     # McCabe complexity (max-complexity below)
+    "SIM",     # simplifications: nested ifs, needless else, try/except/pass
+    "C4",      # comprehensions instead of list()/dict() calls
+    "PERF",    # loops that should be comprehensions
+    "PIE",     # redundant pass, spread, range
+    "RET",     # needless assignments and returns
+    "PLR0912", "PLR0915",    # too many branches / statements in one function
+]
 ignore = [
     "E501",   # long lines: the code isn't wrapped to a fixed width
     "UP017",  # datetime.UTC alias: modernise once the open pull requests have merged
 ]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-branches = 15
+max-statements = 60
+
 [tool.ruff.lint.per-file-ignores]
 # Test modules import each other's fixtures (client, admin, ...) and use them by name.
 # E401/E702/E731/E741 are style nits in test files the open pull requests are still editing:
 # tidy them (and drop these four) once the queue has merged.
-"tests/*" = ["F401", "F811", "E401", "E702", "E731", "E741"]
+"tests/*" = ["F401", "F811", "E401", "E702", "E731", "E741", "C901", "PLR0912", "PLR0915",
+            "SIM117"]    # nested `with pytest.raises` inside a connection reads better than one long line
+"scripts/*" = ["C901"]
+"vulture_whitelist.py" = ["F821", "B018"]   # bare names are the whole point of a vulture whitelist
 
 [tool.coverage.run]
 source = ["garagebooks"]
+branch = true            # branch coverage: an `if` never taken the other way is a gap line coverage hides
+parallel = true          # one data file per pytest-xdist worker; pytest-cov combines them
+concurrency = ["thread"]
 
 [tool.coverage.report]
 fail_under = 90
@@ -32,3 +54,12 @@ exclude_dirs = ["tests", ".venv", ".dev", ".claude"]
 #         constant WHERE); every value is a bound parameter. CodeQL's py/sql-injection checks the
 #         data flow for real injection paths.
 skips = ["B105", "B310", "B608"]
+
+[tool.vulture]
+# Dead-code finder (run: vulture). Flask registers routes and hooks by decorator, so a decorated function
+# is "used" even though no code calls it by name.
+paths = ["garagebooks", "scripts", "vulture_whitelist.py"]
+exclude = [".venv/", ".dev/", ".claude/"]
+ignore_decorators = ["@app.*", "@bp.*", "@scheduler.*", "@pytest.*"]
+min_confidence = 60
+sort_by_size = true

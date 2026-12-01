@@ -24,7 +24,6 @@ POOLS = {
 FREQUENCIES = {"weekly": ("Weekly", 52), "fortnightly": ("Fortnightly", 26), "monthly": ("Monthly", 12)}
 
 FBT_METHODS = {"statutory": "Statutory formula", "operating_cost": "Operating cost"}
-DEFAULT_STATUTORY_PERCENT = Decimal("20")   # the schema default; stored per lease, never used to calculate in code
 
 TAX_TREATMENTS = {"employee_contribution": "Employee contribution method", "other": "Other"}
 

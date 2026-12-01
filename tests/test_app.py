@@ -132,15 +132,15 @@ def test_category_filter_and_totals(client, admin):
 
 def three_expenses(client, admin):
     ins, tyres = category_id(admin, "Insurance"), category_id(admin, "Tyres")
-    for kw in (dict(amount="300", date="2026-01-10", vendor="Bravo", odometer_km="20000"),
-               dict(amount="100", date="2026-03-10", vendor="Alpha", odometer_km=""),
-               dict(amount="200", date="2026-02-10", vendor="Charlie", odometer_km="10000",
-                    category_id=str(ins))):
+    for kw in ({"amount": "300", "date": "2026-01-10", "vendor": "Bravo", "odometer_km": "20000"},
+               {"amount": "100", "date": "2026-03-10", "vendor": "Alpha", "odometer_km": ""},
+               {"amount": "200", "date": "2026-02-10", "vendor": "Charlie", "odometer_km": "10000",
+                    "category_id": str(ins)}):
         client.post("/new", data=form(admin, **{"category_id": str(tyres), **kw}), headers=ORIGIN)
 
 
 def amounts(html):
-    return [m for m in __import__("re").findall(r"data-label=\"Amount\">\$([\d,.]+)", html)]
+    return list(__import__("re").findall(r"data-label=\"Amount\">\$([\d,.]+)", html))
 
 
 def test_sort_either_way(client, admin):

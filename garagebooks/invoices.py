@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from .docinfo import Timer
+import contextlib
 
 log = logging.getLogger("garagebooks.invoices")
 
@@ -234,16 +235,12 @@ def _amount(text, multi="max"):
     for line in text.splitlines():
         m = TOTAL_LINE.match(line.strip())
         if m:
-            try:
+            with contextlib.suppress(InvalidOperation):
                 totals.append(Decimal(m.group(1).replace(",", "")))
-            except InvalidOperation:
-                pass
         m = PURCHASE_TOTAL.match(line.strip())
         if m:
-            try:
+            with contextlib.suppress(InvalidOperation):
                 totals.append(Decimal(m.group(1).replace(",", "")))
-            except InvalidOperation:
-                pass
         columns = [c.strip() for c in re.split(r"\s{2,}", line.strip())]
         for label, figure in zip(columns, columns[1:], strict=False):
             m = MONEY.fullmatch(figure)

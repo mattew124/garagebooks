@@ -276,7 +276,7 @@ def test_the_page_lists_the_most_urgent_first_with_a_word_for_each_status(app):
     add(client, url, car_id, title="By km", due_date="", due_km="30000")
     page = client.get("/reminders").data.decode()
     assert statuses(page)[:4] == ["overdue", "due_soon", "unknown", "upcoming"]
-    assert [m for m in re.findall(r'class="reminder card"[^>]*data-title="([^"]+)"', page)][:4] == ["Late", "Soon", "By km", "Later"]
+    assert list(re.findall(r'class="reminder card"[^>]*data-title="([^"]+)"', page))[:4] == ["Late", "Soon", "By km", "Later"]
     assert "Overdue" in page and "Due soon" in page and "Upcoming" in page
     assert "3 days overdue" in page and "due in 10 days" in page
     assert "Odometer unknown" in page and "not recorded" in page          # said, never treated as not due
@@ -635,10 +635,10 @@ def test_the_dashboard_has_a_reminders_table_above_the_expenses_table():
 @pytest.mark.parametrize("teslamate", [None, sources.TeslaMate(sources.ABSENT)])
 def test_the_panel_works_out_the_same_status_as_the_app(app, teslamate):
     client, url, car_id = app
-    cases = {"Late": dict(due_date=day(-3)), "Soon": dict(due_date=day(10)), "Far": dict(due_date=day(200)),
-             "KmOver": dict(due_date="", due_km="30500"), "KmSoon": dict(due_date="", due_km="31000"),
-             "KmFar": dict(due_date="", due_km="45000"), "Both": dict(due_date=day(100), due_km="30100"),
-             "Edge": dict(due_date=day(30))}
+    cases = {"Late": {"due_date": day(-3)}, "Soon": {"due_date": day(10)}, "Far": {"due_date": day(200)},
+             "KmOver": {"due_date": "", "due_km": "30500"}, "KmSoon": {"due_date": "", "due_km": "31000"},
+             "KmFar": {"due_date": "", "due_km": "45000"}, "Both": {"due_date": day(100), "due_km": "30100"},
+             "Edge": {"due_date": day(30)}}
     for title, over in cases.items():
         add(client, url, car_id, title=title, **over)
     client.post(f"/cars/{car_id}/lease/new", data=good_form(rego_renewed_by_provider="", rego_expiry=day(20)), headers=ORIGIN)
