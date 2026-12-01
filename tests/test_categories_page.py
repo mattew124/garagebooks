@@ -107,9 +107,11 @@ def test_two_items_can_swap_names(client, admin):  # noqa: F811
 
 
 def test_stale_ids_and_junk_are_ignored_not_a_crash(client, admin):  # noqa: F811
+    before = items(admin)
     resp = client.post("/categories/save", data={"category_id": ["99999", "x"], "item_id": ["99999", ""],
                                                  "item_name_99999": "Test x"}, headers=ORIGIN)
     assert resp.status_code == 303
+    assert items(admin) == before and "Test x" not in items(admin)
 
 
 def test_a_service_item_is_deleted_with_a_small_labelled_button(client, admin):  # noqa: F811

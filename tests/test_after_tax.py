@@ -10,6 +10,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import psycopg
+import pytest
 from hypothesis import given, settings, strategies as st
 from psycopg.rows import dict_row
 
@@ -29,35 +30,24 @@ RATES = {2022: D("4.20"), 2023: D("4.20"), 2024: D("4.20"), 2025: D("4.20"), 202
 # and a marginal rate of 34%. GST is 1/11 of the invoice, so 1,000.00 is left. The post-tax share of the lease
 # is 20 / 320 = 0.0625, so 1,000.00 x (0.9375 x 0.66 + 0.0625) = 681.25.
 
-def test_the_worked_example():
-    assert lease.effective_cost(D("1100.00"), True, False, D("300.00"), D("20.00"), D("34")) == D("681.25")
-
-
-def test_a_gst_free_invoice_keeps_all_of_its_amount_before_tax_and_rounds_half_up():
-    assert lease.effective_cost(D("1100.00"), True, True, D("300.00"), D("20.00"), D("34")) == D("749.38")   # 749.375
-
-
-def test_an_expense_paid_personally_costs_its_invoice_and_needs_no_rate():
-    assert lease.effective_cost(D("1100.00"), False, False, D("300.00"), D("20.00"), D("34")) == D("1100.00")
-    assert lease.effective_cost(D("1100.00"), False, False, D("300.00"), D("20.00"), None) == D("1100.00")
-
-
-def test_without_a_rate_a_packaged_expense_has_no_after_tax_cost_never_zero():
-    assert lease.effective_cost(D("1100.00"), True, False, D("300.00"), D("20.00"), None) is None
-
-
-def test_a_rebate_follows_the_same_formula():
-    assert lease.effective_cost(D("-1100.00"), True, False, D("300.00"), D("20.00"), D("34")) == D("-681.25")
-
-
-def test_packaged_with_no_lease_or_no_payments_has_no_post_tax_share():
-    assert lease.effective_cost(D("1100.00"), True, False, None, None, D("34")) == D("660.00")        # 1,000 x 0.66
-    assert lease.effective_cost(D("1100.00"), True, False, D("0.00"), D("0.00"), D("34")) == D("660.00")
-
-
-def test_the_extremes_of_the_rate():
-    assert lease.effective_cost(D("1100.00"), True, False, D("300.00"), D("20.00"), D("0")) == D("1000.00")
-    assert lease.effective_cost(D("1100.00"), True, False, D("300.00"), D("20.00"), D("100")) == D("62.50")   # only the post-tax share
+@pytest.mark.parametrize("invoice,packaged,gst_free,pre,post,rate,want", [
+    ("1100.00", True, False, "300.00", "20.00", "34", "681.25"),            # the worked example
+    ("1100.00", True, True, "300.00", "20.00", "34", "749.38"),             # GST-free keeps all of it; 749.375 rounds half up
+    ("1100.00", False, False, "300.00", "20.00", "34", "1100.00"),          # paid personally: the invoice
+    ("1100.00", False, False, "300.00", "20.00", None, "1100.00"),          # ... and no rate needed
+    ("1100.00", True, False, "300.00", "20.00", None, None),                # packaged but no rate: unknown, never zero
+    ("-1100.00", True, False, "300.00", "20.00", "34", "-681.25"),          # a rebate follows the same formula
+    ("1100.00", True, False, None, None, "34", "660.00"),                   # no lease: 1,000 x 0.66
+    ("1100.00", True, False, "0.00", "0.00", "34", "660.00"),               # no payments: no post-tax share
+    ("1100.00", True, False, "300.00", "20.00", "0", "1000.00"),            # rate 0%
+    ("1100.00", True, False, "300.00", "20.00", "100", "62.50")],           # rate 100%: only the post-tax share
+    ids=["worked-example", "gst-free-rounds-half-up", "personal", "personal-no-rate", "no-rate", "rebate",
+         "no-lease", "no-payments", "rate-0", "rate-100"])
+def test_effective_cost(invoice, packaged, gst_free, pre, post, rate, want):
+    def dec(v):
+        return None if v is None else D(v)
+    got = lease.effective_cost(D(invoice), packaged, gst_free, dec(pre), dec(post), dec(rate))
+    assert got == dec(want)
 
 
 def test_the_automatic_rule_and_the_owners_choice():
@@ -699,6 +689,10 @@ def test_db_helpers_round_trip_the_choices_and_the_rates_table(empty_db, monkeyp
 
 
 def test_a_category_filter_outside_the_id_range_is_an_empty_list_not_a_crash(app):
-    client, _, _ = app
+    client, url, car_id = app
+    with connect(url) as conn:
+        expense(conn, car_id, "Insurance", datetime(2026, 3, 1, 2, tzinfo=ZoneInfo("UTC")), "100.00")
+    assert 'data-label="Amount"' in client.get("/").data.decode()      # there is something to filter out
     for n in ("32768", "2147483648", "9223372036854775808"):
-        assert client.get(f"/?category={n}").status_code == 200
+        resp = client.get(f"/?category={n}")
+        assert resp.status_code == 200 and "data-label=\"Amount\"" not in resp.data.decode()
