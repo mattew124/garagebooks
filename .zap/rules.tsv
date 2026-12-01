@@ -1,0 +1,4 @@
+# ZAP baseline rule overrides: rule id, action (IGNORE, WARN or FAIL), a note. Tab separated.
+# Each IGNORE is a finding reviewed and not applicable; nothing is ignored just to turn the scan green.
+10049	WARN	Storable and cacheable content: pages carry no secrets and sit behind forward-auth; revisit if one does
+10098	WARN	Cross-domain misconfiguration: static files only

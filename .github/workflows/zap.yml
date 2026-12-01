@@ -1,0 +1,67 @@
+name: ZAP baseline
+
+# OWASP ZAP baseline scan (passive rules, a spider crawl) of the running app, filled with the demo data so the
+# crawl reaches populated pages. The app has no sign-in of its own (it must sit behind forward-auth, CLAUDE.md), so ZAP
+# sends the headers Authentik's proxy adds, as a signed-in user would arrive. Rule exceptions are in .zap/rules.tsv.
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-trixie
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: teslamate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/teslamate
+      APP_TZ: Australia/Brisbane
+      AUTH_USER_HEADER: X-authentik-username
+      SCHEDULER: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: pip install -r requirements.txt
+      - name: Start the app and fill it with the demo data
+        run: |
+          gunicorn --bind 0.0.0.0:8080 --workers 2 "garagebooks:create_app()" > app.log 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+          python -m tests.e2e.seed
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://127.0.0.1:8080/
+          rules_file_name: .zap/rules.tsv
+          allow_issue_writing: false
+          fail_action: true
+          cmd_options: >-
+            -z "-config replacer.full_list(0).description=authentik-user
+            -config replacer.full_list(0).enabled=true
+            -config replacer.full_list(0).matchtype=REQ_HEADER
+            -config replacer.full_list(0).matchstring=X-authentik-username
+            -config replacer.full_list(0).replacement=zap.scanner
+            -config replacer.full_list(1).description=authentik-email
+            -config replacer.full_list(1).enabled=true
+            -config replacer.full_list(1).matchtype=REQ_HEADER
+            -config replacer.full_list(1).matchstring=X-authentik-email
+            -config replacer.full_list(1).replacement=zap.scanner@example.com"
+      - name: Show the app's log when the scan failed
+        if: failure()
+        run: tail -n 100 app.log

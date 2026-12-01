@@ -47,6 +47,25 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   "Documentation and screenshots" in `docs/development.md`). Never publish a screenshot from the dev
   stack: it holds real cars and charging costs. The docs site is public too.
 
+## Standards for every change
+
+- **Reuse the shared modules.** Look for the helper before writing one; a second copy of a route, query or form
+  handler becomes one shared function. Route groups live in their own modules (not one giant `create_app`),
+  and a function that trips ruff's complexity rules (C901, PLR0912, PLR0915) is split, never excused.
+- **No dead code.** `vulture` (config in `pyproject.toml`, exceptions in `vulture_whitelist.py` with a reason)
+  and `ruff check .` must be clean before a push.
+- **Meaningful, parameterised tests.** Cases that differ only by input are one `@pytest.mark.parametrize`
+  with readable ids. Each test asserts the business effect (the row, the figure, the refusal), not just
+  a status code, and covers edge and failure states. Don't add a test for framework behaviour. Coverage is
+  branch coverage (`--cov`, floor in `pyproject.toml`); run with `-n auto`.
+- **Routes and UI changes update `tests/e2e/` and `docs/images/`.** A new or changed route or screen gets a row
+  in `tests/e2e/test_pages.py` (and a workflow in `test_workflows.py` if it changes data), invented data in
+  `tests/e2e/seed.py` if it needs some, and, if the docs show it, a row in `SHOTS` in
+  `tests/e2e/test_screenshots.py` and a reference in `docs/`. The browser fails a test on any console error,
+  page exception or HTTP 5xx. Never edit `docs/images/` by hand for these pages: the *Docs screenshots*
+  workflow retakes them on `main`. Run `.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3`
+  (`TEST_TESLAMATE=0` as CI does).
+
 ## Commands
 
 ```bash

@@ -36,13 +36,41 @@ added there once and appears on both. Put a new column or state behind a flag th
 the way `ledger` adds the claim column. If the existing code can't do what you need without bending it out of
 shape, change it first, in its own commit, then use it. Reviewers will ask where the duplicate came from.
 
+## Browser tests (`tests/e2e/`)
+
+The in-process Playwright suite: the real app is served on a local port over the throwaway Postgres of the
+unit tests and driven by headless Chromium. It sends the headers Authentik's proxy adds
+(`X-authentik-username` and friends, with `AUTH_USER_HEADER` set as in production) and fails a test on any console
+error, uncaught page exception, HTTP 5xx or failed request, and when a page lacks the core layout.
+
+```bash
+.venv/bin/playwright install chromium    # once
+```
+
+```bash
+.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3
+```
+
+A plain `pytest` run leaves them out (they need Chromium); CI runs them in the `e2e` job and uploads traces and
+screenshots when one fails. This is separate from `scripts/dev.sh test-browser`, which drives a running dev stack
+(OneDrive, claims connector, Grafana). A new route or screen needs a row in `tests/e2e/test_pages.py` (and a
+workflow test if it changes data), and a screenshot row if the docs show it.
+
 ## Quality gates
 
 CI fails a pull request that does not clear these, and you can run each of them yourself first:
 
-- **Coverage floor of 90%.** `pytest -q --cov` fails under the `fail_under` value in `pyproject.toml`
-  (`.venv/bin/coverage report` lists the lines that are not covered). Write a test for the behaviour, rather
-  than excluding the code.
+- **Lint and dead code.** `ruff check .` enforces, besides the usual errors, McCabe complexity (15), branches (15),
+  statements (60) and the simplification rules (`SIM`, `C4`, `PERF`, `RET`, `PIE`). Split a function that trips
+  them; don't raise the limits. `vulture` finds unused code: delete it. A name only a framework calls goes in
+  `vulture_whitelist.py` with the reason.
+- **Coverage floor of 90%, branches counted.** `pytest -q --cov -n auto` (xdist, one throwaway Postgres per
+  worker) fails under the `fail_under` value in `pyproject.toml`
+  (`.venv/bin/coverage report` lists the lines that are not covered). An `if` never taken one way is a gap even
+  when its line ran. Write a test for the behaviour, rather than excluding the code.
+- **ZAP baseline.** `.github/workflows/zap.yml` runs OWASP ZAP's passive scan against the app filled with the demo
+  data, sending the Authentik headers so it scans behind the sign-in. Exceptions go in `.zap/rules.tsv`, each
+  with its reason.
 - **Property-based tests.** [Hypothesis](https://hypothesis.readthedocs.io) generates the input, so the tests
   in `tests/test_properties.py` (every parser in `validation.py`, the invoice text reading, release tags)
   and `tests/test_properties_routes.py` (every route that takes a form, a query string, JSON or an
@@ -268,7 +296,18 @@ A pull request that changes what a user or installer sees updates the pages it a
 visibly changed screen also needs a screenshot in the docs.
 
 **Screenshots must never show real data, so they can't come from the dev stack**, which copies your
-real cars and charging costs. They come from the demo stack instead, whose data is invented.
+real cars and charging costs. They come from invented data only, in two ways:
+
+- **The app's own pages** (the expense list, the Add form, Settings, Invoice storage, Cars, Categories,
+  Reminders, History) are taken by the browser suite, `tests/e2e/test_screenshots.py`, from the fixed-date data in
+  `tests/e2e/seed.py`. The same bytes come out every run, so an unchanged page gives an unchanged file. When
+  `main` changes, the *Docs screenshots* workflow retakes them into `docs/images/` and commits any that
+  differ (`[skip ci]`). Don't edit those files by hand; to see them locally run
+  `TEST_TESLAMATE=0 .venv/bin/python -m pytest -m e2e tests/e2e/test_screenshots.py` (files land in
+  `.dev/e2e-screenshots`; `TEST_TESLAMATE=0` matches CI, and a run with TeslaMate draws a few pages differently).
+  A new page is a new row in `SHOTS` there plus a reference in the docs.
+- **Pages that need a whole stack** (the Grafana dashboard, the OneDrive folder picker, the import preview) come from the
+  demo stack, below.
 
 **They must not show the OneDrive logo either**: Microsoft's brand terms don't allow it in published
 material. The app shows the logo to its own users, so take care with the pages that carry it (the
