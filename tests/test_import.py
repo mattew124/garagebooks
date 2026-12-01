@@ -141,6 +141,7 @@ def test_bad_row_rejects_everything_and_keeps_what_was_typed(client, admin):
 def test_nothing_ticked_is_refused(client, admin):
     data = {"count": "1", "url_0": "https://od.example/P2", "name_0": "scan.pdf"}
     assert client.post("/onedrive/import/1", data=data, headers=ORIGIN).status_code == 400
+    assert rows(admin) == []
 
 
 def test_bad_link_refused(client, admin):
@@ -162,6 +163,7 @@ def test_needs_a_chosen_folder(client, admin):
 
 def test_post_needs_same_origin(client, admin):
     assert client.post("/onedrive/import/1", data=post_rows(admin)).status_code == 403
+    assert rows(admin) == []
 
 
 # ---- odometer from TeslaMate, renaming, prefill --------------------------------------
