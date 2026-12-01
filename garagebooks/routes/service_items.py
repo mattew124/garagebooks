@@ -1,11 +1,12 @@
 """Service items: adding and removing them, and the endpoint the form's script uses."""
 
 
-from flask import (abort, g, jsonify, redirect, request,
+from flask import (g, jsonify, redirect, request,
                    url_for)
 
 from .. import db, validation
 from .registry import Routes
+from .common import or_404
 from .categories import render_categories_page
 
 routes = Routes()
@@ -41,8 +42,7 @@ def service_item_add(ctx):
 @routes.post("/categories/services/<int:item_id>/delete")
 def service_item_delete(ctx, item_id):
     with ctx.connect() as conn:
-        if not db.delete_service_item(conn, item_id):
-            abort(404)
+        or_404(db.delete_service_item(conn, item_id))
     return redirect(url_for("categories", msg="service_deleted"), 303)
 
 

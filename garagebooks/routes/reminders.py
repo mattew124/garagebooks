@@ -9,7 +9,7 @@ from flask import (abort, g, redirect, render_template, request,
 from .. import db, reminders, sources, validation
 from ..constants import MESSAGES
 from .registry import Routes
-from .common import today_here
+from .common import or_404, today_here
 from .expenses import load_or_404
 
 routes = Routes()
@@ -93,8 +93,7 @@ def reminder_add(ctx):
 def open_reminder_or_404(ctx, reminder_id):
     with ctx.connect() as conn:
         row = db.get_reminder(conn, reminder_id)
-    if row is None or row["resolved_at"] is not None:
-        abort(404)
+    or_404(row is not None and row["resolved_at"] is None)
     return row
 
 
@@ -119,8 +118,7 @@ def reminder_update(ctx, reminder_id):
     if errors:
         return render_reminder_edit(ctx, row, request.form, errors, 400)
     with ctx.connect() as conn:
-        if not db.update_reminder(conn, reminder_id, values):
-            abort(404)
+        or_404(db.update_reminder(conn, reminder_id, values))
     ctx.log.info("reminder %s updated", reminder_id)
     return redirect(url_for("reminders_page", msg="reminder_saved"), 303)
 
@@ -128,8 +126,7 @@ def reminder_update(ctx, reminder_id):
 @routes.post("/reminders/<int:reminder_id>/delete")
 def reminder_delete(ctx, reminder_id):
     with ctx.connect() as conn:
-        if not db.delete_reminder(conn, reminder_id):
-            abort(404)
+        or_404(db.delete_reminder(conn, reminder_id))
     ctx.log.info("reminder %s deleted", reminder_id)
     return redirect(url_for("reminders_page", msg="reminder_deleted"), 303)
 

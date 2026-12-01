@@ -6,14 +6,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from flask import (abort, g, redirect, render_template, request,
+from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
 from .. import claims as claim_lib, db, docinfo, lease, storage, validation
 from ..constants import MESSAGES
 from .registry import Routes
-from .common import claim_summary, local_day
+from .common import claim_summary, local_day, or_404
 from .stores import store_for, upload_ready
 
 routes = Routes()
@@ -385,10 +385,7 @@ def create(ctx):
 
 
 def load_or_404(conn, expense_id):
-    row = db.get_expense(conn, expense_id)
-    if row is None:
-        abort(404)
-    return row
+    return or_404(db.get_expense(conn, expense_id))
 
 
 @routes.get("/<int:expense_id>/edit")
@@ -434,8 +431,7 @@ def update(ctx, expense_id):
         page = form_context(ctx, form_values(request.form), errors, expense_id)
         return render_template("form.html", **page), 400
     with ctx.connect() as conn:
-        if not db.update_expense(conn, expense_id, values):
-            abort(404)
+        or_404(db.update_expense(conn, expense_id, values))
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
                       wheels_from(request.form.getlist, "service_item", request.form.getlist("service_item")))
     ctx.refresh_dashboard()
@@ -447,8 +443,7 @@ def update(ctx, expense_id):
 def delete(ctx, expense_id):
     try:
         with ctx.connect() as conn:
-            if not db.delete_expense(conn, expense_id):
-                abort(404)
+            or_404(db.delete_expense(conn, expense_id))
     except (pg_errors.RestrictViolation, pg_errors.ForeignKeyViolation):
         # A claim points at it (expense_claim.expense_id is ON DELETE RESTRICT): say so, don't fail.
         return render_template("error.html", title="This expense has been claimed",

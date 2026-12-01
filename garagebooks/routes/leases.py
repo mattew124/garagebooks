@@ -10,7 +10,7 @@ from flask import (abort, g, jsonify, redirect, render_template, request,
 from .. import db, docinfo, invoices, lease, leaseform, sources, storage, validation
 from ..constants import LEASE_FOLDER, MESSAGES, STORES
 from .registry import Routes
-from .common import car_or_404, today_here
+from .common import car_or_404, or_404, today_here
 from .stores import connected, store_for, upload_ready
 
 routes = Routes()
@@ -218,9 +218,7 @@ def lease_or_404(ctx, car_id, lease_id):
     with ctx.connect() as conn:
         row = db.get_lease(conn, lease_id, car_id)
         budgets = db.lease_budgets(conn, lease_id) if row else []
-    if row is None:
-        abort(404)
-    return row, lease.initial_budgets(row, budgets)
+    return or_404(row), lease.initial_budgets(row, budgets)
 
 
 @routes.get("/cars/<int:car_id>/lease/<int:lease_id>/edit")
@@ -253,8 +251,7 @@ def car_lease_update(ctx, car_id, lease_id):
 def car_lease_delete(ctx, car_id, lease_id):
     car_or_404(ctx, car_id)
     with ctx.connect() as conn:
-        if not db.delete_lease(conn, car_id, lease_id):
-            abort(404)
+        or_404(db.delete_lease(conn, car_id, lease_id))
     ctx.log.info("lease %s of car %s deleted", lease_id, car_id)
     ctx.refresh_dashboard()
     return redirect(url_for("car_lease", car_id=car_id, msg="lease_deleted"), 303)

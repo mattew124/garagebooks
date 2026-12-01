@@ -14,7 +14,7 @@ from flask import (abort, jsonify, redirect, render_template, request,
 from .. import claims as claim_lib, db, onedrive, storage
 from ..constants import MESSAGES
 from .registry import Routes
-from .common import local_day
+from .common import local_day, or_404
 from .expenses import list_context, list_view, load_or_404
 from .stores import store_for
 
@@ -26,8 +26,7 @@ def register(app, ctx):
 
 
 def need_connector(ctx):
-    if ctx.connector is None:
-        abort(404)
+    or_404(ctx.connector)
 
 
 def claim_problem(ctx, conn, row):
@@ -240,8 +239,7 @@ def claim_submit(ctx, expense_id):
 def claim_forget(ctx, expense_id):
     need_connector(ctx)
     with ctx.connect() as conn:
-        if not db.delete_claim(conn, expense_id):
-            abort(404)
+        or_404(db.delete_claim(conn, expense_id))
         db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
     ctx.log.info("claim record for expense %s removed", expense_id)
     return redirect(url_for("index", **list_view(ctx), msg="claim_forgotten"), 303)

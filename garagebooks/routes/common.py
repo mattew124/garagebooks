@@ -35,12 +35,16 @@ def claim_summary(ctx, conn, row):
             "open": row["id"] in claim_open_ids(ctx, conn, [row])}
 
 
+def or_404(found):
+    """`found` (a row, or whether a change reached one), or a 404 when there is nothing."""
+    if not found:
+        abort(404)
+    return found
+
+
 def car_or_404(ctx, car_id):
     with ctx.connect() as conn:
-        car = next((c for c in db.cars(conn) if c["id"] == car_id), None)
-    if car is None:
-        abort(404)
-    return car
+        return or_404(next((c for c in db.cars(conn) if c["id"] == car_id), None))
 
 
 def name_example(values):

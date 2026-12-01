@@ -6,6 +6,7 @@ from flask import (abort, redirect, render_template, request,
 
 from .. import db, storage
 from .registry import Routes
+from .common import or_404
 from .expenses import list_view, load_or_404
 
 routes = Routes()
@@ -18,8 +19,7 @@ def register(app, ctx):
 def send_invoice(ctx, ref):
     """A PDF from the invoice folder, shown in the browser's own viewer (?download=1 saves it
     instead). The folder is behind the same forward-auth as every other page."""
-    if ctx.local is None:
-        abort(404)
+    or_404(ctx.local)
     try:
         path = ctx.local.file(ref)
     except storage.StorageError as exc:
@@ -46,8 +46,7 @@ def document(ctx, document_id):
     """A PDF merged into an expense on the import page: from the invoice folder, or the stored link."""
     with ctx.connect() as conn:
         doc = db.get_document(conn, document_id)
-    if doc is None:
-        abort(404)
+    or_404(doc)
     if doc["invoice_path"]:
         return send_invoice(ctx, doc["invoice_path"])
     return redirect(doc["invoice_url"], 302)        # https only: the table refuses anything else
@@ -57,8 +56,7 @@ def document(ctx, document_id):
 def document_remove(ctx, expense_id, document_id):
     """Forget an attached document (the file stays where it is, and is offered for import again)."""
     with ctx.connect() as conn:
-        if not db.delete_document(conn, expense_id, document_id):
-            abort(404)
+        or_404(db.delete_document(conn, expense_id, document_id))
     ctx.log.info("document %s removed from expense %s", document_id, expense_id)
     return redirect(url_for("edit", expense_id=expense_id, **list_view(ctx)), 303)
 

@@ -3,13 +3,13 @@
 import hmac
 from datetime import date, datetime, timedelta, timezone
 
-from flask import (abort, make_response, redirect, render_template, request,
+from flask import (make_response, redirect, render_template, request,
                    url_for)
 
 from .. import db, docinfo, drivestore, onedrive, validation
 from ..constants import MESSAGES, STORES
 from .registry import Routes
-from .common import name_example
+from .common import name_example, or_404
 from .stores import store_for
 
 routes = Routes()
@@ -26,8 +26,7 @@ SIGN_IN_MINUTES = 10
 
 
 def need_drive(ctx):
-    if ctx.drive is None:
-        abort(404)
+    or_404(ctx.drive)
 
 
 def callback_url(account=None, new=False):

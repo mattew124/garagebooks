@@ -10,7 +10,7 @@ from flask import (abort, jsonify, redirect, render_template, request,
 from .. import db, docinfo, onedrive, outlook, storage, validation
 from ..constants import SOURCES
 from .registry import KindRoutes
-from .common import car_or_404
+from .common import car_or_404, or_404
 from .import_confirm import confirm_import
 from .importing import car_or_new, file_entry, import_context, import_page, import_row, pending_files, read_file, render_browse, render_import
 from .onedrive_routes import render_storage
@@ -31,10 +31,7 @@ def register(app, ctx):
 
 
 def need_store(ctx, kind):
-    store = store_for(ctx, kind)
-    if store is None:
-        abort(404)
-    return store
+    return or_404(store_for(ctx, kind))
 
 
 @kinds.get("/{kind}/browse/<int:car_id>", endpoint="{kind}_browse")
