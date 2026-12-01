@@ -4,12 +4,11 @@ from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from flask import (abort, redirect, render_template, request,
-                   url_for)
+from flask import (render_template, request)
 
 from .. import acar, db, validation
 from .registry import Routes
-from .expenses import category_wheels, dup_view, powertrain_errors, save_services, wheels_from
+from .expenses import dup_view
 
 routes = Routes()
 
@@ -19,23 +18,13 @@ def register(app, ctx):
 
 
 ACAR_MAX_ROWS = 1000
-
-
 ACAR_MAX_BYTES = 5 * 1024 * 1024
-
-
 ACAR_CATCHALL = "new:catchall"      # the catch-all category that is made on import when there is none
-
-
 ACAR_CATCHALL_NAME = "Expenses"
-
-
 ACAR_CATCHALL_ID = -1               # stands in for it while rows are checked
 
 
 SAME_LITRES = Decimal("0.05")
-
-
 SAME_FILL_KM = 5
 
 
@@ -251,182 +240,3 @@ def acar_import_preview(ctx):
                      errors={}, error_list=[], left_out=acar_left_out(export.left_out),
                      vehicle=vehicle or (export.vehicles[0]["name"] if export.vehicles else ""), new_car=new_car,
                      car_errors={}, kinds=db.CAR_KINDS, **keep)
-
-
-@routes.post("/import/acar/confirm")
-def acar_import_confirm(ctx):
-    with ctx.connect() as conn:
-        cars = {c["id"]: c for c in db.cars(conn)}
-        all_categories = db.categories(conn)
-    car_ids = set(cars)
-    making = request.form.get("car_id") == "new"
-    new_car, car_values, car_errors = None, None, {}
-    if making:      # the car is made only once every row is right: the checks use id 0 for it
-        car_id, car_ids = 0, car_ids | {0}
-        new_car = {k: request.form.get(f"car_{k}", "") for k in ("name", "kind", "make", "model", "vin", "build_year", "model_year", "body_type")}
-        car_values, car_errors = validation.parse_car_form({k: new_car[k] for k in new_car}, db.CAR_KINDS)
-        cars[0] = {"id": 0, "kind": car_values["kind"] if "kind" not in car_errors else None, "sold_at": None}
-    else:
-        car_id = request.form.get("car_id", type=int)
-        if car_id not in car_ids:
-            abort(400)
-    car_kind = cars[car_id]["kind"]
-    cats_by_id = {c["id"]: c for c in all_categories}
-    cats_by_id[ACAR_CATCHALL_ID] = {"id": ACAR_CATCHALL_ID, "name": ACAR_CATCHALL_NAME, "applies_to": "all"}
-    cat_ids = set(cats_by_id)
-    proposed = request.form.getlist("proposed_item")[:ACAR_MAX_ROWS]
-    with_catchall = bool(request.form.get("proposed_catchall"))
-    count = min(request.form.get("count", type=int) or 0, ACAR_MAX_ROWS)
-    rows, new, merges, sales, errors = [], [], [], [], {}
-    with ctx.connect() as conn:
-        own = {r["id"] for r in conn.execute("SELECT id FROM garagebooks.expense WHERE car_id = %s", (car_id,))}
-        items = list(db.service_items(conn))
-        service_category = db.service_category_id(conn)
-    now = datetime.now(ZoneInfo(ctx.tz))
-    for n in range(count):
-        def f(key, n=n):
-            return request.form.get(f"{key}_{n}", "")
-
-        row = {"n": n, "kind": f("kind") if f("kind") == "sale" else "expense", "include": bool(f("include")), "date": f("date"),
-               "time": f("time"), "category_id": f("category_id"), "vendor": f("vendor"), "amount": f("amount"),
-               "odometer_km": f("odometer_km"), "notes": f("notes"), "label": f("label"), "action": f("action") or "new",
-               "services": request.form.getlist(f"service_item_{n}"), "duplicates": [], "candidates": [], "note": "",
-               "wheels": request.form.getlist(f"wheels_{n}"), "litres": f("litres"), "unit_price": f("unit_price"),
-               "partial": bool(f("partial")), "missed": bool(f("missed"))}
-        row["item_wheels"] = wheels_from(request.form.getlist, f"service_item_{n}", row["services"])
-        rows.append(row)
-        if not row["include"]:
-            continue
-        if row["kind"] == "sale":
-            values, row_errors = validation.parse_sale({"date": row["date"], "price": row["amount"], "km": row["odometer_km"]}, ctx.tz, now)
-            if row_errors:
-                errors[n] = " ".join(row_errors.values())
-            elif sales:
-                errors[n] = "Only one sale can be imported."
-            else:
-                sales.append(values)
-        elif row["action"] != "new":
-            try:
-                target = int(row["action"])
-            except ValueError:
-                errors[n] = "Choose which expense to merge into."
-                continue
-            try:
-                adds = {"odometer_km": validation.parse_odometer(row["odometer_km"]),
-                        "litres": validation.parse_litres(row["litres"]),
-                        "unit_price": validation.parse_unit_price(row["unit_price"])}
-                if target not in own:
-                    raise ValueError("That expense is not this car's.")
-                if any(target == other[0] for other in merges):
-                    raise ValueError("Another row already merges into that expense. Choose a different one, "
-                                     "or add this as a new expense.")
-                if all(value is None for value in adds.values()):
-                    raise ValueError("There is no odometer reading or litres to add.")
-            except ValueError as exc:
-                errors[n] = str(exc)
-            else:
-                adds.update(full_tank=not row["partial"], missed_fill=row["missed"])
-                merges.append((target, adds, row["vendor"].strip()[:validation.MAX_TEXT_LEN], row))
-        else:
-            posted = {k: row[k] for k in ("category_id", "date", "time", "amount", "odometer_km", "vendor", "notes",
-                                          "litres", "unit_price")}
-            posted.update({k: "1" for k in ("partial", "missed") if row[k]})
-            if posted["category_id"] == ACAR_CATCHALL:
-                posted["category_id"] = str(ACAR_CATCHALL_ID)
-            values, row_errors = validation.parse_expense_form({"car_id": car_id, **posted}, ctx.tz, car_ids, cat_ids)
-            if not row_errors:
-                row_errors.update(powertrain_errors(car_kind, values["category_id"], row["services"], cats_by_id, items))
-            if not row_errors and values["category_id"] == service_category:
-                try:
-                    for value in row["services"]:
-                        if value.startswith("new:"):
-                            validation.parse_service_item_name(value[4:])
-                except ValueError as exc:
-                    row_errors["service_item"] = str(exc)
-            if row_errors:
-                errors[n] = " ".join(row_errors.values())
-            else:
-                values["wheels"] = category_wheels(cats_by_id, values["category_id"], row["wheels"])
-                new.append((values, row))
-    def again(notice=None):
-        """The preview as it was sent, with its choices, to put right."""
-        with ctx.connect() as conn:
-            for row in rows:
-                if row["kind"] == "sale":
-                    continue
-                try:
-                    when = validation.parse_local_datetime(row["date"], row["time"], ctx.tz)
-                    amount = validation.parse_amount(row["amount"])
-                except ValueError:
-                    when = amount = None
-                also = int(row["action"]) if row["action"].isdigit() else None
-                _, row["duplicates"], row["candidates"] = acar_matches(ctx, conn, car_id, when, amount, also)
-        return acar_page(ctx, "acar_preview.html", rows=rows, **acar_lists(ctx, all_categories, car_kind, proposed, with_catchall),
-                         errors=errors, car_errors=car_errors, error_list=acar_error_list(rows, errors, car_errors),
-                         left_out="", vehicle="", status=400, error=notice, new_car=new_car, kinds=db.CAR_KINDS,
-                         car_id="new" if making else str(car_id))
-
-    if errors or car_errors:
-        return again()
-    if not (new or merges or sales):
-        return again("Tick at least one cost to import.")
-    saved = merged = skipped = 0
-    created_items, created_category = [], None
-    with ctx.connect() as conn:
-        def items_of(row):
-            """(ids, {id: wheels}) of a row's ticked service items, making the new ones now they are needed."""
-            ids, wheels = [], {}
-            for value in row["services"]:
-                ident = value
-                if value.startswith("new:"):
-                    name = validation.parse_service_item_name(value[4:])
-                    made = db.add_service_item(conn, name)
-                    if made is not None:
-                        created_items.append(made["name"])
-                    ident = str((made or db.service_item_named(conn, name))["id"])
-                ids.append(ident)
-                if value in row["item_wheels"]:
-                    wheels[ident] = row["item_wheels"][value]
-            return ids, wheels
-
-        if making:
-            car_id = db.add_car(conn, car_values)
-        catch_id = None
-        for values, row in new:
-            values["car_id"] = car_id
-            if values["category_id"] == ACAR_CATCHALL_ID:
-                if catch_id is None:
-                    made = db.add_category(conn, ACAR_CATCHALL_NAME)
-                    created_category = ACAR_CATCHALL_NAME if made is not None else None
-                    catch_id = made if made is not None else db.category_id_named(conn, ACAR_CATCHALL_NAME)
-                values["category_id"] = catch_id
-            if db.expense_exists(conn, values):      # a double submit imports once
-                skipped += 1
-                continue
-            expense_id = db.insert_expense(conn, values)
-            if values["category_id"] == db.service_category_id(conn):
-                save_services(conn, expense_id, values["category_id"], *items_of(row))
-            saved += 1
-        for target, adds, vendor, row in merges:
-            changed = db.merge_into_expense(conn, car_id, target, vendor=vendor, **adds)
-            wheels = validation.parse_wheels(row["wheels"])
-            if wheels and db.fill_wheels(conn, car_id, target, wheels):
-                changed = 1
-            existing = db.get_expense(conn, target)
-            if (row["services"] and existing is not None and existing["category"] == db.SERVICE_CATEGORY
-                    and not db.expense_service_ids(conn, target)):      # blank only, like the rest of a merge
-                save_services(conn, target, existing["category_id"], *items_of(row))
-                changed = 1
-            merged += changed
-        for sale in sales:
-            db.set_sale(conn, car_id, sale["sold_at"], sale["sale_price"], sale["sale_km"])
-    ctx.log.info("acar import car=%d%s saved=%d merged=%d sale=%d new_items=%d new_category=%s", car_id,
-             " (made)" if making else "", saved, merged, len(sales), len(created_items), bool(created_category))
-    ctx.refresh_dashboard()
-    extra = {"new_car": car_values["name"]} if making else {}
-    if created_items:
-        extra["new_item"] = created_items
-    if created_category:
-        extra["new_category"] = created_category
-    return redirect(url_for("index", msg="imported", n=saved, merged=merged, sale=len(sales), skipped=skipped,
-                            **extra, **{"from": "acar"}), 303)
