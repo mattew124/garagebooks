@@ -693,13 +693,11 @@ def test_the_standard_reminders_are_well_formed_and_an_electric_car_gets_no_engi
         assert item["title"] and (item["months"] or item["km"]), item           # each repeats by time, distance or both
         assert item["kinds"] is None or set(item["kinds"]) <= {"BEV", "ICE", "PHEV", "HEV"}
     engine = {"engine_oil", "oil_filter", "air_filter", "spark_plugs", "timing_belt"}
-    for kind in ("ICE", "PHEV", "HEV"):
-        assert engine <= {s["key"] for s in reminders.standard_for(kind)}
-    bev = {s["key"] for s in reminders.standard_for("BEV")}
-    assert not (engine & bev) and {"tyre_rotation", "wheel_alignment", "cabin_air_filter", "registration", "insurance"} <= bev
-    assert reminders.standard_for("BEV") == [s for s in reminders.STANDARD if s["kinds"] is None]
-    assert len(reminders.standard_for("ICE")) == len(reminders.STANDARD)
-    assert len(reminders.standard_for("something else")) == len(reminders.standard_for("BEV"))
+    by_key = {s["key"]: s for s in reminders.STANDARD}
+    for key in engine:
+        assert set(by_key[key]["kinds"]) == {"ICE", "PHEV", "HEV"}              # not offered for a BEV
+    for key in ("tyre_rotation", "wheel_alignment", "cabin_air_filter", "registration", "insurance"):
+        assert by_key[key]["kinds"] is None                                     # every car has these
 
 
 def test_the_form_offers_the_standard_reminders_with_the_car_types_they_apply_to(app):

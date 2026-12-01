@@ -281,22 +281,6 @@ def parse_ev_charging(page):
     return found
 
 
-# ---- using them (the workbook does the same sums; these let the tests check the reading) -------
-
-def row_for(income, rows):
-    return [r for r in rows if r["start"] <= income][-1]
-
-
-def tax_on(income, rows):
-    r = row_for(income, rows)
-    return r["base"] + r["rate"] * (income - r["over"])
-
-
-def help_on(income, rows):
-    r = row_for(income, rows)
-    return r["rate"] * income if r["total"] else r["base"] + r["rate"] * (income - r["over"])
-
-
 # ---- all of it --------------------------------------------------------------------
 
 def fetch_all(fetch=get, now=None):

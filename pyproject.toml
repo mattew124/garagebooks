@@ -59,7 +59,7 @@ skips = ["B105", "B310", "B608"]
 # Dead-code finder (run: vulture). Flask registers routes and hooks by decorator, so a decorated function
 # is "used" even though no code calls it by name (`@routes.*` and `@kinds.*` are the route modules' own, garagebooks/routes/registry.py).
 paths = ["garagebooks", "scripts", "vulture_whitelist.py"]
-exclude = [".venv/", ".dev/", ".claude/"]
+exclude = [".venv/", ".dev/"]
 ignore_decorators = ["@app.*", "@bp.*", "@routes.*", "@kinds.*", "@scheduler.*", "@pytest.*"]
 min_confidence = 60
 sort_by_size = true

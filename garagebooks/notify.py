@@ -38,7 +38,7 @@ def host_of(url):
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(self, req, _fp, code, msg, headers, _newurl):
         return None
 
 

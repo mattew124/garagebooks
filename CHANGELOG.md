@@ -7,6 +7,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Development:** quality gates and browser tests. Ruff now also enforces complexity and simplification rules, and
+  `vulture` finds dead code (seven functions only the tests called were removed). Coverage counts branches and the
+  suite runs in parallel. About 30 redundant tests were merged into parametrised cases and weak ones now assert
+  their effect. A new in-process Playwright suite (`tests/e2e/`) opens every main page with Authentik's headers and fails on
+  any console error, page exception or HTTP 5xx. CI gains an `e2e` job, an OWASP ZAP baseline scan, and a *Docs
+  screenshots* workflow that retakes the app's own screenshots from fixed demo data on `main`. Nothing for installers to do.
 - **Development:** `create_app` no longer holds every route. The pages are in `garagebooks/routes/` (one module per
   area, each with `register(app, ctx)`), the start-up wiring is in `garagebooks/wiring.py` and `garagebooks/schedule.py`,
   and the long import, categories and lease-form functions are split into small ones. Endpoint names, URLs and

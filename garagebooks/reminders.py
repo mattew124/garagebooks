@@ -55,11 +55,6 @@ STANDARD = (
 )
 
 
-def standard_for(kind):
-    """The standard reminders that apply to a type of car (BEV, ICE, PHEV or HEV)."""
-    return [s for s in STANDARD if s["kinds"] is None or kind in s["kinds"]]
-
-
 @dataclass(frozen=True)
 class Status:
     code: str

@@ -91,13 +91,6 @@ def test_a_bracket_starts_half_a_dollar_below_its_first_whole_dollar():
     assert starts == [0, 18200.5, 45000.5, 135000.5, 190000.5]
 
 
-def test_tax_follows_the_ato_worked_figures():
-    rows = ato.parse_resident(RESIDENT)["2026-27"]
-    assert ato.tax_on(100000, rows) == pytest.approx(4020 + 0.30 * 55000)
-    assert ato.tax_on(18200, rows) == 0
-    assert ato.tax_on(200000, rows) == pytest.approx(51370 + 0.45 * 10000)
-
-
 # ---- HELP -----------------------------------------------------------------------
 
 def test_marginal_help_rows_have_a_base_a_rate_and_a_threshold():
@@ -110,15 +103,6 @@ def test_older_help_years_are_a_percentage_of_all_income():
     rows = ato.parse_help(HELP)["2022-23"]
     assert [(r["rate"], r["total"]) for r in rows] == [(0, False), (0.01, True), (0.02, True), (0.10, True)]
     assert rows[1]["start"] == 48360.5
-
-
-def test_help_repayment_either_way():
-    marginal = ato.parse_help(HELP)["2026-27"]
-    assert ato.help_on(60000, marginal) == 0
-    assert ato.help_on(100000, marginal) == pytest.approx(0.15 * (100000 - 69528))
-    assert ato.help_on(200000, marginal) == pytest.approx(20000)
-    percent = ato.parse_help(HELP)["2022-23"]
-    assert ato.help_on(50000, percent) == pytest.approx(500)
 
 
 # ---- Medicare and LITO ----------------------------------------------------------

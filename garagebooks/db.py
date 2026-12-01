@@ -444,10 +444,6 @@ def service_items(conn):
                         "ORDER BY sort_order, lower(name)").fetchall()
 
 
-def service_item(conn, item_id):
-    return conn.execute("SELECT id, name FROM garagebooks.service_item WHERE id = %s", (item_id,)).fetchone()
-
-
 def service_item_named(conn, name):
     return conn.execute("SELECT id, name, per_wheel FROM garagebooks.service_item WHERE lower(name) = lower(%s)",
                         (name,)).fetchone()
@@ -867,10 +863,6 @@ def update_expense(conn, expense_id, v):
         {**_DEFAULTS, **v, "id": expense_id},
     )
     return cur.rowcount == 1
-
-
-def is_claimed(conn, expense_id):
-    return conn.execute("SELECT 1 FROM garagebooks.expense_claim WHERE expense_id = %s", (expense_id,)).fetchone() is not None
 
 
 def delete_expense(conn, expense_id):
