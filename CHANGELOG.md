@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Development:** `create_app` no longer holds every route. The pages are in `garagebooks/routes/` (one module per
+  area, each with `register(app, ctx)`), the start-up wiring is in `garagebooks/wiring.py` and `garagebooks/schedule.py`,
+  and the long import, categories and lease-form functions are split into small ones. Endpoint names, URLs and
+  behaviour are unchanged. Nothing for installers to do.
 - **Development:** `scripts/sweep.sh` reports, and with `--apply` removes, the worktrees, branches and dangling
   anonymous Docker volumes that merged work leaves behind. It is a dry run unless `--apply` is given. Nothing for
   installers to do.

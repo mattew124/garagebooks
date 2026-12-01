@@ -64,6 +64,49 @@ def _first(pattern, text, convert):
     return convert(m.group(1)) if m else None
 
 
+def _pay_frequency(yearly, instalment):
+    """How often the instalment is paid, from how many make a year (the last of those that fit), or None."""
+    pays = yearly / instalment
+    fits = [frequency for frequency, n in PAYS.items() if abs(pays - n) <= Decimal("0.02") * n]
+    return fits[-1] if fits else None
+
+
+def _budgets(text):
+    """{budget_<pool>: yearly amount} for each pool the form gives a figure for."""
+    found = {}
+    for pool, label in BUDGETS.items():
+        amount = _first(re.compile(r"\b" + label + r"\s+\$\s*([\d,]+(?:\.\d{1,2})?)", re.I), text, _money)
+        if amount is not None:
+            found[f"budget_{pool}"] = f"{amount:.2f}"
+    return found
+
+
+def _fbt(text):
+    """The FBT base value, and whether the form says the car is an eligible electric one."""
+    base = _first(FBT_BASE, text, _money)
+    if base is None:
+        return {}
+    return {"fbt_base_value": f"{base:.2f}", **({"ev_exempt": True} if ELIGIBLE_EV.search(text) else {})}
+
+
+def _term(start, end, instalment, yearly):
+    """The lease form's term and payment fields: the dates, the number of months, the instalment and how often it is paid."""
+    found = {}
+    if start:
+        found["start_date"] = start.isoformat()
+    if end:
+        found["end_date"] = end.isoformat()
+    if start and end and end > start:
+        found["term_months"] = str(term_months(start, end))
+    if instalment:
+        found["pretax_payment"] = f"{instalment:.2f}"
+    if yearly and instalment:
+        frequency = _pay_frequency(yearly, instalment)
+        if frequency:
+            found["pay_frequency"] = frequency
+    return found
+
+
 def read(text):
     """-> {lease form field: text or True} for what the document states. {} when it isn't a lease form."""
     start, end = _first(START, text, parse_date), _first(END, text, parse_date)
@@ -76,34 +119,14 @@ def read(text):
     provider = _first(PROVIDER, text, lambda s: _COMPANY_TAIL.sub("", s)[:100])
     if provider:
         found["package_name"] = provider
-    if start:
-        found["start_date"] = start.isoformat()
-    if end:
-        found["end_date"] = end.isoformat()
-    if start and end and end > start:
-        found["term_months"] = str(term_months(start, end))
-    if instalment:
-        found["pretax_payment"] = f"{instalment:.2f}"
-    if yearly and instalment:
-        pays = yearly / instalment
-        for frequency, n in PAYS.items():
-            if abs(pays - n) <= Decimal("0.02") * n:
-                found["pay_frequency"] = frequency
-    base = _first(FBT_BASE, text, _money)
-    if base is not None:
-        found["fbt_base_value"] = f"{base:.2f}"
-        if ELIGIBLE_EV.search(text):
-            found["ev_exempt"] = True
+    found.update(_term(start, end, instalment, yearly))
+    found.update(_fbt(text))
     km = _first(KM, text, lambda s: s.replace(",", ""))
     if km:
         found["estimated_km_per_year"] = km
     if yearly:
         found["budget_lease"] = f"{yearly:.2f}"
-    for pool, label in BUDGETS.items():
-        amount = _first(re.compile(r"\b" + label + r"\s+\$\s*([\d,]+(?:\.\d{1,2})?)", re.I), text, _money)
-        if amount is not None:
-            found[f"budget_{pool}"] = f"{amount:.2f}"
-    return found
+    return {**found, **_budgets(text)}
 
 
 def document_kind(text):

@@ -122,6 +122,76 @@ def _declarations(name, style):
     return out
 
 
+def _attributes(name, attrs):
+    """The attributes of an opening tag, each checked against what the element allows: [(key, value), ...]."""
+    pairs = []
+    for key, value in _ATTR.findall(attrs):
+        if key == "style" and name in ("path", "stop"):
+            pairs += _declarations(name, value)
+        elif key in ALLOWED[name] and re.fullmatch(ALLOWED[name][key], value):
+            pairs.append((key, value))
+        else:
+            raise IconUnavailable(f"an attribute of <{name}> is not allowed")
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise IconUnavailable(f"an attribute of <{name}> is given twice")
+    return pairs
+
+
+class _Rebuild:
+    """The drawing as it is rebuilt, tag by tag, from what passed the checks."""
+
+    def __init__(self, colour):
+        self.colour = colour
+        self.out, self.stack, self.ids, self.used, self.pos, self.root = [], [], set(), set(), 0, None
+
+    def tag(self, text, m):
+        between = text[self.pos:m.start()]
+        in_title = bool(self.stack) and self.stack[-1] == "title"
+        if between.strip() and not (in_title and _TEXT.fullmatch(between)):
+            raise IconUnavailable("unexpected content")
+        self.out.append(between.strip() if in_title else "")
+        self.pos = m.end()
+        closing, name, attrs, selfclose = m.groups()
+        if name not in ALLOWED:
+            raise IconUnavailable(f"element <{name}> is not allowed")
+        if closing:
+            if not self.stack or self.stack.pop() != name:
+                raise IconUnavailable("unbalanced")
+            self.out.append(f"</{name}>")
+        else:
+            self._open(m, name, attrs, selfclose)
+
+    def _open(self, m, name, attrs, selfclose):
+        pairs = _attributes(name, attrs)
+        values = dict(pairs)
+        if "id" in values:
+            if values["id"] in self.ids:
+                raise IconUnavailable("an id is used twice")
+            self.ids.add(values["id"])
+        self.used.update(re.findall(r"url\(#([^)]+)\)", " ".join(values.values())))
+        if name == "svg":
+            if self.root is not None or values.get("xmlns") != SVG_NS:
+                raise IconUnavailable("not an svg")
+            self.root = m
+            if self.colour:
+                pairs.insert(0, ("fill", self.colour))
+        elif not self.stack or self.stack[0] != "svg":
+            raise IconUnavailable("outside the svg")
+        elif name == "stop" and self.stack[-1] not in ("linearGradient", "radialGradient"):
+            raise IconUnavailable("a stop outside a gradient")
+        self.out.append(f"<{name}" + "".join(f' {k}="{v}"' for k, v in pairs) + ("/>" if selfclose else ">"))
+        if not selfclose:
+            self.stack.append(name)
+
+    def finish(self, text):
+        if text[self.pos:].strip() or self.stack or self.root is None or self.root.start() != 0:
+            raise IconUnavailable("not a single svg")
+        if self.used - self.ids:
+            raise IconUnavailable("a reference to something not in the drawing")
+        return "".join(self.out).encode()
+
+
 def clean(body, colour=None):
     """Raw bytes from the source -> the SVG to serve, rebuilt from what was checked (with `fill` set to
     `colour` on a single-colour drawing). Raises IconUnavailable unless it is a small, plain drawing."""
@@ -132,57 +202,10 @@ def clean(body, colour=None):
     except UnicodeDecodeError:
         raise IconUnavailable("not text") from None
     text = _PROLOG.sub("", text, count=1) if text.startswith("<?xml") else text
-    out, stack, ids, used, pos, root = [], [], set(), set(), 0, None
+    rebuild = _Rebuild(colour)
     for m in _TAG.finditer(text):
-        between = text[pos:m.start()]
-        in_title = bool(stack) and stack[-1] == "title"
-        if between.strip() and not (in_title and _TEXT.fullmatch(between)):
-            raise IconUnavailable("unexpected content")
-        out.append(between.strip() if in_title else "")
-        pos = m.end()
-        closing, name, attrs, selfclose = m.groups()
-        if name not in ALLOWED:
-            raise IconUnavailable(f"element <{name}> is not allowed")
-        if closing:
-            if not stack or stack.pop() != name:
-                raise IconUnavailable("unbalanced")
-            out.append(f"</{name}>")
-            continue
-        pairs = []
-        for key, value in _ATTR.findall(attrs):
-            if key == "style" and name in ("path", "stop"):
-                pairs += _declarations(name, value)
-            elif key in ALLOWED[name] and re.fullmatch(ALLOWED[name][key], value):
-                pairs.append((key, value))
-            else:
-                raise IconUnavailable(f"an attribute of <{name}> is not allowed")
-        keys = [k for k, _ in pairs]
-        if len(keys) != len(set(keys)):
-            raise IconUnavailable(f"an attribute of <{name}> is given twice")
-        values = dict(pairs)
-        if "id" in values:
-            if values["id"] in ids:
-                raise IconUnavailable("an id is used twice")
-            ids.add(values["id"])
-        used.update(re.findall(r"url\(#([^)]+)\)", " ".join(values.values())))
-        if name == "svg":
-            if root is not None or values.get("xmlns") != SVG_NS:
-                raise IconUnavailable("not an svg")
-            root = m
-            if colour:
-                pairs.insert(0, ("fill", colour))
-        elif not stack or stack[0] != "svg":
-            raise IconUnavailable("outside the svg")
-        elif name == "stop" and stack[-1] not in ("linearGradient", "radialGradient"):
-            raise IconUnavailable("a stop outside a gradient")
-        out.append(f"<{name}" + "".join(f' {k}="{v}"' for k, v in pairs) + ("/>" if selfclose else ">"))
-        if not selfclose:
-            stack.append(name)
-    if text[pos:].strip() or stack or root is None or root.start() != 0:
-        raise IconUnavailable("not a single svg")
-    if used - ids:
-        raise IconUnavailable("a reference to something not in the drawing")
-    return "".join(out).encode()
+        rebuild.tag(text, m)
+    return rebuild.finish(text)
 
 
 class IconCache:

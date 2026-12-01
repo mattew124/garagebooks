@@ -1,0 +1,436 @@
+"""Claims: sending an expense to the salary packaging provider, and the Claims page (history, sync, sign-in)."""
+
+import contextlib
+import functools
+import json
+import re
+import threading
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from flask import (abort, jsonify, redirect, render_template, request,
+                   url_for)
+
+from .. import claims as claim_lib, db, onedrive, storage
+from ..constants import MESSAGES
+from .registry import Routes
+from .common import local_day, or_404
+from .expenses import list_context, list_view, load_or_404
+from .stores import store_for
+
+routes = Routes()
+
+
+def register(app, ctx):
+    routes.install(app, ctx)
+
+
+def need_connector(ctx):
+    or_404(ctx.connector)
+
+
+def claim_problem(ctx, conn, row):
+    """Why this expense can't be claimed now (a sentence for the page), or None."""
+    if row["claim_provider_id"]:
+        ref = f" (reference {row['claim_reference']})" if row["claim_reference"] else ""
+        return f"This expense has already been claimed{ref}."
+    if row["provider_matched"]:
+        return "This expense has already been claimed: a payment from the provider matches it."
+    reason = claim_lib.block_reason(row["budget_pool"], row["amount"],
+                                    claim_lib.covered(db.lease_spans(conn), row["car_id"], local_day(ctx, row)))
+    if reason:
+        return f"This expense can't be claimed: {reason}."
+    return None
+
+
+def claim_invoice(ctx, row):
+    """-> (INVOICE object or None, blocking message or None, notice or None) for an expense's invoice file:
+    read from the invoice folder, or downloaded from OneDrive (with OneDrive's own sign-in) when the expense
+    keeps the file's OneDrive address. Any other link (an email in the mailbox, a web page) isn't a file this
+    app can send."""
+    too_large = "The invoice file is too large to send (the limit is 10 MB)."
+    if row["invoice_url"] and onedrive.is_drive_url(row["invoice_url"]):
+        store = store_for(ctx, "onedrive")
+        if store is None:
+            return None, ("This expense's invoice is in OneDrive, which isn't set up here "
+                          "(GARAGEBOOKS_ENCRYPTION_KEY), so it can't be sent."), None
+        try:
+            name, content = store.fetch(row["invoice_url"], max_bytes=claim_lib.MAX_INVOICE_BYTES)
+        except onedrive.TooLarge:
+            return None, too_large, None
+        except storage.StorageError as exc:
+            ctx.log.warning("claim: the OneDrive invoice of expense %s couldn't be read: %s", row["id"], exc.user_message)
+            return None, exc.user_message, None
+        return claim_lib.invoice_payload(name, content), None, None
+    if row["invoice_path"] and ctx.local is not None:
+        try:
+            content = ctx.local.download(row["invoice_path"])
+        except storage.StorageError as exc:
+            return None, exc.user_message, None
+        if len(content) > claim_lib.MAX_INVOICE_BYTES:
+            return None, too_large, None
+        name = row["invoice_path"].rsplit("/", 1)[-1]
+        return claim_lib.invoice_payload(name, content), None, None
+    if row["invoice_path"] or row["invoice_url"]:
+        return None, ("This expense's invoice is only a link, which can't be sent from here: attach the "
+                      "invoice file first (Edit, then choose the PDF), then claim it."), None
+    return None, None, "No invoice is attached to this expense. The provider will probably want one."
+
+
+def render_claim(ctx, row, fields, method, status=200, **extra):
+    context = {"errors": [], "preview": None, "needs": [], "signin": False, "error": None, "blocked": None,
+               "notice": None, **extra}
+    return render_template("claim.html", expense=row, fields=fields, method=method, view=list_view(ctx),
+                           renewable=row["budget_pool"] == claim_lib.RENEWAL_POOL,
+                           renewal_labels=claim_lib.RENEWAL_FIELD_LABELS, **context), status
+
+
+def claim_method(ctx, row, asked):
+    """How this expense goes to the provider. Only a registration has the choice: what was chosen on the page,
+    else what its lease says (the provider renews it, or the owner pays and claims it back)."""
+    if row["budget_pool"] != claim_lib.RENEWAL_POOL:
+        return "reimburse"
+    if asked in claim_lib.METHODS:
+        return asked
+    day = local_day(ctx, row)
+    with ctx.connect() as conn:
+        renewed = any(x["rego_renewed_by_provider"] and x["start_date"] <= day <= x["end_date"]
+                      for x in db.car_leases(conn, row["car_id"]))
+    return "renewal" if renewed else "reimburse"
+
+
+def clean_for(method, form):
+    return claim_lib.clean_renewal_fields(form) if method == "renewal" else claim_lib.clean_fields(form)
+
+
+def refusal(method, reply):
+    if method == "renewal" and reply.status == 404:
+        return ("This claims connector can't send a registration renewal request: update it, or choose to claim "
+                "the registration back instead. Nothing was sent.")
+    return reply.error
+
+
+def clean_preview(body):
+    """What the preview page shows of the connector's answer, as plain, bounded values."""
+    as_list = lambda key: [t for t in (claim_lib.text(x) for x in (body.get(key) or [])[:20]) if t]  # noqa: E731
+    return {"provider": claim_lib.text(body.get("provider"), 100), "kind": claim_lib.text(body.get("kind"), 100),
+            "car": claim_lib.text(body.get("car"), 200), "amount": claim_lib.number(body.get("amount")),
+            "gst": claim_lib.number(body.get("gst")), "ex_gst": claim_lib.number(body.get("ex_gst")),
+            "summary": as_list("summary"), "warnings": as_list("warnings"),
+            "declaration": claim_lib.declaration_text(body.get("declaration"))}
+
+
+def claim_context(ctx, expense_id):
+    """The expense, or a page explaining why it can't be claimed: -> (row, None) or (None, response)."""
+    with ctx.connect() as conn:
+        row = load_or_404(conn, expense_id)
+        why = claim_problem(ctx, conn, row)
+    if why:
+        return None, (render_template("error.html", title="Can't claim this expense", text=why), 400)
+    return row, None
+
+
+def preview_page(ctx, expense_id, asked, fields=None, errors=(), first_visit=False, status=200):
+    row, refused = claim_context(ctx, expense_id)
+    if refused:
+        return refused
+    method = claim_method(ctx, row, asked)
+    fields = fields or {}
+    if first_visit:
+        # What the expense already holds starts the claim's fields. Only the first time the page opens: after
+        # that the form's own values count (an owner who clears the GST leaves it to the provider).
+        fields = {**claim_lib.stored_fields(row, method), **fields}
+    invoice, blocked, notice = claim_invoice(ctx, row)
+    if blocked:
+        return render_claim(ctx, row, fields, method, blocked=blocked, errors=errors)
+    ask = ctx.connector.renewal_preview if method == "renewal" else ctx.connector.preview
+    show = functools.partial(functools.partial(render_claim, ctx), row, fields, method, status=status, notice=notice, errors=errors)
+    try:
+        reply = ask(claim_lib.expense_payload(row, local_day(ctx, row), fields), invoice)
+    except claim_lib.ConnectorError as exc:
+        return show(error=exc.user_message)
+    if reply.ok:
+        return show(preview=clean_preview(reply.body))
+    if reply.needs_signin:
+        return show(signin=True)
+    if reply.needs_fields:
+        return show(needs=reply.needs_fields)
+    return show(error=refusal(method, reply))
+
+
+@routes.get("/<int:expense_id>/claim")
+def claim_page(ctx, expense_id):
+    need_connector(ctx)
+    return preview_page(ctx, expense_id, request.args.get("method"), first_visit=True)
+
+
+@routes.post("/<int:expense_id>/claim")
+def claim_preview(ctx, expense_id):
+    need_connector(ctx)
+    row, refused = claim_context(ctx, expense_id)
+    if refused:
+        return refused
+    method = claim_method(ctx, row, request.form.get("method"))
+    fields, errors = clean_for(method, request.form)
+    if errors:
+        return render_claim(ctx, row, fields, method, errors=errors, status=400)
+    return preview_page(ctx, expense_id, method, fields)
+
+
+@routes.post("/<int:expense_id>/claim/submit")
+def claim_submit(ctx, expense_id):
+    need_connector(ctx)
+    row, refused = claim_context(ctx, expense_id)
+    if refused:
+        return refused
+    method = claim_method(ctx, row, request.form.get("method"))
+    if request.form.get("method", method) != method:      # a renewal asked of an expense that can't have one
+        abort(400)
+    fields, errors = clean_for(method, request.form)
+    if errors:
+        return render_claim(ctx, row, fields, method, errors=errors, status=400)
+    if method == "renewal" and request.form.get("accept_declaration") != "1":
+        return preview_page(ctx, expense_id, method, fields, status=400,
+                            errors=["Nothing was sent: read and accept the declaration first."])
+    invoice, blocked, notice = claim_invoice(ctx, row)
+    if blocked:
+        return render_claim(ctx, row, fields, method, blocked=blocked)
+    send = ctx.connector.renewal_submit if method == "renewal" else ctx.connector.submit
+    try:
+        reply = send(claim_lib.expense_payload(row, local_day(ctx, row), fields), invoice)
+    except claim_lib.ConnectorError as exc:
+        return render_claim(ctx, row, fields, method, error=exc.user_message, notice=notice)
+    if reply.needs_signin:
+        return render_claim(ctx, row, fields, method, signin=True, notice=notice)
+    if reply.needs_fields:
+        return render_claim(ctx, row, fields, method, needs=reply.needs_fields, notice=notice)
+    provider_id = claim_lib.text(reply.body.get("provider_id"), 200)
+    if not reply.ok:
+        return render_claim(ctx, row, fields, method, error=refusal(method, reply), notice=notice)
+    if not provider_id:
+        ctx.log.error("claims connector accepted expense %s without a provider_id", expense_id)
+        return render_claim(ctx, row, fields, method, error="The connector accepted the claim but didn't say which one it "
+                            "is, so it couldn't be recorded. Check the provider's own site before trying again.",
+                            notice=notice, status=502)
+    reference = claim_lib.text(reply.body.get("reference"), 200)
+    health = {}
+    with contextlib.suppress(claim_lib.ConnectorError):
+        health = ctx.connector.health().body
+    provider = claim_lib.text(health.get("provider"), 100) or claim_lib.text(reply.body.get("provider"), 100) or "provider"
+    # A renewal's fields (the licence number, the payment references) are sent and never kept: only how it went.
+    kept_fields = {"method": "renewal"} if method == "renewal" else fields
+    with ctx.connect() as conn:
+        stored = db.add_claim(conn, expense_id, {
+            "provider": provider, "provider_id": provider_id, "reference": reference,
+            "status": claim_lib.text(reply.body.get("status"), 200)
+            or ("Renewal requested" if method == "renewal" else None),
+            "amount": claim_lib.number(reply.body.get("amount")) or row["amount"],
+            "gst": claim_lib.number(kept_fields.get("gst")),
+            "fields": json.dumps(kept_fields) if kept_fields else None})
+        db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
+    ctx.log.info("expense %s claimed (provider reference recorded: %s)", expense_id, bool(reference))
+    if not stored:
+        ctx.log.warning("expense %s was claimed twice at once; the first record was kept", expense_id)
+    said = "renewal_requested" if method == "renewal" else "claimed"
+    return redirect(url_for("index", **list_view(ctx), msg=said, ref=reference or ""), 303)
+
+
+@routes.post("/<int:expense_id>/claim/forget")
+def claim_forget(ctx, expense_id):
+    need_connector(ctx)
+    with ctx.connect() as conn:
+        or_404(db.delete_claim(conn, expense_id))
+        db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
+    ctx.log.info("claim record for expense %s removed", expense_id)
+    return redirect(url_for("index", **list_view(ctx), msg="claim_forgotten"), 303)
+
+
+def provider_status(ctx):
+    """-> {state: 'signed_in'|'signed_out'|'unreachable', provider, message}: asked of the connector now, briefly."""
+    try:
+        reply = ctx.connector.health(timeout=5)
+    except claim_lib.ConnectorError as exc:
+        return {"state": "unreachable", "provider": None, "message": exc.user_message}
+    if not reply.ok:
+        return {"state": "unreachable", "provider": None, "message": reply.error}
+    saved = reply.body.get("session_saved") is True
+    return {"state": "signed_in" if saved else "signed_out", "message": None,
+            "provider": claim_lib.text(reply.body.get("provider"), 100)}
+
+
+@routes.get("/claims")
+def claims_page(ctx):
+    """The claims ledger: the All page's expense list with where each expense stands on claiming, and the
+    provider's transaction history beside it."""
+    need_connector(ctx)
+    view = list_view(ctx)
+    tx = request.args.get("tx") if request.args.get("tx") in ("matched", "unmatched", "per_km", "other") else None
+    with ctx.connect() as conn:
+        page = list_context(ctx, conn, view)
+        start = date.fromisoformat(view["from"]) if view.get("from") else None
+        end = date.fromisoformat(view["to"]) if view.get("to") else None
+        transactions = db.transaction_rows(conn, view.get("car"), start, end, tx)
+        synced = db.last_synced(conn)
+        sync = db.sync_state(conn)
+    status = provider_status(ctx)
+    problem = request.args.get("problem", "")[:300] if request.args.get("msg") == "claims_problem" else None
+    return render_template("claims.html", **page, ledger=True, transactions=transactions, tx=tx, synced=synced,
+                           status=status, sync=sync, message=MESSAGES.get(request.args.get("msg", "")), problem=problem,
+                           tx_link=lambda key: url_for("claims_page", **{**view, "tx": key}),
+                           signin=status["state"] == "signed_out" or request.args.get("msg") == "claims_signin"
+                           or (not sync["running"] and sync["outcome"] == "signin"))
+
+
+def do_sync(ctx, since, cars):
+    """Fetch the provider's history from `since` through the connector, keep it, and line it up with the
+    expenses. -> (outcome, message): 'synced', 'signin' or 'problem' with why."""
+    try:
+        reply = ctx.connector.transactions(cars, since=since)
+    except claim_lib.ConnectorError as exc:
+        return "problem", exc.user_message
+    if reply.needs_signin:
+        return "signin", None
+    if not reply.ok:
+        return "problem", reply.error
+    car_ids = {c["id"] for c in cars}
+    items = reply.body.get("transactions")
+    rows = [r for r in (claim_lib.clean_transaction(i, car_ids)
+                        for i in (items if isinstance(items, list) else [])[:claim_lib.MAX_TRANSACTIONS]) if r]
+    claims = reply.body.get("claims")
+    lines = [r for r in (claim_lib.clean_claim_line(i, car_ids)
+                         for i in (claims if isinstance(claims, list) else [])[:claim_lib.MAX_TRANSACTIONS]) if r]
+    provider = claim_lib.text(reply.body.get("provider"), 100) or "Claims connector"
+    with ctx.connect() as conn:
+        db.save_transactions(conn, provider, rows, since)
+        db.save_claim_lines(conn, provider, lines, since)
+        db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
+    return "synced", None
+
+
+def finish_sync(ctx, since, cars):
+    try:
+        outcome, message = do_sync(ctx, since, cars)
+    except Exception:  # noqa: BLE001 - this may be a thread: whatever went wrong is recorded, not lost
+        ctx.log.exception("syncing the provider's history failed")
+        outcome, message = "problem", "The sync failed. The app's log says why."
+    with ctx.connect() as conn:
+        db.end_sync(conn, outcome, message)
+    return outcome, message
+
+
+@routes.post("/claims/sync")
+def claims_sync(ctx):
+    """Fetch the provider's history. The provider's site is slow, so this starts the sync and returns: the
+    page shows it running and updates itself. Only what is new since the last sync is fetched, unless asked
+    for everything (full=1)."""
+    need_connector(ctx)
+    with ctx.connect() as conn:
+        cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+        since = db.history_since(conn, ctx.tz, datetime.now(ZoneInfo(ctx.tz)).date(), full=request.form.get("full") == "1")
+        if not db.begin_sync(conn, since):
+            return redirect(url_for("claims_page", msg="claims_sync_running"), 303)
+    if ctx.app.testing:                       # the tests want the answer now; the real app never makes a person wait
+        outcome, message = finish_sync(ctx, since, cars)
+        if outcome == "synced":
+            return redirect(url_for("claims_page", msg="claims_synced"), 303)
+        if outcome == "signin":
+            return redirect(url_for("claims_page", msg="claims_signin"), 303)
+        return redirect(url_for("claims_page", msg="claims_problem", problem=message), 303)
+    threading.Thread(target=functools.partial(finish_sync, ctx), args=(since, cars), daemon=True, name="claims-sync").start()
+    return redirect(url_for("claims_page", msg="claims_sync_started"), 303)   # no message: the running notice says it
+
+
+@routes.get("/claims/sync/status")
+def claims_sync_status(ctx):
+    need_connector(ctx)
+    with ctx.connect() as conn:
+        state = db.sync_state(conn)
+    return jsonify(running=bool(state["running"]), outcome=state["outcome"], message=state["message"])
+
+
+@routes.post("/claims/refresh")
+def claims_refresh(ctx):
+    """Ask the connector where each unpaid claim has got to, and keep what it says."""
+    need_connector(ctx)
+    with ctx.connect() as conn:
+        waiting = [r["provider_id"] for r in db.claim_rows(conn) if r["paid_date"] is None]
+    if not waiting:
+        return redirect(url_for("claims_page", msg="claims_none"), 303)
+    try:
+        reply = ctx.connector.status(waiting)
+    except claim_lib.ConnectorError as exc:
+        return redirect(url_for("claims_page", msg="claims_problem", problem=exc.user_message), 303)
+    if reply.needs_signin:
+        return redirect(url_for("claims_page", msg="claims_problem", problem="Sign in to the provider first: "
+                                "open a claim and use Sign in there, then refresh again."), 303)
+    if not reply.ok:
+        return redirect(url_for("claims_page", msg="claims_problem", problem=reply.error), 303)
+    with ctx.connect() as conn:
+        for item in reply.body.get("claims") or []:
+            if not isinstance(item, dict) or not claim_lib.text(item.get("provider_id"), 200):
+                continue
+            provider_id = claim_lib.text(item["provider_id"], 200)
+            status = claim_lib.text(item.get("status"), 200)
+            if status is None:           # not found, or an error for this one: keep what we know
+                db.touch_claim_check(conn, provider_id)
+                continue
+            try:
+                paid = date.fromisoformat(item["paid_date"]) if item.get("paid_date") else None
+            except (TypeError, ValueError):
+                paid = None
+            db.save_claim_status(conn, provider_id, status, claim_lib.text(item.get("reference"), 200),
+                                 claim_lib.number(item.get("approved_amount")), paid)
+    return redirect(url_for("claims_page", msg="claims_refreshed"), 303)
+
+
+def signin_view(body):
+    """The sign-in state of a /v1/health answer, cleaned: only what the page shows."""
+    signin = body.get("signin") if isinstance(body.get("signin"), dict) else {}
+    state = signin.get("state") if signin.get("state") in claim_lib.SIGNIN_STATES else "idle"
+    out = {"state": state}
+    for key in ("message", "error"):
+        if claim_lib.text(signin.get(key), 500):
+            out[key] = claim_lib.text(signin[key], 500)
+    return out
+
+
+def connector_json(call):
+    """Run a connector call for the sign-in script: its answer, or the reason it didn't come."""
+    try:
+        reply = call()
+    except claim_lib.ConnectorError as exc:
+        return None, (jsonify(ok=False, error=exc.user_message), 502)
+    if reply.status != 200:
+        return None, (jsonify(ok=False, error=reply.error), 502)
+    return reply, None
+
+
+@routes.get("/claims/signin/status")
+def claims_signin_status(ctx):
+    need_connector(ctx)
+    reply, failed = connector_json(ctx.connector.health)
+    if failed:
+        return failed
+    return jsonify(ok=True, provider=claim_lib.text(reply.body.get("provider"), 100), signin=signin_view(reply.body))
+
+
+@routes.post("/claims/signin")
+def claims_signin(ctx):
+    need_connector(ctx)
+    reply, failed = connector_json(ctx.connector.signin)
+    if failed:
+        return failed
+    return jsonify(ok=True, state=signin_view({"signin": {"state": reply.body.get("state")}})["state"])
+
+
+@routes.post("/claims/signin/code")
+def claims_signin_code(ctx):
+    need_connector(ctx)
+    data = request.get_json(silent=True)
+    code = (data if isinstance(data, dict) else request.form).get("code")
+    if not isinstance(code, str) or not re.fullmatch(r"[0-9A-Za-z -]{1,20}", code.strip()):
+        return jsonify(ok=False, error="Enter the code exactly as the provider sent it."), 400
+    reply, failed = connector_json(lambda: ctx.connector.signin_code(code.strip()))
+    if failed:
+        return failed
+    return jsonify(ok=True, state=signin_view({"signin": {"state": reply.body.get("state")}})["state"])
