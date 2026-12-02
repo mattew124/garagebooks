@@ -1,4 +1,4 @@
-"""Browser tests against the running dev stack: `scripts/dev.sh test-browser`.
+"""Browser tests against the running dev stack: `make test-browser`.
 
 Drives real Chromium through the UI on a phone viewport and renders the Grafana
 dashboard, reaching the containers directly on the dev network. Screenshots go
@@ -19,7 +19,7 @@ GRAFANA = f"http://dev-grafana:3000{BASE}/grafana/"
 OUT = os.environ.get("OUT", "/out")
 MARKER = "BROWSER-TEST"
 INVOICE = "https://example.com/invoice-browser-test.pdf"
-# Writes to a real OneDrive happen only in this folder (scripts/dev.sh onedrive-link points here).
+# Writes to a real OneDrive happen only in this folder (make onedrive-link points here).
 TEST_FOLDER = "Expenses test"
 REQUIRE_ONEDRIVE = os.environ.get("REQUIRE_ONEDRIVE") == "1"
 # ONLY=header runs just the steps whose name contains it (for working on one thing; the full run is the check).
@@ -189,7 +189,7 @@ def test_real_upload(page):
     The expense is deleted again; the file stays (the app has no delete) for the import check."""
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     if not in_test_folder(page):
         raise Skip(f"cars aren't pointed at /{TEST_FOLDER}, so nothing was written")
     page.goto(UI + "new")
@@ -221,10 +221,10 @@ def picker_checks(page):
     and choosing a PDF links it. Needs a connected drive whose car folder holds a PDF."""
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     # The form's picker opens whichever storage the car uses: only a car on OneDrive tests OneDrive's.
     if not any(t.strip().startswith("OneDrive:") for t in page.locator("ul.folders small").all_inner_texts()):
-        raise Skip("no car uses a OneDrive folder (scripts/dev.sh onedrive-link)")
+        raise Skip("no car uses a OneDrive folder (make onedrive-link)")
     page.goto(UI + "new")
     if not page.locator("select[name=car_id]").input_value():
         page.select_option("select[name=car_id]", index=1)
@@ -2222,7 +2222,7 @@ def test_real_onedrive_claim(page):
     from datetime import date
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     if not in_test_folder(page):
         raise Skip(f"cars aren't pointed at /{TEST_FOLDER}, so nothing was written")
     fake_connector(page)
@@ -2513,7 +2513,7 @@ def main():
         with open(FAILED_FILE, "w", encoding="utf-8") as f:
             f.writelines(f"{name}\n" for name in failed)
     if failed:
-        print("Run only these again: scripts/dev.sh test-browser --failed")
+        print("Run only these again: make test-browser FAILED=1")
     sys.exit(1 if failed else 0)
 
 

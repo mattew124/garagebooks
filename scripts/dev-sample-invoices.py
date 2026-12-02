@@ -1,4 +1,4 @@
-"""Made-up invoice PDFs for trying the import with: `scripts/dev.sh sample-invoices`.
+"""Made-up invoice PDFs for trying the import with: `make sample-invoices`.
 
 Written into "Sample invoices" in the dev stack's invoice folder. Every vendor, number and amount
 here is invented. The names are deliberately mixed (tidy, a scanner's, a download's) because that is

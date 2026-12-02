@@ -1,4 +1,4 @@
-"""Run inside a dev stack's app container by `scripts/dev.sh onedrive-link`.
+"""Run inside a dev stack's app container by `make onedrive-link`.
 
 Finds or creates the /Expenses test folder at the top of the signed-in OneDrive and points every
 car in this stack at it, so tests never write anywhere else. Prints no secrets.
