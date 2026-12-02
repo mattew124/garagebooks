@@ -7,6 +7,8 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
+  containers made, keeping the dev stack's test database.
 - **Development:** a `Makefile` is now the one way in to the developer tooling: `make help` lists every target
   (`make up`, `make test-browser FAILED=1`, `make demo-screenshots`, `make prune DRY_RUN=1`, and so on), and also
   runs pytest, CodeQL and the docs preview. Every `scripts/dev.sh` command has a target, options are variables
