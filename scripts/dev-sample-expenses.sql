@@ -1,11 +1,11 @@
--- Made-up expenses for trying the app on a dev stack: `scripts/dev.sh sample-expenses`.
+-- Made-up expenses for trying the app on a dev stack: `make sample-expenses`.
 -- Run on the dev test database only, never on a real TeslaMate one. `tz` is the app's timezone
 -- (APP_TZ), so the times of day come out as written below.
 --
 -- They go on the first car in the test database and are dated back from today, so they spread over
 -- the history copied from TeslaMate. The odometer is looked up from those positions the way the
 -- app does it, so the oldest ones (before TeslaMate tracked the car) are left blank. Every note
--- starts with 'Sample data', which is how `scripts/dev.sh sample-expenses clear` finds them again.
+-- starts with 'Sample data', which is how `make sample-expenses-clear` finds them again.
 -- Nothing here is real: the vendors are invented and the invoice links go nowhere.
 
 BEGIN;

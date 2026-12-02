@@ -15,6 +15,7 @@ class Context(SimpleNamespace):
       drive, mailbox, drive_folders, local, local_shown, invoices_required
                               the places invoices live and are read from (None where not set up)
       connector               the claims connector (None when not set up)
+      fleet                   Tesla's Fleet API client (None without the encryption key)
       icon_cache, stations, scheduler, jobs_mode, send_notice
       kept                    this worker's access tokens, per sign-in
       money, km, when         the template filters of those names, for views that format a value themselves

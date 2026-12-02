@@ -2,10 +2,10 @@
 (no blueprints, so every endpoint keeps its plain name for `url_for`)."""
 
 from . import (acar_confirm, acar_import, api, cars, categories, claims, expenses, fbt, history, importing, invoice_files, leases,
-               misc, onedrive_routes, reminders, service_items, settings, storage_kinds)
+               misc, onedrive_routes, reminders, service_items, settings, storage_kinds, tesla_routes)
 
 MODULES = (misc, expenses, categories, service_items, cars, leases, fbt, reminders, claims, history, onedrive_routes,
-           invoice_files, importing, storage_kinds, acar_import, acar_confirm, settings, api)
+           invoice_files, importing, storage_kinds, acar_import, acar_confirm, settings, tesla_routes, api)
 
 
 def register_all(app, ctx):

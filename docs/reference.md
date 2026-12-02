@@ -67,7 +67,7 @@ The app looks at the database once a minute and is in one of four states, shown 
 | Untested | A newer TeslaMate than this release was tested with | Its figures are held back, as above |
 | Unavailable | Its tables can't be read (permissions, or a table that changed) | The same, with the error as the reason |
 
-Held-back figures are shown as *unavailable*, never as zero, and nothing else stops. When TeslaMate appears, is repaired or is upgraded past, the app notices within a minute, with no restart: it adds TeslaMate's cars, and rewrites the dashboard and the `garagebooks.ownership` view to match. GarageBooks only ever reads TeslaMate's `cars`, `positions` and `charging_processes` tables, and none of its own tables points at them, so TeslaMate can be removed, or delete a car, without touching your expenses.
+Held-back figures are shown as *unavailable*, never as zero, and nothing else stops. When TeslaMate appears, is repaired or is upgraded past, the app notices within a minute, with no restart: it adds TeslaMate's cars, and rewrites the dashboard and the `garagebooks.ownership` view to match. GarageBooks reads TeslaMate's `cars`, `positions` and `charging_processes` tables, and writes only one thing: the `cost` of a charge, when you've connected [Tesla invoices](tesla.md) and left **Set the cost in TeslaMate** on, and none of its own tables points at them, so TeslaMate can be removed, or delete a car, without touching your expenses.
 
 ## Scheduled jobs
 

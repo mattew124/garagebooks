@@ -38,16 +38,16 @@ class PrefixMiddleware:
 
 
 def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_fetch=None, background_jobs=True,
-               notify_send=None, ato_fetch=None):
+               notify_send=None, ato_fetch=None, tesla_transport=None):
     """`connect` is injectable so tests can hand in a connection to a scratch DB,
     `onedrive_transport` so they can stand in for Microsoft, `release_fetch` for GitHub, `icon_fetch` for the provider icon's source, `notify_send` for the notification
-    service (notify.send's signature) and `ato_fetch` for the ATO's pages (ato.get's signature).
+    service (notify.send's signature) `ato_fetch` for the ATO's pages (ato.get's signature) and `tesla_transport` for Tesla's Fleet API (tesla.http's signature).
     `background_jobs=False` is for the worker (`python -m garagebooks worker`), which runs the scheduled jobs itself."""
     app = Flask(__name__)
     logs.configure(app.logger, os.environ.get("LOG_LEVEL"))
     ctx = Context(app=app, log=app.logger, tz=os.environ.get("APP_TZ", "UTC"),
                   # this worker's access tokens, per sign-in: {"key": the stored refresh token it came with, "token", "until"}
-                  kept={"drive": {}, "mail": {}},
+                  kept={"drive": {}, "mail": {}, "tesla": {}},
                   send_notice=notify_send or notify.send)
     real_start = connect is None      # not a test handing in its own database
     ctx.connect = wiring.open_database(app, connect, ctx.tz)
@@ -57,6 +57,7 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
     # Room for the largest PDF plus the rest of the form.
     app.config["MAX_CONTENT_LENGTH"] = validation.MAX_PDF_BYTES + 1024 * 1024
     wiring.setup_onedrive(ctx, onedrive_transport)
+    wiring.setup_tesla(ctx, tesla_transport)
     wiring.setup_local_folder(ctx)
     wiring.setup_services(ctx, release_fetch, icon_fetch)
     base_path = os.environ.get("BASE_PATH", "")

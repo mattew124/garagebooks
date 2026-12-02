@@ -17,7 +17,7 @@ TeslaMate is optional, so the suite runs both ways, and CI runs both (the `test`
 jobs). A feature isn't done until its tests pass in each:
 
 ```bash
-TEST_TESLAMATE=0 .venv/bin/python -m pytest -q   # plain PostgreSQL, no TeslaMate tables at all
+make test-plain   # plain PostgreSQL, no TeslaMate tables at all
 ```
 
 Mark a test that needs TeslaMate's real tables `@pytest.mark.teslamate` (skipped in that run), and use
@@ -167,8 +167,8 @@ checks both).
 CI runs CodeQL on pull requests (`.github/workflows/codeql.yml`). To get the same answer locally:
 
 ```bash
-scripts/codeql.sh setup   # once: downloads the CodeQL bundle (about 1 GB) to ~/.local/share/codeql
-scripts/codeql.sh         # analyses python and actions in about 30 seconds; exits 1 on findings
+make codeql-setup   # once: downloads the CodeQL bundle (about 1 GB) to ~/.local/share/codeql
+make codeql         # analyses python and actions in about 30 seconds; exits 1 on findings
 ```
 
 It needs the `gh` CLI and `zstd`. Databases and SARIF results go to `.dev/codeql`. Set
@@ -184,40 +184,57 @@ goes into `main` and is then merged into `develop`.
 
 ## Dev stack
 
-`scripts/dev.sh` runs the UI and Grafana on their own test database, not on the TeslaMate
+The dev stack runs the UI and Grafana on their own test database, not on the TeslaMate
 network, so it can't touch live data. It listens on localhost unless `dev.env` says otherwise
 (see `dev.env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
 
+Everything is run with `make` from the checkout's root; `make help` lists every target. The Makefile is the
+interface: it calls `scripts/dev.sh`, which holds the Docker and database logic, so you never need to run the
+script yourself. Options are variables, because `make` would take a flag for itself
+(`make up IMAGE=...`, not `make up --image ...`). Environment variables such as `STAND_IN=1` pass straight through.
+
 ```bash
-scripts/dev.sh up             # http://localhost:8089/garagebooks-dev/ and :8090/garagebooks-dev/grafana/
-scripts/dev.sh test-browser   # Playwright in a container; screenshots in .dev/screenshots
-scripts/dev.sh test-browser --failed      # only the steps the last run failed (seconds, not the whole suite)
-scripts/dev.sh test-browser --only header # only the steps whose name contains "header"
-scripts/dev.sh refresh        # re-copy TeslaMate data, keeping your test expenses
-scripts/dev.sh reset          # wipe the test database
-scripts/dev.sh demo up         # second stack of invented data, for screenshots (see below)
-scripts/dev.sh sample-expenses  # add made-up expenses to try the app with; `clear` removes them
-scripts/dev.sh sample-invoices  # write made-up invoice PDFs into the stack's invoice folder
-scripts/dev.sh setup          # in a new worktree: create .venv; again after merging develop (new requirements) or moving the checkout
-scripts/dev.sh down           # stop the stack, keeping its data
-scripts/dev.sh logs           # follow the app's log (and the worker's, with SCHEDULER=worker in dev.env)
-scripts/dev.sh psql           # a psql shell on the test database
-scripts/dev.sh onedrive-save  # save a OneDrive sign-in for the dev stack to reuse
+make up                       # http://localhost:8089/garagebooks-dev/ and :8090/garagebooks-dev/grafana/
+make test-browser             # Playwright in a container; screenshots in .dev/screenshots
+make test-browser FAILED=1    # only the steps the last run failed (seconds, not the whole suite)
+make test-browser ONLY=header # only the steps whose name contains "header"
+make refresh                  # re-copy TeslaMate data, keeping your test expenses
+make reset                    # wipe the test database
+make demo-up                  # second stack of invented data, for screenshots (see below)
+make sample-expenses          # add made-up expenses to try the app with; `make sample-expenses-clear` removes them
+make sample-invoices          # write made-up invoice PDFs into the stack's invoice folder
+make setup                    # in a new worktree: create .venv; again after merging develop (new requirements) or moving the checkout
+make down                     # stop the stack, keeping its data
+make logs                     # follow the app's log (and the worker's, with SCHEDULER=worker in dev.env)
+make psql                     # a psql shell on the test database; ARGS='-c "select 1"' runs a statement
+make onedrive-save            # save a OneDrive sign-in for the dev stack to reuse
+make onedrive-link            # load it into the stack, pointed at the /Expenses test folder
 ```
 
-Each git worktree gets its own stack and test database at `/garagebooks-dev/<worktree>/`, so
-parallel branches never share running code. `scripts/dev.sh info` shows a checkout's path and
-ports, `list` shows every running dev stack, and `destroy` removes one (its containers, test database, image and `.dev` folder). `.worktreeinclude`
+The same Makefile runs the checks that aren't about the stack:
+
+```bash
+make test                     # pytest (needs docker); FILES=tests/test_x.py runs one file
+make test-plain               # pytest with TeslaMate absent, as CI runs it
+make test-failed              # rerun only what the last pytest run failed
+make codeql-setup             # once: download the CodeQL bundle
+make codeql                   # CodeQL as in CI
+make docs                     # preview this site
+```
+
+Each git worktreeEach git worktree gets its own stack and test database at `/garagebooks-dev/<worktree>/`, so
+parallel branches never share running code. `make info` shows a checkout's path and
+ports, `make list` shows every running dev stack, and `make destroy` removes one (its containers, test database, image and `.dev` folder). `.worktreeinclude`
 copies your `dev.env` into new Claude Code worktrees.
 
 Stacks add up when several branches are in flight, and each holds a database, Grafana and the app in
 memory. Two commands clear away the ones nobody needs:
 
 ```bash
-scripts/dev.sh prune --dry-run   # what prune would remove, and why
-scripts/dev.sh prune             # destroy the stacks of merged branches, and of checkouts that are gone
-scripts/dev.sh auto-prune on     # run prune every hour from cron; `off` stops it, no argument says which
+make prune DRY_RUN=1   # what prune would remove, and why
+make prune             # destroy the stacks of merged branches, and of checkouts that are gone
+make auto-prune-on     # run prune every hour from cron; `make auto-prune-off` stops it, `make auto-prune` says which
 ```
 
 `prune` looks at every dev stack on the machine, not only this checkout's. A worktree's stack (and its
@@ -228,7 +245,7 @@ A branch just made from `main`, with nothing on it yet, is not merged. A merged 
 uncommitted changes is kept and named in the output. A stack whose checkout has gone (removed with
 `git worktree remove` before `destroy`) is taken down by name, with its test database and its image. The
 main checkout's own stacks are never pruned. `prune` removes stacks only: the worktree folders stay, as with
-`destroy`. `auto-prune on` adds one entry to your crontab that runs the main checkout's `dev.sh`, so it
+`destroy`. `make auto-prune-on` adds one entry to your crontab that runs the main checkout's `scripts/dev.sh`, so it
 outlives every worktree, and logs to `~/.cache/garagebooks/dev-prune.log`.
 
 Each dev stack creates its own Docker network. Docker's default address pool starts at
@@ -237,7 +254,7 @@ there (even a stopped one) captures routing for the whole range, which VPN clien
 LANs commonly use. Keep to `172.16.0.0/12` by setting `default-address-pools` in
 `/etc/docker/daemon.json` (for example `{"base": "172.28.0.0/14", "size": 20}`, then restart
 Docker), never set a `subnet:` in `192.168.0.0/16`, `10.0.0.0/8` or `100.64.0.0/10`, and run
-`scripts/dev.sh destroy` (or `prune`) for stacks you no longer need. `ip route | grep 192.168` should print
+`make destroy` (or `prune`) for stacks you no longer need. `ip route | grep 192.168` should print
 nothing.
 
 The invoice folder is on in the dev stack too: `.dev/invoices` in the checkout stands in for a mounted
@@ -262,15 +279,15 @@ at every start (the stand-in is given only the public half, so nothing there is 
 instead, set `DEV_CLAIMS_CONNECTOR_URL` and `DEV_CLAIMS_CONNECTOR_KEY_FILE` (the path of a private key file) in
 `dev.env` (see `dev.env.example`). Give it a key pair of its own that you can revoke, not your live one, and remember
 that submitting there sends a real claim: preview and sync only, unless you mean it. The address must be reachable
-from the stack's containers. `up` says which connector it uses and refuses a real one with no key file, or one the
+from the stack's containers. `make up` says which connector it uses and refuses a real one with no key file, or one the
 user running it can't read. The app runs as you and joins the key file's group, so a key readable only through a
 group you are in (`0640`, say) works too. The browser tests submit claims, so they refuse to run while a real
-connector is set: use `STAND_IN=1 scripts/dev.sh up` and `STAND_IN=1 scripts/dev.sh test-browser` for them.
-`test-browser` also checks the connector the running app is using, and `onedrive-link` keeps a stack on the stand-in
+connector is set: use `STAND_IN=1 make up` and `STAND_IN=1 make test-browser` for them.
+`make test-browser` also checks the connector the running app is using, and `make onedrive-link` keeps a stack on the stand-in
 when it restarts the app.
 
 The seed only reads from TeslaMate. It copies all of `cars` and `charging_processes`, and one
-`positions` row per hour with latitude, longitude and elevation blanked. `up` warns if
+`positions` row per hour with latitude, longitude and elevation blanked. `make up` warns if
 TeslaMate's tables no longer match the committed schema. Grafana also lists TeslaMate's bundled
 dashboards, which won't work there because the test database only has these three tables.
 
@@ -282,8 +299,8 @@ The run summary shows the digest, so what you test is what you deploy:
 
 ```bash
 git tag v0.2.0-rc1 && git push origin v0.2.0-rc1
-scripts/dev.sh up --image ghcr.io/mattew124/garagebooks@sha256:...
-scripts/dev.sh test-browser
+make up IMAGE=ghcr.io/mattew124/garagebooks@sha256:...
+make test-browser
 ```
 
 Then pin production to that digest. Schema changes apply when the new version starts.
@@ -298,7 +315,7 @@ each time `main` changes. To preview it:
 ```
 
 ```bash
-.venv/bin/zensical serve
+make docs
 ```
 
 A pull request that changes what a user or installer sees updates the pages it affects. A new or
@@ -324,21 +341,21 @@ material. The app shows the logo to its own users, so take care with the pages t
 crop them. Grafana's logo, which Grafana licenses for this, may appear.
 
 ```bash
-scripts/dev.sh demo up
+make demo-up
 ```
 
 ```bash
-scripts/dev.sh demo screenshots
+make demo-screenshots
 ```
 
-`demo up` builds a separate stack (its own database, app and Grafana, at `<path>-demo/`). Each time it is
+`make demo-up` builds a separate stack (its own database, app and Grafana, at `<path>-demo/`). Each time it is
 built, the empty `cars`, `positions` and `charging_processes` tables are created from a fresh schema-only
 dump of your live TeslaMate, so the demo can't fall behind TeslaMate's schema; no row is read. The rows
 come from `scripts/demo-seed.sql` (one made-up car, three years of odometer readings and charging
-sessions) plus the sample expenses. `demo reset` rebuilds it, `demo destroy` removes it. Files land in
+sessions) plus the sample expenses. `make demo-reset` rebuilds it, `make demo-destroy` removes it. Files land in
 `.dev/demo-screenshots`; copy the ones you want into `docs/images/` and look at each first, as the app
 shows your own addresses on some screens (`tests/browser/screenshots.py` swaps those for example ones).
-`dev.sh screenshots` works only after `demo`, as above. A test fails if an image in `docs/` isn't under `docs/images/`, except the logo and icons in
+`make demo-screenshots` works only after `make demo-up`, as above. A test fails if an image in `docs/` isn't under `docs/images/`, except the logo and icons in
 `docs/assets/`.
 
 Where a page needs a screenshot that hasn't been taken yet, add a marker on its own line, at the place
@@ -357,6 +374,6 @@ Version numbering and the candidate-to-stable steps are in
 
 Three things check this, from cheapest to most thorough:
 
-- `tests/test_docs_drift.py` fails when the app reads a setting, or `scripts/dev.sh` offers a command, that no page mentions.
+- `tests/test_docs_drift.py` fails when the app reads a setting, or the Makefile has a target, that no page mentions.
 - The *Docs sync* workflow reads each pull request's code changes and, if a page has fallen behind, commits a Markdown-only fix to the branch. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`), and it skips drafts, forks and bots.
 - `/docs-sync` in Claude Code sweeps the whole repo for drift on demand.

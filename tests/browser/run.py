@@ -1,4 +1,4 @@
-"""Browser tests against the running dev stack: `scripts/dev.sh test-browser`.
+"""Browser tests against the running dev stack: `make test-browser`.
 
 Drives real Chromium through the UI on a phone viewport and renders the Grafana
 dashboard, reaching the containers directly on the dev network. Screenshots go
@@ -20,7 +20,7 @@ GRAFANA = f"http://dev-grafana:3000{BASE}/grafana/"
 OUT = os.environ.get("OUT", "/out")
 MARKER = "BROWSER-TEST"
 INVOICE = "https://example.com/invoice-browser-test.pdf"
-# Writes to a real OneDrive happen only in this folder (scripts/dev.sh onedrive-link points here).
+# Writes to a real OneDrive happen only in this folder (make onedrive-link points here).
 TEST_FOLDER = "Expenses test"
 REQUIRE_ONEDRIVE = os.environ.get("REQUIRE_ONEDRIVE") == "1"
 # ONLY=header runs just the steps whose name contains it (for working on one thing; the full run is the check).
@@ -190,7 +190,7 @@ def test_real_upload(page):
     The expense is deleted again; the file stays (the app has no delete) for the import check."""
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     if not in_test_folder(page):
         raise Skip(f"cars aren't pointed at /{TEST_FOLDER}, so nothing was written")
     page.goto(UI + "new")
@@ -222,10 +222,10 @@ def picker_checks(page):
     and choosing a PDF links it. Needs a connected drive whose car folder holds a PDF."""
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     # The form's picker opens whichever storage the car uses: only a car on OneDrive tests OneDrive's.
     if not any(t.strip().startswith("OneDrive:") for t in page.locator("ul.folders small").all_inner_texts()):
-        raise Skip("no car uses a OneDrive folder (scripts/dev.sh onedrive-link)")
+        raise Skip("no car uses a OneDrive folder (make onedrive-link)")
     page.goto(UI + "new")
     if not page.locator("select[name=car_id]").input_value():
         page.select_option("select[name=car_id]", index=1)
@@ -1228,6 +1228,18 @@ def test_settings_file_name_defaults_can_be_edited(page):
     shot(page, "settings-phone")
 
 
+def test_tesla_page(page):
+    """The Tesla page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
+    page.goto(UI)
+    page.get_by_role("button", name="Menu").click()      # the page is phone-sized here
+    page.locator("header").get_by_role("link", name="Tesla", exact=True).first.click()
+    page.wait_for_url(re.compile(re.escape(UI + "tesla") + r"(\?.*)?$"))
+    assert page.locator("h1").text_content() == "Tesla", page.locator("h1").text_content()
+    text = page.locator("main").inner_text()
+    assert "GARAGEBOOKS_ENCRYPTION_KEY" in text or "Client ID" in text, text
+    shot(page, "tesla-page")
+
+
 def test_settings_lists_the_scheduled_jobs(page):
     """Settings > Scheduled jobs: each built-in job with how often it runs and how its last run went. Read-only."""
     page.goto(UI + "settings")
@@ -1235,7 +1247,7 @@ def test_settings_lists_the_scheduled_jobs(page):
     assert section.locator("h2").text_content() == "Scheduled jobs", section.locator("h2").text_content()
     assert section.locator("#jobs-where").inner_text().strip(), "it says where the jobs run"
     names = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.job)")
-    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "teslamate"], names
+    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "tesla_charging", "tesla_service", "teslamate"], names
     states = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.state)")
     assert set(states) <= {"never", "ok", "failed", "running"}, states
     assert "every hour" in section.locator('li[data-job="teslamate"]').inner_text()
@@ -2223,7 +2235,7 @@ def test_real_onedrive_claim(page):
     from datetime import date
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     if not in_test_folder(page):
         raise Skip(f"cars aren't pointed at /{TEST_FOLDER}, so nothing was written")
     fake_connector(page)
@@ -2478,6 +2490,7 @@ def main():
         step("OneDrive page and upload field", test_onedrive_page, page)
         step("a PDF dropped on the form is chosen and read", test_pdf_can_be_dropped_on_the_form, page)
         step("file name settings start from the real defaults", test_settings_file_name_defaults_can_be_edited, page)
+        step("Tesla page opens from the Settings menu", test_tesla_page, page)
         step("Settings lists the scheduled jobs", test_settings_lists_the_scheduled_jobs, page)
         step("Connect OneDrive goes to Microsoft", test_connect_reaches_microsoft, page)
         step("folder browser (read-only)", test_folder_browser, page)
@@ -2512,7 +2525,7 @@ def main():
         with open(FAILED_FILE, "w", encoding="utf-8") as f:
             f.writelines(f"{name}\n" for name in failed)
     if failed:
-        print("Run only these again: scripts/dev.sh test-browser --failed")
+        print("Run only these again: make test-browser FAILED=1")
     sys.exit(1 if failed else 0)
 
 

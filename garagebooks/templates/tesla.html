@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Tesla{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% macro err(field) %}{% if errors.get(field) %}<span class="error">{{ errors[field] }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<h1>Tesla</h1>
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+{% if msg == 'connected' %}<p class="notice" role="status">Tesla is connected. The first sync runs within the hour, or press Sync now.</p>{% endif %}
+{% if msg == 'disconnected' %}<p class="notice" role="status">Tesla is disconnected. What it brought in stays.</p>{% endif %}
+{% if msg == 'credentials' %}<p class="notice" role="status">Saved. Now press Connect Tesla.</p>{% endif %}
+{% if msg == 'saved' %}<p class="notice" role="status">Saved.</p>{% endif %}
+{% if not enabled %}
+<section class="card stack">
+  <p>Tesla's charging invoices and service history can be brought in automatically. To turn it on, set
+  <code>GARAGEBOOKS_ENCRYPTION_KEY</code> for the app (see
+  <a href="https://mattew124.github.io/garagebooks/tesla/">Tesla invoices and service history</a> in the documentation) and restart it.
+  Everything else is set up here.</p>
+</section>
+{% else %}
+<section class="card stack">
+  <h2>Your Tesla app</h2>
+  <p>Register an app at <a href="https://developer.tesla.com/" target="_blank" rel="noopener noreferrer">developer.tesla.com</a>
+  (steps in the <a href="https://mattew124.github.io/garagebooks/tesla/" target="_blank" rel="noopener noreferrer">documentation</a>) with this redirect address:</p>
+  <p><code>{{ callback_url }}</code></p>
+  <form method="post" action="{{ url_for('tesla_credentials') }}" class="stack">
+    <label>Client ID
+      <input type="text" name="client_id" value="{{ account.client_id if account and account.client_id else '' }}" autocomplete="off" spellcheck="false" required>
+      {{ err('client_id') }}</label>
+    <label>Client secret
+      <input type="password" name="client_secret" autocomplete="off" {{ 'placeholder=saved' if account and account.client_secret }} required>
+      {{ err('client_secret') }}</label>
+    <label>Region
+      <select name="region">{% for r in regions %}<option {{ 'selected' if account and account.region == r }}>{{ r }}</option>{% endfor %}</select>
+      <small>NA covers the Americas and Asia-Pacific (Australia included); EU covers Europe, the Middle East and Africa.</small>{{ err('region') }}</label>
+    <button type="submit" class="secondary">Save</button>
+  </form>
+</section>
+{% if account and account.client_id %}
+<section class="card stack">
+  <h2>Sign-in</h2>
+  {% if connected %}
+  <p>Connected.{% if account.signin_lost_at %} <strong>Tesla refused the saved sign-in on {{ account.signin_lost_at | when }}: connect again.</strong>{% endif %}</p>
+  <form method="post" action="{{ url_for('tesla_sync_now') }}"><button type="submit" class="button">Sync now</button></form>
+  <form method="post" action="{{ url_for('tesla_disconnect') }}" data-confirm="Disconnect Tesla? What it brought in stays.">
+    <button type="submit" class="secondary">Disconnect</button></form>
+  {% else %}
+  <form method="post" action="{{ url_for('tesla_connect') }}"><button type="submit" class="button">Connect Tesla</button></form>
+  <small>Opens Tesla's sign-in page, then comes back here. The app can then read your charging history and invoices and your
+    service history. It never sends a command to a car.</small>
+  {% endif %}
+</section>
+<section class="card stack">
+  <h2>What it does</h2>
+  <form method="post" action="{{ url_for('tesla_settings') }}" class="stack">
+    <label><input type="checkbox" name="write_cost" {{ 'checked' if account.write_cost }}> Set the cost in TeslaMate
+      <small>When a charge's invoice matches a TeslaMate charge (the same car, starting within 20 minutes), TeslaMate's cost for it
+        becomes the invoiced amount. This is the only thing the app ever writes to TeslaMate, and only that one column.</small></label>
+    <button type="submit" class="secondary">Save</button>
+  </form>
+  <p>{{ counts.charges }} charging sessions seen ({{ counts.costs }} with their cost set in TeslaMate), {{ counts.visits }} service visits.
+  Only cars with a VIN (Cars page) are looked up: {{ vins }} of {{ cars | length }} have one.</p>
+  <ul>{% for name, j in jobs_.items() %}<li><code>{{ name }}</code>: {{ j.last_message or ('Not run yet' if not j.last_started_at else 'ran') }}{% if j.last_ok is sameas false %} (failed){% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

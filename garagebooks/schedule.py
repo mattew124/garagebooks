@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from . import ato, db, jobs, notices, onedrive, outlook, storage, tax
 from .routes.stores import check_signin, store_for
+from .routes.tesla_routes import job as tesla_job
 
 
 def sync_drive_listing(ctx, conn):
@@ -80,6 +81,11 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
     scheduler.add("mail", timedelta(minutes=30), lambda conn: check_mail(ctx, conn),
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice. It only reads: importing is done on the import page.")
+    scheduler.add("tesla_charging", timedelta(hours=1), tesla_job(ctx, "charging"),
+                  "Brings in new Tesla charging sessions with their invoices, adds each as a charging expense, and sets the "
+                  "cost of the matching TeslaMate charge. Says no Tesla connected until Tesla is.")
+    scheduler.add("tesla_service", timedelta(hours=12), tesla_job(ctx, "service"),
+                  "Brings in Tesla's finished service visits as Service expenses. Says no Tesla connected until Tesla is.")
     ctx.app.extensions["scheduler"] = scheduler
     try:
         ctx.jobs_mode = jobs.mode(os.environ)

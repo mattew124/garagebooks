@@ -15,7 +15,7 @@ from flask import abort, has_request_context, jsonify, render_template, request,
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from . import (claims as claim_lib, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, sources,
-               storage, updates, validation)
+               storage, tesla, updates, validation)
 from .routes.stores import access_token
 
 TESLAMATE_RECHECK_SECONDS = 60   # how often the app looks again at whether TeslaMate is there and readable
@@ -172,6 +172,12 @@ def setup_onedrive(ctx, transport):
     # The OneDrive folder listing kept in the database, which browsing reads.
     ctx.drive_folders = (drivestore.DriveStore(ctx.connect, ctx.drive, lambda: access_token(ctx))
                          if ctx.drive else None)
+
+
+def setup_tesla(ctx, transport):
+    """Tesla's Fleet API, on with the same encryption key as OneDrive (its sign-in is kept encrypted too)."""
+    key = os.environ.get("GARAGEBOOKS_ENCRYPTION_KEY") or os.environ.get("EXPENSES_ENCRYPTION_KEY")
+    ctx.fleet = tesla.Fleet(key, transport) if key else None
 
 
 def _local_in_use(ctx):
