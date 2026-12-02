@@ -144,8 +144,8 @@ def test_service_visits_are_kept_once_when_a_page_repeats_one():
     assert len(fleet(FakeTesla(visits=[visit, visit])).service_visits("NA", "access", VIN)) == 1
 
 
-def test_service_visits_follow_next_until_it_is_null():
-    pages = {None: ({"service_visits": [{"service_visit_id": "V1"}], "pagination": {"next": 2}}),
+def test_service_visits_start_at_page_one_and_follow_next_until_it_is_null():
+    pages = {"1": ({"service_visits": [{"service_visit_id": "V1"}], "pagination": {"next": 2}}),
              "2": ({"service_visits": [{"service_visit_id": "V2"}], "pagination": {"next": None}})}
 
     class Paged(FakeTesla):
@@ -154,21 +154,9 @@ def test_service_visits_follow_next_until_it_is_null():
                 self.calls.append((method, url))
                 return 200, json.dumps({"response": pages[parse_qs(urlparse(url).query).get("page", [None])[0]]}).encode()
             return super().__call__(method, url, *a, **kw)
-    assert [v["service_visit_id"] for v in fleet(Paged()).service_visits("NA", "access", VIN)] == ["V1", "V2"]
-
-
-def test_service_visits_accept_next_as_an_object_of_parameters():
-    seen = []
-
-    class Obj(FakeTesla):
-        def __call__(self, method, url, *a, **kw):
-            if "service_history" in url:
-                seen.append(parse_qs(urlparse(url).query))
-                first = len(seen) == 1
-                return 200, json.dumps({"response": {"service_visits": [{"service_visit_id": f"V{len(seen)}"}],
-                                                     "pagination": {"next": {"page": 2} if first else None}}}).encode()
-            return super().__call__(method, url, *a, **kw)
-    assert len(fleet(Obj()).service_visits("NA", "access", VIN)) == 2 and seen[1]["page"] == ["2"]
+    fake = Paged()
+    assert [v["service_visit_id"] for v in fleet(fake).service_visits("NA", "access", VIN)] == ["V1", "V2"]
+    assert [parse_qs(urlparse(u).query)["page"] for _, u in fake.calls] == [["1"], ["2"]]
 
 
 def test_requests_say_they_are_json_as_tesla_requires():

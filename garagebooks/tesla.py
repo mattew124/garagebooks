@@ -20,7 +20,6 @@ tests can stand in for Tesla. Nothing here touches Flask.
 
 import json
 import logging
-import re
 import secrets
 import time
 import urllib.error
@@ -180,7 +179,7 @@ class Fleet:
         """The finished service visits of a car (service_history), newest first. Pages are read until
         `pagination.next` is null, or (with `stop_before`, a datetime) until a visit older than that. A visit that
         completes mid-read can show twice, so each id is kept once. -> list of visit summaries."""
-        seen, visits, params = set(), [], {"per_page": PAGE_SIZE}
+        seen, visits, params = set(), [], {"per_page": PAGE_SIZE, "page": 1}
         path = f"/api/1/vehicles/{vin}/service_history"
         for _ in range(MAX_PAGES):
             got = self.get(region, token, path, params)
@@ -194,19 +193,11 @@ class Fleet:
                 visits.append(v)
                 done = parse_time(v.get("completed_at"))
                 older = older or bool(stop_before and done and done < stop_before)
+            # Tesla: "read pages until pagination.next is null", from page 1: next is the next page number.
             nxt = (body.get("pagination") or {}).get("next") if isinstance(body, dict) else None
             if nxt in (None, "") or older:
                 return visits
-            # Tesla's documentation doesn't say what `next` holds or which parameter carries it: a page number or
-            # cursor is sent as `page`; a full link or a query string is followed as given.
-            if isinstance(nxt, dict):
-                params = {"per_page": PAGE_SIZE, **{str(k): v for k, v in nxt.items()}}
-            elif isinstance(nxt, str) and re.match(r"^(https?://|/|\?)", nxt):
-                head, _, query = nxt.partition("?")
-                path = re.sub(r"^https?://[^/]+", "", head) or path
-                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-            else:
-                params = {"per_page": PAGE_SIZE, "page": nxt}
+            params = {"per_page": PAGE_SIZE, "page": nxt}
         return visits
 
     def service_visit(self, region, token, vin, visit_id):
