@@ -60,8 +60,15 @@ editing or deleting its expense doesn't bring it back.
 The redirect needs the app to be reachable from your browser at that address, but Tesla never calls it: the browser
 does. The app has no login of its own, so it stays behind your forward-auth as before.
 
-The service-history scope and the shape of its pages are taken from Tesla's documentation, which is brief; if Tesla
-answers 403, check that the app has both scopes at developer.tesla.com and connect again.
+Tesla's scope table lists charging history and billed amounts under **Vehicle Charging Management**
+(`vehicle_charging_cmds`) and service history under **Vehicle Information** (`vehicle_device_data`), so the app asks for
+both, and for a refresh token (`offline_access`). If Tesla answers 403, check the app has both scopes at
+developer.tesla.com, then connect again. Tesla's refresh tokens are single use and expire after three months, which
+the hourly job keeps renewing; if the app is off for longer, connect again.
+
+Tesla's documentation for `service_history` doesn't say what `pagination.next` holds or which query parameter takes it.
+The app sends a page number or cursor as `page` and follows a link as given; if a car has more than 50 visits and the
+older ones never arrive, that is the place to look.
 
 ## Acknowledgements
 

@@ -40,7 +40,8 @@ AUTHORIZE_URL = "https://auth.tesla.com/oauth2/v3/authorize"
 OAUTH_ENDPOINT = "https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token"
 API_HOSTS = {"NA": "https://fleet-api.prd.na.vn.cloud.tesla.com", "EU": "https://fleet-api.prd.eu.vn.cloud.tesla.com"}
 REGIONS = tuple(API_HOSTS)
-# Charging history needs vehicle_charging_cmds; service history is vehicle information (vehicle_device_data).
+# Tesla's scope table (developer.tesla.com/docs/fleet-api/authentication/overview): vehicle_charging_cmds covers
+# "vehicle charging history, billed amount"; vehicle_device_data (Vehicle Information) covers "service history".
 # Both are ticked when the app is registered at developer.tesla.com (docs/tesla.md).
 SCOPES = "openid offline_access vehicle_charging_cmds vehicle_device_data"
 PAGE_SIZE = 50
@@ -115,7 +116,8 @@ class Fleet:
     def authorize_url(client_id, redirect_uri, state):
         return AUTHORIZE_URL + "?" + urlencode({"response_type": "code", "client_id": client_id,
                                                 "redirect_uri": redirect_uri, "scope": SCOPES, "state": state,
-                                                "prompt": "login"})
+                                                "prompt": "login", "require_requested_scopes": "true",
+                                                "prompt_missing_scopes": "true"})
 
     def _token(self, form):
         status, body = self.transport("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
@@ -195,7 +197,8 @@ class Fleet:
             nxt = (body.get("pagination") or {}).get("next") if isinstance(body, dict) else None
             if nxt in (None, "") or older:
                 return visits
-            # `next` is a page number or cursor; a full link or a query string is followed as given.
+            # Tesla's documentation doesn't say what `next` holds or which parameter carries it: a page number or
+            # cursor is sent as `page`; a full link or a query string is followed as given.
             if isinstance(nxt, str) and re.match(r"^(https?://|/|\?)", nxt):
                 head, _, query = nxt.partition("?")
                 path = re.sub(r"^https?://[^/]+", "", head) or path
