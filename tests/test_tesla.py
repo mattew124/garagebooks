@@ -20,14 +20,20 @@ from tests.test_app import ORIGIN, category_id
 KEY = Fernet.generate_key().decode()
 VIN = "5YJ3E1EA7KF000000"
 PDF = b"%PDF-1.4 tesla invoice"
-STARTED = "2026-11-20T01:30:00Z"
+STARTED = "2026-11-20T11:30:00+10:00"
 
 
-def session(sid="S1", start=STARTED, total="12.50", kwh="30.5", invoice="INV1", vin=VIN):
-    return {"sessionId": sid, "vin": vin, "chargeStartDateTime": start, "siteLocationName": "Example Supercharger",
-            "fees": [{"feeType": "CHARGING", "usageBase": kwh, "totalDue": total, "currencyCode": "AUD"},
-                     {"feeType": "PARKING", "usageBase": 0, "totalDue": "0", "currencyCode": "AUD"}],
-            "invoices": [{"contentId": invoice}] if invoice else []}
+def session(sid=1234567, start=STARTED, total=12.5, kwh=30.5, invoice="abc-123-efg", vin=VIN):
+    """A charging session as Tesla's documentation shows one (invented values)."""
+    return {"sessionId": sid, "vin": vin, "siteLocationName": "Example Supercharger", "chargeStartDateTime": start,
+            "chargeStopDateTime": "2026-11-20T12:08:35+10:00", "countryCode": "AU",
+            "fees": [{"sessionFeeId": 7654321, "feeType": "CHARGING", "currencyCode": "AUD", "pricingType": "PAYMENT",
+                      "usageBase": kwh, "totalDue": total, "netDue": total, "uom": "kwh", "isPaid": True, "status": "PAID"},
+                     {"sessionFeeId": 87654321, "feeType": "PARKING", "currencyCode": "AUD", "pricingType": "NO_CHARGE",
+                      "usageBase": 0, "totalDue": 0, "netDue": 0, "uom": "min", "isPaid": True, "status": "PAID"}],
+            "billingType": "IMMEDIATE",
+            "invoices": [{"fileName": "ABC-123NN-AU.pdf", "contentId": invoice, "invoiceType": "IMMEDIATE"}] if invoice else [],
+            "vehicleMakeType": "TSLA"}
 
 
 class FakeTesla:
@@ -53,7 +59,7 @@ class FakeTesla:
         if u.path.endswith("/dx/charging/history"):
             size, page = int(q["pageSize"]), int(q["pageNo"])
             mine = [s for s in self.sessions if q.get("vin") in (None, s["vin"])]
-            return 200, json.dumps({"data": mine[(page - 1) * size:page * size]}).encode()
+            return 200, json.dumps({"response": {"data": mine[(page - 1) * size:page * size]}}).encode()
         if "/dx/charging/invoice/" in u.path:
             return 200, PDF
         if u.path.endswith("/service_history"):
@@ -72,22 +78,22 @@ def fleet(fake):
 
 def test_charge_of_sums_the_fees():
     c = tesla.charge_of(session())
-    assert c["amount"] == Decimal("12.50") and c["kwh"] == Decimal("30.500") and c["invoice"] == "INV1"
+    assert c["amount"] == Decimal("12.50") and c["kwh"] == Decimal("30.500") and c["invoice"] == "abc-123-efg"
     assert c["started_at"] == datetime(2026, 11, 20, 1, 30, tzinfo=UTC) and c["currency"] == "AUD"
 
 
 def test_charge_of_without_a_session_or_time_is_nothing():
     assert tesla.charge_of({"chargeStartDateTime": STARTED}) is None
-    assert tesla.charge_of({"sessionId": "S1", "chargeStartDateTime": "not a date"}) is None
+    assert tesla.charge_of({"sessionId": 1, "chargeStartDateTime": "not a date"}) is None
 
 
 def test_charge_without_fees_has_no_amount_rather_than_zero():
-    assert tesla.charge_of({"sessionId": "S1", "chargeStartDateTime": STARTED})["amount"] is None
+    assert tesla.charge_of({"sessionId": 1, "chargeStartDateTime": STARTED})["amount"] is None
 
 
 def test_records_of_finds_the_list_wherever_tesla_puts_it():
     assert tesla.records_of([{"a": 1}]) == [{"a": 1}]
-    assert tesla.records_of({"response": [{"a": 1}]}) == [{"a": 1}]
+    assert tesla.records_of({"response": {"data": [{"a": 1}]}}) == [{"a": 1}]      # Tesla's documented shape
     assert tesla.records_of({"nothing": 1}) == []
 
 
@@ -100,7 +106,7 @@ def test_visit_of_a_warranty_visit_costs_nothing():
 # ---- the client -----------------------------------------------------------------------
 
 def test_client_pages_through_history_and_asks_for_the_vin():
-    fake = FakeTesla([session(f"S{i}", vin=VIN) for i in range(120)])
+    fake = FakeTesla([session(i, vin=VIN) for i in range(120)])
     got = fleet(fake).charging_history("NA", "access", VIN)
     assert len(got) == 120
     assert all("fleet-api.prd.na.vn.cloud.tesla.com" in url and f"vin={VIN}" in url for _, url in fake.calls)
@@ -137,7 +143,7 @@ def test_client_refuses_an_invoice_that_is_not_a_pdf():
         def __call__(self, method, url, *a, **kw):
             return (200, b"<html>") if "/invoice/" in url else super().__call__(method, url, *a, **kw)
     with pytest.raises(tesla.TeslaError):
-        fleet(Html()).invoice_pdf("NA", "access", "INV1")
+        fleet(Html()).invoice_pdf("NA", "access", "abc-123-efg")
 
 
 def test_service_visits_are_kept_once_when_a_page_repeats_one():
@@ -202,10 +208,10 @@ def test_a_charge_becomes_an_expense_with_its_invoice(admin, car):
     sync(admin, FakeTesla([session()]), up)
     e = admin.execute("SELECT * FROM garagebooks.expense").fetchone()
     assert e["amount"] == Decimal("12.50") and e["vendor"] == "Example Supercharger" and e["invoice_path"] == "/Charging/1.pdf"
-    assert e["category_id"] == category_id(admin, "Charging") and "30.500 kWh" in e["notes"] and "S1" in e["notes"]
+    assert e["category_id"] == category_id(admin, "Charging") and "30.500 kWh" in e["notes"] and "1234567" in e["notes"]
     assert up.calls[0][4] == PDF and up.calls[0][2] == "Example Supercharger"
     link = admin.execute("SELECT * FROM garagebooks.tesla_charge").fetchone()
-    assert link["expense_id"] == e["id"] and link["invoice_id"] == "INV1"
+    assert link["expense_id"] == e["id"] and link["invoice_id"] == "abc-123-efg"
 
 
 def test_a_charge_is_brought_in_once(admin, car):
@@ -246,7 +252,7 @@ def test_an_expense_already_entered_gets_the_invoice_not_a_twin(admin, car):
 
 
 def test_a_free_session_makes_no_expense(admin, car):
-    sync(admin, FakeTesla([session(total="0.00")]), kept(admin))
+    sync(admin, FakeTesla([session(total=0)]), kept(admin))
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.tesla_charge").fetchone()["n"] == 1
 
@@ -336,8 +342,11 @@ def test_the_app_role_may_set_only_the_cost(pg, admin):
 
 VISIT = {"service_visit_id": 12345679, "service_visit_number": "SV12345679", "status": "delivered", "visit_type": "service_center",
          "checked_in_at": "2026-09-30T23:02:11Z", "completed_at": "2026-10-01T02:00:00Z", "location": {"name": "Example Service Centre"}}
-DETAIL = {"12345679": {**VISIT, "currency": "AUD", "cost": {"subtotal": "100.00", "tax": "10.00", "total": "110.00", "paid": "110.00", "due": "0.00"},
-                 "work_items": [{"correction_code": "X1", "description": "Replace cabin air filter and wiper blades", "pay_type": "customer_pay"}]}}
+DETAIL = {"12345679": {**VISIT, "work_items": [
+    {"correction_code": "33031200", "description": "Brake Fluid Check", "pay_type": "customer_pay"},
+    {"correction_code": "34010105", "description": "Tire Rotation", "pay_type": "customer_pay"},
+    {"correction_code": "18100102", "description": "Filter - Cabin (Remove & Replace)", "pay_type": "customer_pay"}],
+    "cost": {"currency": "AUD", "subtotal": 100, "tax": 10, "total": 110, "paid": 110, "due": 0}}}
 
 
 def service(admin, fake):
@@ -348,18 +357,18 @@ def test_a_service_visit_becomes_a_service_expense(admin, car):
     service(admin, FakeTesla(visits=[VISIT], details=DETAIL))
     e = admin.execute("SELECT e.*, c.name AS category FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id").fetchone()
     assert e["category"] == "Service" and e["amount"] == Decimal("110.00") and e["vendor"] == "Example Service Centre"
-    assert "12345679" in e["notes"] and "cabin air filter" in e["notes"]
+    assert "12345679" in e["notes"] and "Cabin (Remove & Replace)" in e["notes"]
     assert e["occurred_at"] == datetime(2026, 10, 1, 2, 0, tzinfo=UTC)
 
 
 def test_the_service_items_the_work_names_are_ticked(admin, car):
     service(admin, FakeTesla(visits=[VISIT], details=DETAIL))
     names = [r["item"] for r in admin.execute("SELECT item FROM garagebooks.expense_service")]
-    assert names == ["Cabin air filter"]
+    assert sorted(names) == ["Brake fluid", "Cabin air filter", "Tyre rotation"]      # Tesla's "Tire Rotation", "Filter - Cabin"
 
 
 def test_a_warranty_visit_is_recorded_at_nothing(admin, car):
-    detail = {"12345679": {**DETAIL["12345679"], "cost": None, "currency": "AUD"}}
+    detail = {"12345679": {**DETAIL["12345679"], "cost": None}}
     service(admin, FakeTesla(visits=[VISIT], details=detail))
     e = admin.execute("SELECT amount, notes FROM garagebooks.expense").fetchone()
     assert e["amount"] == 0 and "no charge" in e["notes"]

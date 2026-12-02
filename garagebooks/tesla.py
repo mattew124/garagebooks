@@ -20,6 +20,7 @@ tests can stand in for Tesla. Nothing here touches Flask.
 
 import json
 import logging
+import re
 import secrets
 import time
 import urllib.error
@@ -210,13 +211,11 @@ class Fleet:
 # ---- reading Tesla's records ---------------------------------------------------------
 
 def records_of(got):
-    """A charging-history page -> its list of records, wherever Tesla puts them."""
-    if isinstance(got, list):
-        return got
-    for k in ("data", "results", "response", "chargingHistory", "records", "history"):
-        if isinstance(got, dict) and isinstance(got.get(k), list):
-            return got[k]
-    return []
+    """A charging-history page -> its list of sessions. Tesla's sample is {"response": {"data": [session, ...]}}."""
+    body = got.get("response", got) if isinstance(got, dict) else got
+    if isinstance(body, dict):
+        body = body.get("data")
+    return body if isinstance(body, list) else []
 
 
 def parse_time(text):
@@ -240,13 +239,15 @@ def money(value):
 
 def charge_of(record):
     """A charging-history record -> {session_id, vin, started_at, site, kwh, amount, currency, invoice}, or None
-    when it has no session id or start time. amount is the sum of the fees' totalDue (None if none was given);
+    when it has no session id or start time. amount is the sum of the fees' netDue, else totalDue (None if none was given);
     kwh the sum of the charging fees' usageBase; invoice the first invoice's content id."""
     sid, when = record.get("sessionId"), started(record)
     if not sid or when is None:
         return None
     fees = record.get("fees") or []
-    dues = [money(f.get("totalDue")) for f in fees if f.get("totalDue") is not None]
+    # netDue is what was owed after any credit; totalDue is the fee before it (equal in Tesla's sample).
+    dues = [money(f.get("netDue") if f.get("netDue") is not None else f.get("totalDue")) for f in fees
+            if f.get("netDue") is not None or f.get("totalDue") is not None]
     kwh = sum((Decimal(str(f["usageBase"])) for f in fees if f.get("feeType") == "CHARGING" and f.get("usageBase") is not None),
               Decimal(0))
     inv = (record.get("invoices") or record.get("Invoices") or [{}])[0]
@@ -266,10 +267,24 @@ def visit_of(summary, detail):
             "visit_type": str(summary.get("visit_type") or ""), "status": str(summary.get("status") or ""),
             "location": str((summary.get("location") or detail.get("location") or {}).get("name") or "")[:120],
             "amount": money(cost.get("total")) if cost.get("total") is not None else Decimal(0),
-            "currency": str(detail.get("currency") or ""),
+            "currency": str(cost.get("currency") or detail.get("currency") or ""),
             "work": [str(i.get("description") or i.get("correction_code") or "").strip() for i in items
                      if i.get("description") or i.get("correction_code")],
             "free": cost.get("total") is None}
+
+
+# Tesla's wording for work -> the names of this app's service items (American spelling, and "Filter - Cabin").
+WORK_WORDS = ((r"\btire(s?)\b", r"tyre\1"), (r"\bfilter - cabin\b", "cabin air filter"), (r"\bfilter - air\b", "air filter"),
+              (r"\bfilter - fuel\b", "fuel filter"), (r"\bfilter - oil\b", "oil filter"),
+              (r"\b(wiper blades?|windshield wipers?)\b", "windscreen wipers"), (r"\bwindshield washer\b", "windscreen washer fluid"))
+
+
+def work_text(work):
+    """The work done, with Tesla's words turned into the app's, so service_items_in can find its items."""
+    text = "; ".join(dict.fromkeys(work)).lower()
+    for theirs, ours in WORK_WORDS:
+        text = re.sub(theirs, ours, text)
+    return text
 
 
 VISIT_NAMES = {"service_center": "Tesla Service Centre", "mobile": "Tesla Mobile Service", "body_shop": "Tesla body shop",
@@ -433,7 +448,7 @@ def sync_service(conn, client, region, token, now=None):
                 "vendor": visit["location"] or VISIT_NAMES.get(visit["visit_type"], "Tesla service"),
                 "notes": (f"Tesla service visit {vid}" + (f": {work}" if work else "") + (" (no charge)" if visit["free"] else ""))[:1000],
                 "invoice_url": None, "invoice_path": None})
-            db.set_expense_services(conn, expense_id, [names[n] for n in invoices.service_items_in(work, list(names))])
+            db.set_expense_services(conn, expense_id, [names[n] for n in invoices.service_items_in(work_text(visit["work"]), list(names))])
             conn.execute("INSERT INTO garagebooks.tesla_service_visit (visit_id, car_id, completed_at, visit_type, status, expense_id) "
                          "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (visit_id) DO NOTHING",
                          (vid, car["id"], visit["completed_at"], visit["visit_type"], visit["status"], expense_id))

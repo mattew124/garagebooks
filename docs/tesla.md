@@ -19,7 +19,7 @@ and, for each session it hasn't seen:
 
 1. downloads the invoice PDF and keeps it in the car's invoice folder, if the car has one (without a folder the
    expense is still made, without the file);
-2. adds an expense in the **Charging** category with the session's site, time, kWh and invoice. An expense you already
+2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the session's site, time, kWh and invoice. An expense you already
    entered for the same amount within a day gets the invoice instead of a twin;
 3. if the car is tracked by TeslaMate and **Set the cost in TeslaMate** is on, finds TeslaMate's charge that started
    within 20 minutes of Tesla's, and sets its cost to the invoiced amount. TeslaMate's charge then carries the cost, so
@@ -60,7 +60,7 @@ editing or deleting its expense doesn't bring it back.
 The redirect needs the app to be reachable from your browser at that address, but Tesla never calls it: the browser
 does. The app has no login of its own, so it stays behind your forward-auth as before.
 
-Tesla's scope table lists charging history and billed amounts under **Vehicle Charging Management**
+Tesla's endpoint pages list `vehicle_charging_cmds` for the charging history and invoice endpoints and `vehicle_device_data` for service history, matching its scope table, which puts charging history and billed amounts under **Vehicle Charging Management**
 (`vehicle_charging_cmds`) and service history under **Vehicle Information** (`vehicle_device_data`), so the app asks for
 both, and for a refresh token (`offline_access`). If Tesla answers 403, check the app has both scopes at
 developer.tesla.com, then connect again. Tesla's refresh tokens are single use and expire after three months, which
