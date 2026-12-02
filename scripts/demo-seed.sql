@@ -1,4 +1,4 @@
--- Invented TeslaMate data for the demo stack: `scripts/dev.sh demo up`.
+-- Invented TeslaMate data for the demo stack: `make demo-up`.
 --
 -- Run on the demo test database only, after its public tables were created from a schema-only dump
 -- of the live TeslaMate. Nothing here is copied from a real database: one made-up car, a made-up

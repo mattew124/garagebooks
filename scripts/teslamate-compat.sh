@@ -9,7 +9,7 @@
 #   1. runs the whole test suite against that database (TEST_TESLAMATE_IMAGE);
 #   2. compares TeslaMate's newest migration with garagebooks/compat.py.
 # compat.py is changed while the suite runs (as if VERSION were recorded) and put back, unless --record.
-# Never touches a real TeslaMate database. Needs docker and .venv (scripts/dev.sh setup).
+# Never touches a real TeslaMate database. Needs docker and .venv (make setup).
 #
 # Exit status: 0 = tested and nothing to change; 1 = the tests failed; 2 = the tests pass but
 # TeslaMate is newer than compat.py records (with --record, also after it has recorded it).

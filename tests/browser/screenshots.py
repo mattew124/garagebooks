@@ -1,6 +1,6 @@
-"""Screenshots for the README and docs: `scripts/dev.sh demo screenshots`.
+"""Screenshots for the README and docs: `make demo-screenshots`.
 
-Only ever run this against the demo stack (`scripts/dev.sh demo up`), whose data is invented.
+Only ever run this against the demo stack (`make demo-up`), whose data is invented.
 It only reads: no expense is added, edited or deleted. Files go to OUT, named after the
 `<!-- screenshot: name - ... -->` markers in docs/.
 """

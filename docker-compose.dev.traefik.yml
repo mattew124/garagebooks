@@ -1,5 +1,5 @@
 # Publishes the dev stack through Traefik at https://$PUBLIC_HOST$DEV_BASE_PATH/,
-# behind a forward-auth middleware. scripts/dev.sh adds this when PUBLIC_HOST is set.
+# behind a forward-auth middleware. make adds this when PUBLIC_HOST is set.
 services:
   garagebooks-dev:
     ports: !reset []

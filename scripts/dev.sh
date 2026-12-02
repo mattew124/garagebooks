@@ -2,6 +2,9 @@
 # =============================================================================
 # dev.sh — run the dev stack on its own test database.
 #
+# Run it through the Makefile (`make help`): every command below is a make target, and the docs use those.
+# Options are make variables there (make up IMAGE=ref, make test-browser FAILED=1 ONLY=text ONEDRIVE=1).
+#
 #   scripts/dev.sh setup             first run in a new checkout: venv + local files check; run it again
 #                                    after merging main to install any requirements that changed
 #   scripts/dev.sh info              this checkout's stack: name, URL path, ports
@@ -775,5 +778,5 @@ case "${1:-}" in
     logs) ensure_env
         if [ "${SCHEDULER:-}" = worker ]; then compose logs -f garagebooks-dev dev-worker
         else compose logs -f garagebooks-dev; fi ;;
-    *) sed -n '3,39p' "$0" >&2; exit 2 ;;
+    *) sed -n '3,44p' "$0" >&2; exit 2 ;;
 esac
