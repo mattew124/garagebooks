@@ -40,7 +40,7 @@ track keeps the expense at the invoiced amount. A session with nothing to pay ma
 ## What happens to a service visit
 
 The `tesla_service` job (every 12 hours) reads each car's `service_history`, then each new visit's detail. The expense
-is dated when the visit completed and its amount is the final invoice's total (0.00 for warranty or goodwill work,
+is dated when the visit completed, its vendor is the service location's name, and its amount is the final invoice's total (0.00 for warranty or goodwill work,
 which says *no charge* in its notes). The work items' descriptions go in the notes, and service items whose names
 appear in them are ticked. Tesla gives no invoice PDF for a visit, so none is attached. Each visit is added once:
 editing or deleting its expense doesn't bring it back.

@@ -183,9 +183,10 @@ class Fleet:
         path = f"/api/1/vehicles/{vin}/service_history"
         for _ in range(MAX_PAGES):
             got = self.get(region, token, path, params)
-            body = got.get("response", got) if isinstance(got, dict) else {}
+            # Tesla's sample: {"response": [visit, ...], "pagination": {"next": 2, "current": 1, ...}, "count": 2}
+            items = got.get("response") if isinstance(got, dict) else None
             older = False
-            for v in body.get("service_visits") or body.get("data") or body.get("items") or []:
+            for v in items if isinstance(items, list) else []:
                 vid = str(v.get("service_visit_id") or "")
                 if not vid or vid in seen:
                     continue
@@ -194,7 +195,7 @@ class Fleet:
                 done = parse_time(v.get("completed_at"))
                 older = older or bool(stop_before and done and done < stop_before)
             # Tesla: "read pages until pagination.next is null", from page 1: next is the next page number.
-            nxt = (body.get("pagination") or {}).get("next") if isinstance(body, dict) else None
+            nxt = (got.get("pagination") or {}).get("next") if isinstance(got, dict) else None
             if nxt in (None, "") or older:
                 return visits
             params = {"per_page": PAGE_SIZE, "page": nxt}
@@ -202,7 +203,8 @@ class Fleet:
 
     def service_visit(self, region, token, vin, visit_id):
         got = self.get(region, token, f"/api/1/vehicles/{vin}/service_history/{visit_id}")
-        return got.get("response", got) if isinstance(got, dict) else {}
+        body = got.get("response", got) if isinstance(got, dict) else {}
+        return body if isinstance(body, dict) else {}
 
 
 # ---- reading Tesla's records ---------------------------------------------------------
@@ -262,6 +264,7 @@ def visit_of(summary, detail):
     items = detail.get("work_items") or []
     return {"visit_id": str(summary["service_visit_id"]), "completed_at": parse_time(summary.get("completed_at")),
             "visit_type": str(summary.get("visit_type") or ""), "status": str(summary.get("status") or ""),
+            "location": str((summary.get("location") or detail.get("location") or {}).get("name") or "")[:120],
             "amount": money(cost.get("total")) if cost.get("total") is not None else Decimal(0),
             "currency": str(detail.get("currency") or ""),
             "work": [str(i.get("description") or i.get("correction_code") or "").strip() for i in items
@@ -427,7 +430,7 @@ def sync_service(conn, client, region, token, now=None):
             expense_id = db.insert_expense(conn, {
                 "car_id": car["id"], "category_id": category, "occurred_at": visit["completed_at"],
                 "amount": visit["amount"], "odometer_km": None,
-                "vendor": VISIT_NAMES.get(visit["visit_type"], "Tesla service"),
+                "vendor": visit["location"] or VISIT_NAMES.get(visit["visit_type"], "Tesla service"),
                 "notes": (f"Tesla service visit {vid}" + (f": {work}" if work else "") + (" (no charge)" if visit["free"] else ""))[:1000],
                 "invoice_url": None, "invoice_path": None})
             db.set_expense_services(conn, expense_id, [names[n] for n in invoices.service_items_in(work, list(names))])

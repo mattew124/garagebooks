@@ -57,7 +57,8 @@ class FakeTesla:
         if "/dx/charging/invoice/" in u.path:
             return 200, PDF
         if u.path.endswith("/service_history"):
-            return 200, json.dumps({"response": {"service_visits": self.visits, "pagination": {"next": None, "count": None, "pages": None}}}).encode()
+            return 200, json.dumps({"response": self.visits, "count": len(self.visits), "pagination": {
+                "previous": None, "next": None, "current": 1, "per_page": 50, "count": None, "pages": None}}).encode()
         if "/service_history/" in u.path:
             return 200, json.dumps({"response": self.details[u.path.rsplit("/", 1)[1]]}).encode()
         return 404, b""
@@ -91,7 +92,7 @@ def test_records_of_finds_the_list_wherever_tesla_puts_it():
 
 
 def test_visit_of_a_warranty_visit_costs_nothing():
-    v = tesla.visit_of({"service_visit_id": "V1", "completed_at": "2026-10-01T02:00:00Z", "visit_type": "mobile", "status": "delivered"},
+    v = tesla.visit_of({"service_visit_id": 1, "completed_at": "2026-10-01T02:00:00Z", "visit_type": "mobile", "status": "delivered"},
                        {"cost": None, "work_items": [{"description": "Replace cabin air filter", "pay_type": "warranty"}]})
     assert v["amount"] == Decimal(0) and v["free"] and v["work"] == ["Replace cabin air filter"]
 
@@ -140,22 +141,22 @@ def test_client_refuses_an_invoice_that_is_not_a_pdf():
 
 
 def test_service_visits_are_kept_once_when_a_page_repeats_one():
-    visit = {"service_visit_id": "V1", "completed_at": "2026-10-01T02:00:00Z"}
+    visit = {"service_visit_id": 7, "completed_at": "2026-10-01T02:00:00Z"}
     assert len(fleet(FakeTesla(visits=[visit, visit])).service_visits("NA", "access", VIN)) == 1
 
 
 def test_service_visits_start_at_page_one_and_follow_next_until_it_is_null():
-    pages = {"1": ({"service_visits": [{"service_visit_id": "V1"}], "pagination": {"next": 2}}),
-             "2": ({"service_visits": [{"service_visit_id": "V2"}], "pagination": {"next": None}})}
+    pages = {"1": {"response": [{"service_visit_id": 1}], "pagination": {"next": 2, "current": 1}},
+             "2": {"response": [{"service_visit_id": 2}], "pagination": {"next": None, "current": 2}}}
 
     class Paged(FakeTesla):
         def __call__(self, method, url, *a, **kw):
             if "service_history" in url:
                 self.calls.append((method, url))
-                return 200, json.dumps({"response": pages[parse_qs(urlparse(url).query).get("page", [None])[0]]}).encode()
+                return 200, json.dumps(pages[parse_qs(urlparse(url).query).get("page", [None])[0]]).encode()
             return super().__call__(method, url, *a, **kw)
     fake = Paged()
-    assert [v["service_visit_id"] for v in fleet(fake).service_visits("NA", "access", VIN)] == ["V1", "V2"]
+    assert [str(v["service_visit_id"]) for v in fleet(fake).service_visits("NA", "access", VIN)] == ["1", "2"]
     assert [parse_qs(urlparse(u).query)["page"] for _, u in fake.calls] == [["1"], ["2"]]
 
 
@@ -333,8 +334,9 @@ def test_the_app_role_may_set_only_the_cost(pg, admin):
 
 # ---- service history ------------------------------------------------------------------
 
-VISIT = {"service_visit_id": "V1", "completed_at": "2026-10-01T02:00:00Z", "status": "delivered", "visit_type": "service_center"}
-DETAIL = {"V1": {**VISIT, "currency": "AUD", "cost": {"subtotal": "100.00", "tax": "10.00", "total": "110.00", "paid": "110.00", "due": "0.00"},
+VISIT = {"service_visit_id": 12345679, "service_visit_number": "SV12345679", "status": "delivered", "visit_type": "service_center",
+         "checked_in_at": "2026-09-30T23:02:11Z", "completed_at": "2026-10-01T02:00:00Z", "location": {"name": "Example Service Centre"}}
+DETAIL = {"12345679": {**VISIT, "currency": "AUD", "cost": {"subtotal": "100.00", "tax": "10.00", "total": "110.00", "paid": "110.00", "due": "0.00"},
                  "work_items": [{"correction_code": "X1", "description": "Replace cabin air filter and wiper blades", "pay_type": "customer_pay"}]}}
 
 
@@ -345,8 +347,8 @@ def service(admin, fake):
 def test_a_service_visit_becomes_a_service_expense(admin, car):
     service(admin, FakeTesla(visits=[VISIT], details=DETAIL))
     e = admin.execute("SELECT e.*, c.name AS category FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id").fetchone()
-    assert e["category"] == "Service" and e["amount"] == Decimal("110.00") and e["vendor"] == "Tesla Service Centre"
-    assert "V1" in e["notes"] and "cabin air filter" in e["notes"]
+    assert e["category"] == "Service" and e["amount"] == Decimal("110.00") and e["vendor"] == "Example Service Centre"
+    assert "12345679" in e["notes"] and "cabin air filter" in e["notes"]
     assert e["occurred_at"] == datetime(2026, 10, 1, 2, 0, tzinfo=UTC)
 
 
@@ -357,7 +359,7 @@ def test_the_service_items_the_work_names_are_ticked(admin, car):
 
 
 def test_a_warranty_visit_is_recorded_at_nothing(admin, car):
-    detail = {"V1": {**DETAIL["V1"], "cost": None, "currency": "AUD"}}
+    detail = {"12345679": {**DETAIL["12345679"], "cost": None, "currency": "AUD"}}
     service(admin, FakeTesla(visits=[VISIT], details=detail))
     e = admin.execute("SELECT amount, notes FROM garagebooks.expense").fetchone()
     assert e["amount"] == 0 and "no charge" in e["notes"]
