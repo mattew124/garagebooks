@@ -918,6 +918,20 @@ def save_onedrive_account(conn, **fields):
 
 
 
+def tesla_account(conn, lock=False):
+    """The single Tesla sign-in row, or None. lock=True holds it until commit: Tesla's refresh tokens are single use."""
+    return conn.execute("SELECT * FROM garagebooks.tesla_account" + (" FOR UPDATE" if lock else "")).fetchone()
+
+
+def save_tesla_account(conn, **fields):
+    """Upsert the given columns of the Tesla sign-in row."""
+    cols = ", ".join(fields)
+    vals = ", ".join(f"%({f})s" for f in fields)
+    sets = ", ".join(f"{f} = EXCLUDED.{f}" for f in fields)
+    conn.execute(f"INSERT INTO garagebooks.tesla_account (id, {cols}) VALUES (true, {vals}) "
+                 f"ON CONFLICT (id) DO UPDATE SET {sets}, updated_at = now()", fields)
+
+
 def note_signin_lost(conn, mail=False):
     """Microsoft refused the saved sign-in (the mailbox's, with mail=True): remember when it was first
     noticed (the notifications job tells the owner once). Cleared by connecting again, new credentials,

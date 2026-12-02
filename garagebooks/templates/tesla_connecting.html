@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Connecting Tesla{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<h1>Connecting Tesla</h1>
+<p>Opening Tesla's sign-in page…</p>
+<p><a id="continue-sign-in" href="{{ sign_in_url }}" class="button" rel="noreferrer" data-auto-follow>Continue to Tesla sign-in</a></p>
+<p><small>Sign in with the Tesla account that owns the cars. You'll come straight back here.</small></p>
+{% endblock %}

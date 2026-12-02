@@ -292,6 +292,11 @@ CREATE TABLE IF NOT EXISTS garagebooks.expense (
 ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS invoice_path text
     CHECK (invoice_path IS NULL OR (invoice_path LIKE '/_%' AND length(invoice_path) <= 1024));
 
+-- The TeslaMate charge an expense documents: set by the Tesla invoice sync when it wrote the invoiced amount into that
+-- charge's cost. The expense then holds the invoice at 0.00 (TeslaMate's charge carries the cost, so the totals count it
+-- once), and its notes say what was invoiced. Not a foreign key: TeslaMate may be absent, and may delete a charge.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS teslamate_charge_id integer;
+
 CREATE INDEX IF NOT EXISTS expense_car_time_idx ON garagebooks.expense (car_id, occurred_at);
 CREATE INDEX IF NOT EXISTS expense_category_idx ON garagebooks.expense (category_id);
 
@@ -1645,3 +1650,48 @@ ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS wheels text[]
     CHECK (wheels <@ ARRAY['FL', 'FR', 'RL', 'RR']);
 ALTER TABLE garagebooks.expense_service_item ADD COLUMN IF NOT EXISTS wheels text[]
     CHECK (wheels <@ ARRAY['FL', 'FR', 'RL', 'RR']);
+
+-- Tesla's Fleet API (garagebooks/tesla.py): charging invoices and service history.
+--   tesla_account        at most one row. client_secret, refresh_token and auth_state are encrypted by the app with
+--                        GARAGEBOOKS_ENCRYPTION_KEY, as OneDrive's are. write_cost: set TeslaMate's cost for a charge from
+--                        its invoice (the one thing the app writes to a TeslaMate table).
+--   tesla_charge         each charging session seen, once: its expense (kept if the expense is deleted, so the session
+--                        isn't brought in again) and the TeslaMate charge whose cost was set.
+--   tesla_service_visit  each service visit seen, once, with the expense made for it.
+CREATE TABLE IF NOT EXISTS garagebooks.tesla_account (
+    id              boolean PRIMARY KEY DEFAULT true CHECK (id),
+    client_id       text,
+    client_secret   text,
+    region          text NOT NULL DEFAULT 'NA' CHECK (region IN ('NA', 'EU')),
+    refresh_token   text,
+    auth_state      text,
+    auth_expires_at timestamptz,
+    write_cost      boolean NOT NULL DEFAULT true,
+    signin_lost_at  timestamptz,
+    updated_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS garagebooks.tesla_charge (
+    session_id         text PRIMARY KEY,
+    car_id             smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    started_at         timestamptz NOT NULL,
+    site               text,
+    kwh                numeric(9, 3),
+    amount             numeric(12, 2),
+    currency           text,
+    invoice_id         text,
+    expense_id         bigint REFERENCES garagebooks.expense (id) ON DELETE SET NULL,
+    teslamate_charge_id integer,
+    cost_set_at        timestamptz,
+    created_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tesla_charge_car_idx ON garagebooks.tesla_charge (car_id, started_at);
+CREATE TABLE IF NOT EXISTS garagebooks.tesla_service_visit (
+    visit_id     text PRIMARY KEY,
+    car_id       smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    completed_at timestamptz NOT NULL,
+    visit_type   text,
+    status       text,
+    expense_id   bigint REFERENCES garagebooks.expense (id) ON DELETE SET NULL,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tesla_service_visit_car_idx ON garagebooks.tesla_service_visit (car_id, completed_at);

@@ -1,0 +1,459 @@
+"""Tesla's Fleet API: charging invoices and service history.
+
+Two things come from Tesla and are kept here, both read-only on Tesla's side:
+
+  * Charging history, with each session's invoice PDF (Superchargers and Tesla-billed destination
+    chargers). Each session becomes an energy expense with its invoice attached, and the cost is
+    written to the matching TeslaMate charge (see `sync_charging`).
+  * Service history: each finished visit becomes a Service expense, with the work done as its notes
+    and the matching service items ticked (see `sync_service`).
+
+Acknowledgement: the charging history and invoice endpoints, and the shape of their records, were
+learned from deece's tesla_invoice_downloader (https://github.com/deece/tesla_invoice_downloader,
+Copyright 2025 Alastair D'Silva, GPLv3). That script's code is not used here: this module is written
+afresh against the Fleet API, because GarageBooks is MIT licensed. Thank you to its author for working
+out how to reach Tesla's invoices.
+
+The client takes a `transport(method, url, data=None, headers=None, timeout=60)` -> (status, body) so
+tests can stand in for Tesla. Nothing here touches Flask.
+"""
+
+import json
+import logging
+import re
+import secrets
+import time
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode, urljoin
+
+import psycopg
+from cryptography.fernet import InvalidToken
+
+from . import db, invoices, onedrive
+
+log = logging.getLogger("garagebooks.tesla")
+
+AUTHORIZE_URL = "https://auth.tesla.com/oauth2/v3/authorize"
+OAUTH_ENDPOINT = "https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token"
+API_HOSTS = {"NA": "https://fleet-api.prd.na.vn.cloud.tesla.com", "EU": "https://fleet-api.prd.eu.vn.cloud.tesla.com"}
+REGIONS = tuple(API_HOSTS)
+# Tesla's scope table (developer.tesla.com/docs/fleet-api/authentication/overview): vehicle_charging_cmds covers
+# "vehicle charging history, billed amount"; vehicle_device_data (Vehicle Information) covers "service history".
+# Both are ticked when the app is registered at developer.tesla.com (docs/tesla.md).
+SCOPES = "openid offline_access vehicle_charging_cmds vehicle_device_data"
+PAGE_SIZE = 50
+MAX_PAGES = 200          # a runaway "next" never makes this loop for ever
+MAX_PDF_BYTES = 10 * 1024 * 1024
+RETRIES = 3
+MATCH_WINDOW = timedelta(minutes=20)   # how far TeslaMate's start of a charge may be from Tesla's
+RECHECK_DAYS = 14        # a session TeslaMate hadn't logged yet is looked for again for this long
+CHARGING_CATEGORY = "Charging"
+CURRENCY_SYMBOLS = {"AUD": "$", "USD": "$", "CAD": "$", "NZD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥"}
+
+
+class TeslaError(Exception):
+    """Tesla couldn't be reached or refused. `user_message` is written for the person and is the only part
+    that may be shown on a page."""
+
+    def __init__(self, user_message):
+        super().__init__(user_message)
+        self.user_message = user_message
+
+
+class NotConnected(TeslaError):
+    def __init__(self):
+        super().__init__("Tesla is not connected. Enter the app's details and press Connect Tesla on the Tesla page.")
+
+
+class SignInExpired(TeslaError):
+    """Tesla refused the saved sign-in (or it can't be decrypted): signing in again is the only fix."""
+
+
+def http(method, url, data=None, headers=None, timeout=60):
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:      # noqa: S310  # nosec B310 - the URL is built from the https constants above, never from a request
+            return resp.status, resp.read(MAX_PDF_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(65536)
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise TeslaError(f"Couldn't reach Tesla: {type(exc).__name__}") from None
+
+
+def _json(body):
+    try:
+        return json.loads(body or b"{}")
+    except ValueError:
+        return {}
+
+
+class Fleet:
+    def __init__(self, key, transport=None, sleep=time.sleep):
+        self.box = onedrive.token_box(key)
+        self.transport = transport or http
+        self.sleep = sleep
+
+    def encrypt(self, text):
+        return self.box.encrypt(text.encode()).decode()
+
+    def decrypt(self, token):
+        try:
+            return self.box.decrypt(token.encode()).decode()
+        except InvalidToken:
+            raise SignInExpired("The saved Tesla details can't be read (was GARAGEBOOKS_ENCRYPTION_KEY changed?). "
+                                "Enter the client secret and connect again on the Tesla page.") from None
+
+    # ---- sign-in --------------------------------------------------------------------
+
+    @staticmethod
+    def new_state():
+        return secrets.token_urlsafe(32)
+
+    @staticmethod
+    def authorize_url(client_id, redirect_uri, state):
+        return AUTHORIZE_URL + "?" + urlencode({"response_type": "code", "client_id": client_id,
+                                                "redirect_uri": redirect_uri, "scope": SCOPES, "state": state,
+                                                "prompt": "login", "require_requested_scopes": "true",
+                                                "prompt_missing_scopes": "true"})
+
+    def _token(self, form):
+        status, body = self.transport("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
+                                      {"Content-Type": "application/x-www-form-urlencoded"})
+        got = _json(body) if isinstance(body, bytes | str) else body
+        if status != 200 or not got.get("access_token"):
+            if form.get("grant_type") == "refresh_token" and status in (400, 401):
+                raise SignInExpired("Tesla no longer accepts the saved sign-in. Connect Tesla again on the Tesla page.")
+            raise TeslaError(f"Tesla refused the sign-in (HTTP {status}). Check the client ID and secret.")
+        return got
+
+    def redeem_code(self, client_id, client_secret, code, redirect_uri, region):
+        return self._token({"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret,
+                            "code": code, "redirect_uri": redirect_uri, "audience": API_HOSTS[region]})
+
+    def refresh(self, client_id, refresh_token):
+        return self._token({"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh_token})
+
+    # ---- the API --------------------------------------------------------------------
+
+    def get(self, region, token, path, params=None, raw=False):
+        """GET a Fleet API path. Retries a 429 a few times, waiting longer each time."""
+        url = urljoin(API_HOSTS[region], path) + ("?" + urlencode(params) if params else "")
+        for attempt in range(RETRIES):
+            status, body = self.transport("GET", url, None, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, 90)
+            if status == 429 and attempt < RETRIES - 1:
+                self.sleep(2 ** attempt)
+                continue
+            break
+        if status == 401:
+            raise SignInExpired("Tesla refused the access token. Connect Tesla again on the Tesla page.")
+        if status == 403:
+            raise TeslaError("Tesla says this app may not read that (HTTP 403): check the app's scopes at developer.tesla.com.")
+        if status != 200:
+            raise TeslaError(f"Tesla answered HTTP {status}.")
+        return body if raw else (_json(body) if isinstance(body, bytes | str) else body)
+
+    def charging_history(self, region, token, vin=None, since=None):
+        """Charging sessions, newest first, a page at a time. With `since` (a datetime), stops after the first
+        page that holds nothing newer. -> list of records as Tesla sends them."""
+        records = []
+        for page in range(1, MAX_PAGES + 1):
+            params = {"pageNo": page, "pageSize": PAGE_SIZE, **({"vin": vin} if vin else {})}
+            got = self.get(region, token, "/api/1/dx/charging/history", params)
+            batch = records_of(got)
+            records.extend(batch)
+            if len(batch) < PAGE_SIZE:
+                break
+            if since is not None and not any((started(r) or datetime.max.replace(tzinfo=UTC)) >= since for r in batch):
+                break
+        return records
+
+    def invoice_pdf(self, region, token, content_id):
+        pdf = self.get(region, token, "/api/1/dx/charging/invoice/" + str(content_id), raw=True)
+        if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF") or len(pdf) > MAX_PDF_BYTES:
+            raise TeslaError("Tesla's invoice wasn't a PDF the app could keep.")
+        return pdf
+
+    def service_visits(self, region, token, vin, stop_before=None):
+        """The finished service visits of a car (service_history), newest first. Pages are read until
+        `pagination.next` is null, or (with `stop_before`, a datetime) until a visit older than that. A visit that
+        completes mid-read can show twice, so each id is kept once. -> list of visit summaries."""
+        seen, visits, params = set(), [], {"per_page": PAGE_SIZE, "page": 1}
+        path = f"/api/1/vehicles/{vin}/service_history"
+        for _ in range(MAX_PAGES):
+            got = self.get(region, token, path, params)
+            # Tesla's sample: {"response": [visit, ...], "pagination": {"next": 2, "current": 1, ...}, "count": 2}
+            items = got.get("response") if isinstance(got, dict) else None
+            older = False
+            for v in items if isinstance(items, list) else []:
+                vid = str(v.get("service_visit_id") or "")
+                if not vid or vid in seen:
+                    continue
+                seen.add(vid)
+                visits.append(v)
+                done = parse_time(v.get("completed_at"))
+                older = older or bool(stop_before and done and done < stop_before)
+            # Tesla: "read pages until pagination.next is null", from page 1: next is the next page number.
+            nxt = (got.get("pagination") or {}).get("next") if isinstance(got, dict) else None
+            if nxt in (None, "") or older:
+                return visits
+            params = {"per_page": PAGE_SIZE, "page": nxt}
+        return visits
+
+    def service_visit(self, region, token, vin, visit_id):
+        got = self.get(region, token, f"/api/1/vehicles/{vin}/service_history/{visit_id}")
+        body = got.get("response", got) if isinstance(got, dict) else {}
+        return body if isinstance(body, dict) else {}
+
+
+# ---- reading Tesla's records ---------------------------------------------------------
+
+def records_of(got):
+    """A charging-history page -> its list of sessions. Tesla's sample is {"response": {"data": [session, ...]}}."""
+    body = got.get("response", got) if isinstance(got, dict) else got
+    if isinstance(body, dict):
+        body = body.get("data")
+    return body if isinstance(body, list) else []
+
+
+def parse_time(text):
+    try:
+        when = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def started(record):
+    return parse_time(record.get("chargeStartDateTime"))
+
+
+def money(value):
+    try:
+        return Decimal(str(value)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def charge_of(record):
+    """A charging-history record -> {session_id, vin, started_at, site, kwh, amount, currency, invoice}, or None
+    when it has no session id or start time. amount is the sum of the fees' netDue, else totalDue (None if none was given);
+    kwh the sum of the charging fees' usageBase; invoice the first invoice's content id."""
+    sid, when = record.get("sessionId"), started(record)
+    if not sid or when is None:
+        return None
+    fees = record.get("fees") or []
+    # netDue is what was owed after any credit; totalDue is the fee before it (equal in Tesla's sample).
+    dues = [money(f.get("netDue") if f.get("netDue") is not None else f.get("totalDue")) for f in fees
+            if f.get("netDue") is not None or f.get("totalDue") is not None]
+    kwh = sum((Decimal(str(f["usageBase"])) for f in fees if f.get("feeType") == "CHARGING" and f.get("usageBase") is not None),
+              Decimal(0))
+    inv = (record.get("invoices") or record.get("Invoices") or [{}])[0]
+    return {"session_id": str(sid), "vin": record.get("vin"), "started_at": when,
+            "site": str(record.get("siteLocationName") or "")[:120],
+            "kwh": kwh.quantize(Decimal("0.001")) if kwh else None,
+            "amount": sum(dues, Decimal(0)) if dues and None not in dues else None,
+            "currency": (fees[0].get("currencyCode") if fees else None) or "",
+            "invoice": str(inv.get("contentId") or inv.get("id") or "") or None}
+
+
+def visit_of(summary, detail):
+    """A service visit (summary from the list, detail from the visit itself) -> what an expense needs."""
+    cost = detail.get("cost") or {}
+    items = detail.get("work_items") or []
+    return {"visit_id": str(summary["service_visit_id"]), "completed_at": parse_time(summary.get("completed_at")),
+            "visit_type": str(summary.get("visit_type") or ""), "status": str(summary.get("status") or ""),
+            "location": str((summary.get("location") or detail.get("location") or {}).get("name") or "")[:120],
+            "amount": money(cost.get("total")) if cost.get("total") is not None else Decimal(0),
+            "currency": str(cost.get("currency") or detail.get("currency") or ""),
+            "work": [str(i.get("description") or i.get("correction_code") or "").strip() for i in items
+                     if i.get("description") or i.get("correction_code")],
+            "free": cost.get("total") is None}
+
+
+# Tesla's wording for work -> the names of this app's service items (American spelling, and "Filter - Cabin").
+WORK_WORDS = ((r"\btire(s?)\b", r"tyre\1"), (r"\bfilter - cabin\b", "cabin air filter"), (r"\bfilter - air\b", "air filter"),
+              (r"\bfilter - fuel\b", "fuel filter"), (r"\bfilter - oil\b", "oil filter"),
+              (r"\b(wiper blades?|windshield wipers?)\b", "windscreen wipers"), (r"\bwindshield washer\b", "windscreen washer fluid"))
+
+
+def work_text(work):
+    """The work done, with Tesla's words turned into the app's, so service_items_in can find its items."""
+    text = "; ".join(dict.fromkeys(work)).lower()
+    for theirs, ours in WORK_WORDS:
+        text = re.sub(theirs, ours, text)
+    return text
+
+
+VISIT_NAMES = {"service_center": "Tesla Service Centre", "mobile": "Tesla Mobile Service", "body_shop": "Tesla body shop",
+               "collision_partner": "Tesla collision partner"}
+
+
+# ---- syncing -------------------------------------------------------------------------
+
+def _cars_with_vin(conn):
+    return conn.execute("SELECT id, name, vin, teslamate_car_id FROM garagebooks.car WHERE btrim(coalesce(vin, '')) <> '' "
+                        "AND sold_at IS NULL ORDER BY id").fetchall()
+
+
+def teslamate_match(conn, teslamate_car_id, when, kwh=None):
+    """TeslaMate's charge for this car that started within MATCH_WINDOW of `when` -> (id, cost) of the closest, or
+    None. Ambiguous when two start equally close (taken as no match: a wrong cost is worse than none)."""
+    rows = conn.execute(
+        "SELECT id, cost, abs(extract(epoch FROM start_date - (%(when)s AT TIME ZONE 'UTC'))) AS gap "
+        "FROM public.charging_processes WHERE car_id = %(car)s "
+        "AND start_date BETWEEN (%(when)s AT TIME ZONE 'UTC') - %(win)s AND (%(when)s AT TIME ZONE 'UTC') + %(win)s "
+        "ORDER BY gap, id LIMIT 2", {"car": teslamate_car_id, "when": when, "win": MATCH_WINDOW}).fetchall()
+    if not rows or (len(rows) == 2 and rows[0]["gap"] == rows[1]["gap"]):
+        return None
+    return rows[0]["id"], rows[0]["cost"]
+
+
+def _set_teslamate_cost(conn, tm_id, amount):
+    """Write the invoiced amount to TeslaMate's charge. The one place this app writes to a TeslaMate table, and
+    only the cost column of a charge it matched (see docs/tesla.md)."""
+    with conn.transaction():
+        return conn.execute("UPDATE public.charging_processes SET cost = %s WHERE id = %s", (amount, tm_id)).rowcount == 1
+
+
+def _charging_category(conn):
+    row = conn.execute("SELECT id FROM garagebooks.category WHERE lower(name) = lower(%s) AND kind = 'energy'",
+                       (CHARGING_CATEGORY,)).fetchone() or conn.execute(
+        "SELECT id FROM garagebooks.category WHERE kind = 'energy' ORDER BY sort_order, id LIMIT 1").fetchone()
+    return row["id"] if row else None
+
+
+def sync_charging(conn, client, region, token, upload, teslamate, write_cost=True, now=None, limit=500):
+    """Bring each car's Tesla charging sessions in. For a session not yet seen: download its invoice, keep it with
+    `upload(car_id, when, vendor, amount, pdf)` -> (ref_field, ref) or None (no storage ready: the expense is
+    still made), add the energy expense, and (write_cost, a TeslaMate car, TeslaMate readable) set the
+    matching TeslaMate charge's cost to the invoiced amount. The expense of a charge TeslaMate now holds the
+    cost of is then zero-valued and linked to it (teslamate_charge_id), so the totals count it once. A session TeslaMate hadn't
+    logged yet is matched on a later run. -> a few words for the Jobs page."""
+    now = now or datetime.now(UTC)
+    category = _charging_category(conn)
+    if category is None:
+        raise TeslaError("No charging category to keep the invoices in: add one on the Categories page.")
+    counts = {"new": 0, "cost": 0, "invoices": 0}
+    for car in _cars_with_vin(conn):
+        have = {r["session_id"] for r in conn.execute("SELECT session_id FROM garagebooks.tesla_charge WHERE car_id = %s",
+                                                      (car["id"],))}
+        latest = conn.execute("SELECT max(started_at) AS t FROM garagebooks.tesla_charge WHERE car_id = %s", (car["id"],)).fetchone()["t"]
+        for record in client.charging_history(region, token, car["vin"], latest and latest - timedelta(days=2))[:limit]:
+            charge = charge_of(record)
+            if charge is None or charge["session_id"] in have or (charge["vin"] and charge["vin"] != car["vin"]):
+                continue
+            have.add(charge["session_id"])
+            _add_charge(conn, client, region, token, upload, car, charge, category, counts)
+        counts["cost"] += _match_costs(conn, teslamate, car, write_cost, now)
+    return f"{counts['new']} new charges, {counts['invoices']} invoices kept, {counts['cost']} costs set in TeslaMate"
+
+
+def _add_charge(conn, client, region, token, upload, car, charge, category, counts):
+    amount, ref_field, ref, expense_id = charge["amount"], None, None, None
+    if charge["invoice"]:
+        try:
+            pdf = client.invoice_pdf(region, token, charge["invoice"])
+            kept = upload(car["id"], charge["started_at"], charge["site"] or "Tesla Supercharger", amount, pdf)
+        except TeslaError as exc:
+            if isinstance(exc, SignInExpired):
+                raise
+            log.warning("Tesla invoice for session %s skipped: %s", charge["session_id"], exc)
+            kept = None
+        except Exception as exc:     # noqa: BLE001 - a storage that fails mustn't lose the charge; it is kept without a file
+            log.warning("Tesla invoice for session %s couldn't be stored: %s", charge["session_id"], type(exc).__name__)
+            kept = None
+        if kept:
+            ref_field, ref = kept
+            counts["invoices"] += 1
+    if amount is not None and amount > 0:
+        expense_id = _link_expense(conn, car, charge, category, amount, ref_field, ref)
+    conn.execute(
+        "INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, site, kwh, amount, currency, invoice_id, expense_id) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id) DO NOTHING",
+        (charge["session_id"], car["id"], charge["started_at"], charge["site"], charge["kwh"], amount,
+         charge["currency"], charge["invoice"], expense_id))
+    counts["new"] += 1
+
+
+def _link_expense(conn, car, charge, category, amount, ref_field, ref):
+    """The expense for a charge: one already entered for the same amount close to its time gets the invoice (if it
+    has none) rather than a twin; otherwise a new one. -> its id."""
+    for twin in db.find_duplicates(conn, car["id"], charge["started_at"], amount, window_days=1):
+        if ref_field and ref:
+            db.attach_invoice(conn, car["id"], twin["id"], ref_field, ref)
+        return twin["id"]
+    notes = "Tesla charging" + (f", {charge['kwh']} kWh" if charge["kwh"] else "") + f" (session {charge['session_id']})"
+    values = {"car_id": car["id"], "category_id": category, "occurred_at": charge["started_at"], "amount": amount,
+              "odometer_km": None, "vendor": charge["site"] or "Tesla Supercharger", "notes": notes,
+              "invoice_url": ref if ref_field == "invoice_url" else None,
+              "invoice_path": ref if ref_field == "invoice_path" else None}
+    return db.insert_expense(conn, values)
+
+
+def _match_costs(conn, teslamate, car, write_cost, now):
+    """Set TeslaMate's cost for this car's recent unmatched sessions. -> how many were set."""
+    if not (write_cost and car["teslamate_car_id"] and teslamate.usable and teslamate.charging):
+        return 0
+    set_ = 0
+    for row in conn.execute(
+            "SELECT session_id, started_at, amount, expense_id FROM garagebooks.tesla_charge "
+            "WHERE car_id = %s AND teslamate_charge_id IS NULL AND amount > 0 AND created_at > %s",
+            (car["id"], now - timedelta(days=RECHECK_DAYS))).fetchall():
+        try:
+            found = teslamate_match(conn, car["teslamate_car_id"], row["started_at"])
+            if found is None or not _set_teslamate_cost(conn, found[0], row["amount"]):
+                continue
+        except psycopg.Error as exc:
+            log.warning("TeslaMate's charge cost could not be set: %s", exc)
+            return set_
+        tm_id = found[0]
+        conn.execute("UPDATE garagebooks.tesla_charge SET teslamate_charge_id = %s, cost_set_at = now() WHERE session_id = %s",
+                     (tm_id, row["session_id"]))
+        if row["expense_id"]:
+            # TeslaMate's charge now carries the cost, so the expense keeps the invoice at nothing (or the totals would
+            # count the charge twice) and says what was invoiced and which charge holds it.
+            conn.execute("UPDATE garagebooks.expense SET amount = 0, teslamate_charge_id = %s, updated_at = now(), "
+                         "notes = left(concat_ws(E'\\n', NULLIF(notes, ''), %s::text), 1000) WHERE id = %s",
+                         (tm_id, f"Invoiced {row['amount']}; the cost is held in TeslaMate's charge {tm_id}.", row["expense_id"]))
+        set_ += 1
+    return set_
+
+
+def sync_service(conn, client, region, token, now=None):
+    """Bring each car's finished Tesla service visits in as Service expenses: amount is the final invoice's
+    total (0.00 for warranty or goodwill work), notes the work done, and the service items the work mentions
+    ticked. A visit is added once. -> a few words for the Jobs page."""
+    category = db.service_category_id(conn)
+    if category is None:
+        raise TeslaError("There is no Service category to add visits to.")
+    names = {i["name"]: i["id"] for i in db.service_items(conn)}
+    added = 0
+    for car in _cars_with_vin(conn):
+        have = {r["visit_id"] for r in conn.execute("SELECT visit_id FROM garagebooks.tesla_service_visit WHERE car_id = %s", (car["id"],))}
+        latest = conn.execute("SELECT max(completed_at) AS t FROM garagebooks.tesla_service_visit WHERE car_id = %s", (car["id"],)).fetchone()["t"]
+        for summary in client.service_visits(region, token, car["vin"], latest and latest - timedelta(days=2)):
+            vid = str(summary["service_visit_id"])
+            if vid in have:
+                continue
+            visit = visit_of(summary, client.service_visit(region, token, car["vin"], vid))
+            if visit["completed_at"] is None:
+                continue
+            work = "; ".join(dict.fromkeys(visit["work"]))
+            expense_id = db.insert_expense(conn, {
+                "car_id": car["id"], "category_id": category, "occurred_at": visit["completed_at"],
+                "amount": visit["amount"], "odometer_km": None,
+                "vendor": visit["location"] or VISIT_NAMES.get(visit["visit_type"], "Tesla service"),
+                "notes": (f"Tesla service visit {vid}" + (f": {work}" if work else "") + (" (no charge)" if visit["free"] else ""))[:1000],
+                "invoice_url": None, "invoice_path": None})
+            db.set_expense_services(conn, expense_id, [names[n] for n in invoices.service_items_in(work_text(visit["work"]), list(names))])
+            conn.execute("INSERT INTO garagebooks.tesla_service_visit (visit_id, car_id, completed_at, visit_type, status, expense_id) "
+                         "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (visit_id) DO NOTHING",
+                         (vid, car["id"], visit["completed_at"], visit["visit_type"], visit["status"], expense_id))
+            added += 1
+    return f"{added} new service visits"
+
+
+__all__ = ["Fleet", "TeslaError", "NotConnected", "SignInExpired", "sync_charging", "sync_service"]

@@ -134,6 +134,17 @@ def parse_invoice_pdf(filename, data):
     return data
 
 
+TESLA_CLIENT_ID = re.compile(r"[A-Za-z0-9._-]{8,100}")
+
+
+def parse_tesla_client_id(raw):
+    """The Client ID of an app registered at developer.tesla.com."""
+    value = (raw or "").strip()
+    if not TESLA_CLIENT_ID.fullmatch(value):
+        raise ValueError("Paste the Client ID from the app's page at developer.tesla.com.")
+    return value
+
+
 def parse_client_id(raw):
     """An Entra Application (client) ID: a GUID."""
     value = (raw or "").strip().lower()

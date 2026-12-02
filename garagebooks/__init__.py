@@ -28,7 +28,7 @@ from psycopg import errors as pg_errors
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import acar, ato, claims as claim_lib, dashboard, db, docinfo, drivestore, fuel, geocode, icons, invoices, jobs, jobtext, lease, leaseform, logs, notices, notify, onedrive, outlook, reminders, sources, storage, tax, updates, validation
+from . import acar, ato, claims as claim_lib, dashboard, db, docinfo, drivestore, fuel, geocode, icons, invoices, jobs, jobtext, lease, leaseform, logs, notices, notify, onedrive, outlook, reminders, sources, storage, tax, tesla, updates, validation
 
 log = logging.getLogger("garagebooks.app")
 
@@ -147,10 +147,10 @@ def ref_category_ids(categories):
 
 
 def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_fetch=None, background_jobs=True,
-               notify_send=None, ato_fetch=None):
+               notify_send=None, ato_fetch=None, tesla_transport=None):
     """`connect` is injectable so tests can hand in a connection to a scratch DB,
     `onedrive_transport` so they can stand in for Microsoft, `release_fetch` for GitHub, `icon_fetch` for the provider icon's source, `notify_send` for the notification
-    service (notify.send's signature) and `ato_fetch` for the ATO's pages (ato.get's signature).
+    service (notify.send's signature), `ato_fetch` for the ATO's pages (ato.get's signature) and `tesla_transport` for Tesla's Fleet API (tesla.http's signature).
     `background_jobs=False` is for the worker (`python -m garagebooks worker`), which runs the scheduled jobs itself."""
     app = Flask(__name__)
     logs.configure(app.logger, os.environ.get("LOG_LEVEL"))
@@ -386,6 +386,72 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
     scheduler.add("mail", timedelta(minutes=30), check_mail,
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice. It only reads: importing is done on the import page.")
+
+    # ---- Tesla (tesla.py): charging invoices and service history ------------------------------
+    fleet = tesla.Fleet(key, tesla_transport) if key else None
+    tesla_kept = {}      # this worker's access token: {"key": the refresh token it came with, "token", "until"}
+
+    def tesla_token():
+        """-> (access token, region). Spends the stored refresh token (Tesla's are single use) and keeps the one
+        handed back; the access token is reused until shortly before it expires. A sign-in Tesla refuses is
+        noted (signin_lost_at) and raised."""
+        lost = None
+        with connect() as conn:
+            account = db.tesla_account(conn, lock=True)
+            if not account or not account["refresh_token"]:
+                tesla_kept.clear()
+                raise tesla.NotConnected()
+            if tesla_kept.get("key") == account["refresh_token"] and tesla_kept["until"] > time.monotonic():
+                return tesla_kept["token"], account["region"]
+            try:
+                tokens = fleet.refresh(account["client_id"], fleet.decrypt(account["refresh_token"]))
+            except tesla.SignInExpired as exc:
+                lost = exc
+            else:
+                stored = fleet.encrypt(tokens["refresh_token"]) if tokens.get("refresh_token") else account["refresh_token"]
+                db.save_tesla_account(conn, refresh_token=stored, signin_lost_at=None)
+        if lost is not None:
+            tesla_kept.clear()
+            with connect() as conn:
+                conn.execute("UPDATE garagebooks.tesla_account SET signin_lost_at = COALESCE(signin_lost_at, now())")
+            raise lost
+        tesla_kept.clear()
+        lifetime = tokens.get("expires_in", 0) - TOKEN_MARGIN_SECONDS
+        if lifetime > 0:
+            tesla_kept.update(key=stored, token=tokens["access_token"], until=time.monotonic() + lifetime)
+        return tokens["access_token"], account["region"]
+
+    def tesla_upload(car_id, when, vendor, amount, pdf):
+        """Keep a Tesla invoice in the car's invoice folder, as an uploaded one is. -> (ref_field, ref), or None
+        when the car has no folder ready (the expense is still made, without the file)."""
+        if not upload_ready(car_id):
+            return None
+        with connect() as conn:
+            category = tesla._charging_category(conn)
+        store, ref = upload_invoice({"car_id": car_id, "category_id": category, "occurred_at": when,
+                                     "vendor": vendor, "amount": amount or Decimal(0)}, pdf)
+        return store.ref_field, ref
+
+    def tesla_job(what):
+        def run(conn):
+            if fleet is None or not (db.tesla_account(conn) or {}).get("refresh_token"):
+                return "no Tesla connected"
+            try:
+                token, region = tesla_token()
+                if what == "charging":
+                    return tesla.sync_charging(conn, fleet, region, token, tesla_upload, teslamate(conn),
+                                               db.tesla_account(conn)["write_cost"])
+                return tesla.sync_service(conn, fleet, region, token)
+            except tesla.TeslaError as exc:
+                raise jobs.JobError(exc.user_message) from None
+            except storage.StorageError as exc:
+                raise jobs.JobError(exc.user_message) from None
+        return run
+    scheduler.add("tesla_charging", timedelta(hours=1), tesla_job("charging"),
+                  "Brings in new Tesla charging sessions with their invoices, adds each as a charging expense, and sets the "
+                  "cost of the matching TeslaMate charge. Says no Tesla connected until Tesla is.")
+    scheduler.add("tesla_service", timedelta(hours=12), tesla_job("service"),
+                  "Brings in Tesla's finished service visits as Service expenses. Says no Tesla connected until Tesla is.")
     app.extensions["scheduler"] = scheduler
     try:
         jobs_mode = jobs.mode(os.environ)
@@ -2542,6 +2608,138 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
                                      mail_signin_checked_at=None)
         log.info("mailbox disconnected")
         return redirect(url_for("storage_page", msg="mail_disconnected"), 303)
+
+
+    # ---- Tesla ---------------------------------------------------------------------
+
+    TESLA_COOKIE = "tesla_sign_in"
+
+    def need_tesla():
+        if fleet is None:
+            abort(404)
+
+    def render_tesla(errors=None, status=200, notice=None):
+        with connect() as conn:
+            account = db.tesla_account(conn)
+            cars = db.cars(conn)
+            counts = conn.execute(
+                "SELECT (SELECT count(*) FROM garagebooks.tesla_charge) AS charges,"
+                " (SELECT count(*) FROM garagebooks.tesla_charge WHERE teslamate_charge_id IS NOT NULL) AS costs,"
+                " (SELECT count(*) FROM garagebooks.tesla_service_visit) AS visits").fetchone()
+            vins = conn.execute("SELECT count(*) AS n FROM garagebooks.car WHERE btrim(coalesce(vin, '')) <> ''").fetchone()["n"]
+            job_rows = {j["name"]: j for j in scheduler.status(conn) if j["name"].startswith("tesla_")}
+        return render_template("tesla.html", enabled=fleet is not None, account=account, connected=bool(account and account["refresh_token"]),
+                               errors=errors or {}, notice=notice, counts=counts, vins=vins, cars=cars, jobs_=job_rows,
+                               regions=tesla.REGIONS, callback_url=url_for("tesla_callback", _external=True),
+                               msg=request.args.get("msg")), status
+
+    @app.get("/tesla")
+    def tesla_page():
+        return render_tesla()
+
+    @app.post("/tesla/credentials")
+    def tesla_credentials():
+        need_tesla()
+        errors = {}
+        try:
+            client_id = validation.parse_tesla_client_id(request.form.get("client_id"))
+        except ValueError as exc:
+            errors["client_id"] = str(exc)
+        region = request.form.get("region", "NA")
+        if region not in tesla.REGIONS:
+            errors["region"] = "Choose NA or EU."
+        secret = (request.form.get("client_secret") or "").strip()
+        if not secret:
+            errors["client_secret"] = "Paste the app's client secret."
+        if errors:
+            return render_tesla(errors, 400)
+        with connect() as conn:
+            db.save_tesla_account(conn, client_id=client_id, client_secret=fleet.encrypt(secret), region=region,
+                                  refresh_token=None, auth_state=None, auth_expires_at=None, signin_lost_at=None)
+        tesla_kept.clear()
+        return redirect(url_for("tesla_page", msg="credentials"), 303)
+
+    @app.post("/tesla/settings")
+    def tesla_settings():
+        need_tesla()
+        with connect() as conn:
+            db.save_tesla_account(conn, write_cost=bool(request.form.get("write_cost")))
+        return redirect(url_for("tesla_page", msg="saved"), 303)
+
+    @app.post("/tesla/connect")
+    def tesla_connect():
+        need_tesla()
+        with connect() as conn:
+            account = db.tesla_account(conn)
+        if not account or not account["client_id"]:
+            return redirect(url_for("tesla_page"), 303)
+        state = fleet.new_state()
+        with connect() as conn:
+            db.save_tesla_account(conn, auth_state=fleet.encrypt(state),
+                                  auth_expires_at=datetime.now(timezone.utc) + timedelta(minutes=SIGN_IN_MINUTES))
+        resp = make_response(render_template(
+            "tesla_connecting.html", sign_in_url=fleet.authorize_url(account["client_id"], url_for("tesla_callback", _external=True), state)))
+        resp.set_cookie(TESLA_COOKIE, state, max_age=SIGN_IN_MINUTES * 60, httponly=True, samesite="Lax",
+                        secure=request.is_secure, path=request.script_root or "/")
+        return resp
+
+    @app.get("/tesla/callback")
+    def tesla_callback():
+        need_tesla()
+        with connect() as conn:
+            account = db.tesla_account(conn)
+        state = request.args.get("state", "")
+        try:
+            pending = account and account["auth_state"] and fleet.decrypt(account["auth_state"])
+        except tesla.SignInExpired:
+            pending = None
+        if (not pending or account["auth_expires_at"] < datetime.now(timezone.utc)
+                or not hmac.compare_digest(pending, state) or not hmac.compare_digest(request.cookies.get(TESLA_COOKIE, ""), state)):
+            return render_tesla(status=400, notice=("This sign-in wasn't started from this browser, or took longer than "
+                                                    f"{SIGN_IN_MINUTES} minutes. Press Connect Tesla to try again."))
+        with connect() as conn:
+            db.save_tesla_account(conn, auth_state=None, auth_expires_at=None)
+        if request.args.get("error"):
+            log.warning("Tesla didn't connect: %s", docinfo.quote(request.args["error"]))
+            return render_tesla(status=400, notice="Tesla didn't connect: " + (request.args.get("error_description") or request.args["error"]))
+        try:
+            tokens = fleet.redeem_code(account["client_id"], fleet.decrypt(account["client_secret"]), request.args.get("code", ""),
+                                       url_for("tesla_callback", _external=True), account["region"])
+        except tesla.TeslaError as exc:
+            log.warning("Tesla sign-in failed: %s", exc)
+            return render_tesla(status=400, notice=exc.user_message)
+        if not tokens.get("refresh_token"):
+            return render_tesla(status=400, notice="Tesla gave no refresh token: the app needs the offline_access scope.")
+        with connect() as conn:
+            db.save_tesla_account(conn, refresh_token=fleet.encrypt(tokens["refresh_token"]), signin_lost_at=None)
+        tesla_kept.clear()
+        log.info("Tesla connected")
+        resp = redirect(url_for("tesla_page", msg="connected"), 303)
+        resp.delete_cookie(TESLA_COOKIE, path=request.script_root or "/")
+        return resp
+
+    @app.post("/tesla/disconnect")
+    def tesla_disconnect():
+        need_tesla()
+        with connect() as conn:
+            db.save_tesla_account(conn, refresh_token=None, signin_lost_at=None)
+        tesla_kept.clear()
+        log.info("Tesla disconnected")
+        return redirect(url_for("tesla_page", msg="disconnected"), 303)
+
+    @app.post("/tesla/sync")
+    def tesla_sync_now():
+        """Run both Tesla jobs now, rather than at their next turn."""
+        need_tesla()
+        said = []
+        for what in ("charging", "service"):
+            try:
+                with connect() as conn:
+                    said.append(tesla_job(what)(conn))
+            except jobs.JobError as exc:
+                said.append(str(exc))
+        log.info("Tesla sync: %s", "; ".join(said))
+        return render_tesla(notice="; ".join(said))
 
     # ---- the invoice folder on the server ---------------------------------------
 
