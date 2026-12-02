@@ -165,7 +165,7 @@ def test_service_visits_accept_next_as_an_object_of_parameters():
             if "service_history" in url:
                 seen.append(parse_qs(urlparse(url).query))
                 first = len(seen) == 1
-                return 200, json.dumps({"response": {"service_visits": [{"service_visit_id": "V%d" % len(seen)}],
+                return 200, json.dumps({"response": {"service_visits": [{"service_visit_id": f"V{len(seen)}"}],
                                                      "pagination": {"next": {"page": 2} if first else None}}}).encode()
             return super().__call__(method, url, *a, **kw)
     assert len(fleet(Obj()).service_visits("NA", "access", VIN)) == 2 and seen[1]["page"] == ["2"]
