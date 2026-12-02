@@ -59,7 +59,10 @@ def clear(conn):
 def load(conn):
     """Put the demo data in an empty database (run `clear` first if it may not be). -> the car ids, in CARS order."""
     first_name, first_kind, make, model = CARS[0]
-    conn.execute("UPDATE garagebooks.car SET name = %s, kind = %s, make = %s, model = %s, name_from_teslamate = false WHERE id = 1",
+    # Car 1 exists in the test database but not in a fresh one (the ZAP scan in CI), so make it if it is missing.
+    conn.execute("INSERT INTO garagebooks.car (id, name, kind, make, model) VALUES (1, %s, %s, %s, %s) "
+                 "ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind, make = excluded.make, "
+                 "model = excluded.model, name_from_teslamate = false",
                  (first_name, first_kind, make, model))
     ids = [1]
     for name, kind, make, model in CARS[1:]:
