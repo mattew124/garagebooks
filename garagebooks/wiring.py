@@ -341,6 +341,7 @@ def add_request_hooks(ctx):
         )
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
         resp.headers.setdefault("Cache-Control", "no-store")
         return resp
 

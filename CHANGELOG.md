@@ -7,6 +7,7 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Security:** every page now sends a `Permissions-Policy` header that switches off the camera, microphone, location, payment and USB features the app never uses. Nothing for installers to do.
 - **Development:** quality gates and browser tests. Ruff now also enforces complexity and simplification rules, and
   `vulture` finds dead code (seven functions only the tests called were removed). Coverage counts branches and the
   suite runs in parallel. About 30 redundant tests were merged into parametrised cases and weak ones now assert

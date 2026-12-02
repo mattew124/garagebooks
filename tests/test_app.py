@@ -241,6 +241,7 @@ def test_security_headers(client):
     h = client.get("/").headers
     assert "script-src 'self'" in h["Content-Security-Policy"] and "unsafe-inline" not in h["Content-Security-Policy"]
     assert h["X-Content-Type-Options"] == "nosniff"
+    assert "camera=()" in h["Permissions-Policy"] and "geolocation=()" in h["Permissions-Policy"]
 
 
 def test_site_icon(client):
