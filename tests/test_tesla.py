@@ -109,13 +109,14 @@ def test_client_pages_through_history_and_asks_for_the_vin():
     fake = FakeTesla([session(i, vin=VIN) for i in range(120)])
     got = fleet(fake).charging_history("NA", "access", VIN)
     assert len(got) == 120
-    assert all("fleet-api.prd.na.vn.cloud.tesla.com" in url and f"vin={VIN}" in url for _, url in fake.calls)
+    assert all(urlparse(url).hostname == "fleet-api.prd.na.vn.cloud.tesla.com" and parse_qs(urlparse(url).query)["vin"] == [VIN]
+               for _, url in fake.calls)
 
 
 def test_client_uses_the_eu_host_for_eu():
     fake = FakeTesla([session()])
     fleet(fake).charging_history("EU", "access")
-    assert "fleet-api.prd.eu.vn.cloud.tesla.com" in fake.calls[0][1]
+    assert urlparse(fake.calls[0][1]).hostname == "fleet-api.prd.eu.vn.cloud.tesla.com"
 
 
 def test_client_waits_and_retries_when_rate_limited():
@@ -398,7 +399,8 @@ def web(pg, admin, monkeypatch):
 def connect_tesla(client):
     client.post("/tesla/credentials", headers=ORIGIN, data={"client_id": "client-id-123", "client_secret": "s3cret", "region": "NA"})
     page = client.post("/tesla/connect", headers=ORIGIN)
-    url = [u for u in page.get_data(as_text=True).split('"') if u.startswith("https://auth.tesla.com")][0].replace("&amp;", "&")
+    url = [u for u in page.get_data(as_text=True).split('"')
+           if urlparse(u.replace("&amp;", "&")).hostname == "auth.tesla.com"][0].replace("&amp;", "&")
     q = parse_qs(urlparse(url).query)
     return client.get("/tesla/callback", query_string={"code": "abc", "state": q["state"][0]}), q
 
