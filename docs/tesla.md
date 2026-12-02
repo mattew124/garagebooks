@@ -66,8 +66,9 @@ both, and for a refresh token (`offline_access`). If Tesla answers 403, check th
 developer.tesla.com, then connect again. Tesla's refresh tokens are single use and expire after three months, which
 the hourly job keeps renewing; if the app is off for longer, connect again.
 
-Tesla's documentation for `service_history` doesn't say what `pagination.next` holds or which query parameter takes it.
-The app sends a page number or cursor as `page` and follows a link as given; if a car has more than 50 visits and the
+Tesla's documentation for `service_history` says to read pages until `pagination.next` is null, but shows no example
+response and doesn't say what `next` holds. The app sends a page number or cursor as `page`, takes an object as the
+parameters to send, and follows a link as given; if a car has more than 50 visits and the
 older ones never arrive, that is the place to look.
 
 ## Acknowledgements

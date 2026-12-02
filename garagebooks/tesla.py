@@ -142,7 +142,7 @@ class Fleet:
         """GET a Fleet API path. Retries a 429 a few times, waiting longer each time."""
         url = urljoin(API_HOSTS[region], path) + ("?" + urlencode(params) if params else "")
         for attempt in range(RETRIES):
-            status, body = self.transport("GET", url, None, {"Authorization": f"Bearer {token}"}, 90)
+            status, body = self.transport("GET", url, None, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, 90)
             if status == 429 and attempt < RETRIES - 1:
                 self.sleep(2 ** attempt)
                 continue
@@ -199,7 +199,9 @@ class Fleet:
                 return visits
             # Tesla's documentation doesn't say what `next` holds or which parameter carries it: a page number or
             # cursor is sent as `page`; a full link or a query string is followed as given.
-            if isinstance(nxt, str) and re.match(r"^(https?://|/|\?)", nxt):
+            if isinstance(nxt, dict):
+                params = {"per_page": PAGE_SIZE, **{str(k): v for k, v in nxt.items()}}
+            elif isinstance(nxt, str) and re.match(r"^(https?://|/|\?)", nxt):
                 head, _, query = nxt.partition("?")
                 path = re.sub(r"^https?://[^/]+", "", head) or path
                 params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
