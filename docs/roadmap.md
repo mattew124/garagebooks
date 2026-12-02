@@ -57,11 +57,11 @@ Everything that was here has shipped (see Already in place). The next items are 
   *Depends on:* 2
 
 - **12. Import from other apps** (size M)
-  Import costs from aCar and fuel-ups from Fuelly CSV exports, with the same preview as the invoice import, duplicate detection (already used by the Add form) and a choice of car before anything is saved.
+  Import costs from aCar (done: Cars → Import costs from aCar) and fuel-ups from Fuelly CSV exports, with the same preview as the invoice import, duplicate detection (already used by the Add form) and a choice of car before anything is saved. Fuelly is still to do.
   *Depends on:* —
 
 - **13. Watch the invoice folder** (size L)
-  Check each car's OneDrive or server folder on a schedule. Each new PDF becomes a draft expense (read the way the import page already reads them), with its category taken from the subfolder it is in. Drafts wait in a review queue until you confirm or edit them, and a notice (item 8) says when new ones are waiting.
+  Check each car's OneDrive or server folder on a schedule. Each new PDF becomes a draft expense (read the way the import page already reads them), with its category taken from the subfolder it is in. Drafts wait in a review queue until you confirm or edit them, and a notice (item 8) says when new ones are waiting. A car's [mailbox folder](mailbox.md) is already watched this way, with the import page as its review step; this item brings the same to the invoice folders.
   *Depends on:* 7, 8
 
 - **14. Your own lists and fields** (size M)
@@ -212,7 +212,7 @@ pre-tax salary. With your marginal tax rate entered once in Settings (the rate, 
 each packaged expense and the totals show both the invoice amount and the effective cost. Expenses paid
 personally are unaffected. Nothing here is tax advice.
 
-Built (#91): a **Paid from** choice on an expense (automatic, the package or personally), a **GST-free** tick
+Built (#91): a **Paid from** choice on an expense (automatic, the package or personally), a **GST only partly applies** tick
 per category, the marginal rate and the ATO's home charging rates by FBT year in Settings, an **After tax**
 part on the FBT year report, two dashboard panels, and, for a battery electric car whose lease has it ticked,
 the home charging reimbursement: the ATO's cents-per-km rate (kept as data by FBT year: 4.20 cents per km for the

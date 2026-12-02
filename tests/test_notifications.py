@@ -193,6 +193,18 @@ def test_what_was_told_about_a_deleted_reminder_goes_with_it(world):
     assert keys(url) == []
 
 
+def test_a_lease_end_is_not_told_when_the_next_lease_is_already_loaded(world):
+    _, url, sender = world
+    today = today_here()
+    with connect(url) as conn:
+        for start_date, end_date in ((today - timedelta(days=700), today + timedelta(days=5)),
+                                     (today + timedelta(days=6), today + timedelta(days=736))):
+            conn.execute("INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, "
+                         "pay_frequency) VALUES (1500, 'Provider', %s, %s, 24, 'monthly')", (start_date, end_date))
+    tell(url, sender, now=datetime.now(TZ))
+    assert not any("Lease ends" in t for t in sender.titles())
+
+
 def test_a_lease_registration_and_the_lease_end_are_told_but_a_provider_renewed_registration_is_not(world):
     _, url, sender = world
     with connect(url) as conn:
@@ -343,9 +355,9 @@ def test_the_secret_expiring_is_told_at_30_days_at_7_days_and_when_it_has_passed
     assert tell(url, sender, now=NOW + timedelta(days=35), onedrive=True) == "1 sent"      # 5 days left
     assert tell(url, sender, now=NOW + timedelta(days=41), onedrive=True) == "1 sent"      # passed
     assert tell(url, sender, now=NOW + timedelta(days=60), onedrive=True) == "nothing new"
-    assert [t for t in sender.titles()] == ["OneDrive client secret expires in 28 days",
-                                            "OneDrive client secret expires in 5 days",
-                                            "OneDrive client secret has expired"]
+    assert [t for t in sender.titles()] == ["Microsoft client secret expires in 28 days",
+                                            "Microsoft client secret expires in 5 days",
+                                            "Microsoft client secret has expired"]
     assert keys(url) == [f"onedrive_secret:{expiry}:30d", f"onedrive_secret:{expiry}:7d", f"onedrive_secret:{expiry}:expired"]
     assert "Invoice storage" in sender.sent[0]["message"]
 

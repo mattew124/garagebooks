@@ -2,7 +2,11 @@
 # =============================================================================
 # dev.sh — run the dev stack on its own test database.
 #
-#   scripts/dev.sh setup             first run in a new checkout: venv + local files check
+# Run it through the Makefile (`make help`): every command below is a make target, and the docs use those.
+# Options are make variables there (make up IMAGE=ref, make test-browser FAILED=1 ONLY=text ONEDRIVE=1).
+#
+#   scripts/dev.sh setup             first run in a new checkout: venv + local files check; run it again
+#                                    after merging main to install any requirements that changed
 #   scripts/dev.sh info              this checkout's stack: name, URL path, ports
 #   scripts/dev.sh up [--image REF]  start; first run creates and seeds the test DB.
 #                                    --image runs a released image instead of
@@ -28,9 +32,11 @@
 #   scripts/dev.sh auto-prune [on|off]
 #                                    run `prune` hourly from cron (the main checkout's copy), or stop it;
 #                                    with neither, says whether it is on
-#   scripts/dev.sh test-browser [--onedrive]
+#   scripts/dev.sh test-browser [--onedrive] [--failed] [--only TEXT]
 #                                    run the browser tests against the dev stack;
 #                                    --onedrive fails if the real OneDrive checks can't run
+#                                    --failed reruns only the steps the last run failed;
+#                                    --only TEXT runs only the steps whose name contains TEXT
 #   scripts/dev.sh onedrive-save     keep this stack's OneDrive sign-in in a file outside
 #                                    the repository (ONEDRIVE_DEV_FILE)
 #   scripts/dev.sh onedrive-link     load that sign-in into this stack, pointed at the
@@ -114,7 +120,10 @@ elif [ "$DEMO" = 0 ] && [ -n "${DEV_INVOICES_SHARE:-}" ]; then
 else
     DEV_INVOICES_DIR="$ROOT/$INVOICES"
 fi
-export DEV_UID DEV_GID DEV_INVOICES_DIR
+# The claims key file's group, which the app joins (group_add in docker-compose.dev.yml): `claims_check` tests that
+# you can read the key, and you may only by a group the container wouldn't otherwise have.
+DEV_CLAIMS_KEY_GID="$(stat -c %g -- "$DEV_CLAIMS_KEY_SOURCE" 2>/dev/null || printf '%s' "$DEV_GID")"
+export DEV_UID DEV_GID DEV_INVOICES_DIR DEV_CLAIMS_KEY_GID
 # Shown on the app's Invoice storage page. The demo's screenshots are published, so it shows an
 # example path instead of this checkout's.
 export DEV_INVOICES_SHOWN="$DEV_INVOICES_DIR"
@@ -334,10 +343,10 @@ prepare_database() {
 seed_data() {
     [ "$FIRST_RUN" = yes ] || return 0
     if [ "$DEMO" = 1 ]; then demo_data; else copy_data; fi
-    seed_settings
 }
 
-# What you would type on the app's Settings page, for this stack's own addresses.
+# What you would type on the app's Settings page, for this stack's own addresses. On every `up`, but only where
+# the page has none (an address someone saved there stays): without them the nav has no Dashboards link.
 seed_settings() {
     local app graf
     if [ -n "${PUBLIC_HOST:-}" ]; then
@@ -347,7 +356,8 @@ seed_settings() {
         graf="http://localhost:$DEV_GRAFANA_PORT$DEV_BASE_PATH/grafana/"
     fi
     dev_psql -q -v "app=$app" -v "graf=$graf" <<'SQL'
-UPDATE garagebooks.setting SET app_url = :'app', grafana_url = :'graf' WHERE id = 1;
+UPDATE garagebooks.setting SET app_url = COALESCE(NULLIF(app_url, ''), :'app'),
+                               grafana_url = COALESCE(NULLIF(grafana_url, ''), :'graf') WHERE id = 1;
 SQL
 }
 
@@ -365,6 +375,7 @@ start() {
         compose up -d --build --wait
     fi
     seed_data
+    seed_settings
     urls
 }
 
@@ -388,14 +399,27 @@ invoices=$DEV_INVOICES_DIR
 router_suffix=${DEV_ROUTER_SUFFIX:-none}
 ui_priority=$DEV_UI_PRIORITY
 grafana_priority=$DEV_GRAFANA_PRIORITY
+claims_key_gid=$DEV_CLAIMS_KEY_GID
 INFO
 }
 
 setup() {
     sync_local_notes
-    if [ ! -x .venv/bin/python ]; then
-        python3 -m venv .venv
+    # A venv's scripts name the python they were made with by its full path, so a checkout that was moved or
+    # renamed has a pip that can't start: make that venv again rather than patch it.
+    local interp=""
+    [ ! -f .venv/bin/pip ] || interp="$(head -n1 .venv/bin/pip | sed -n 's/^#![[:space:]]*\([^[:space:]]*\).*/\1/p')"
+    if [ -n "$interp" ] && [ ! -x "$interp" ]; then
+        echo "dev: .venv was made under another path ($interp is gone); making it again"
+        rm -rf -- .venv
+    fi
+    [ -x .venv/bin/python ] || python3 -m venv .venv
+    # Install on the first run, and again whenever a requirements file is newer than the last install: merging
+    # main can add a dependency, and a venv from before it fails with ModuleNotFoundError.
+    local stamp=.venv/.requirements-installed
+    if [ ! -f "$stamp" ] || [ requirements.txt -nt "$stamp" ] || [ requirements-dev.txt -nt "$stamp" ]; then
         .venv/bin/pip install -q -r requirements-dev.txt
+        touch "$stamp"
     fi
     echo "dev: .venv ready"
     [ -f dev.env ] || echo "dev: no dev.env, so this stack is on localhost with defaults (see dev.env.example)"
@@ -403,13 +427,38 @@ setup() {
     urls
 }
 
+# The connector the running app is using, whatever this command's settings say: "" when it isn't running.
+running_connector() {
+    local app
+    app="$(compose ps -q garagebooks-dev)"
+    [ -n "$app" ] || return 0
+    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app" | sed -n 's/^CLAIMS_CONNECTOR_URL=//p'
+}
+STAND_IN_URL=http://dev-claims-connector:8765
+
 test_browser() {
-    local require_onedrive="${1:-0}"
+    local require_onedrive=0 only="" rerun_failed=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --onedrive) require_onedrive=1 ;;
+            --failed) rerun_failed=1 ;;
+            --only) [ -n "${2:-}" ] || { echo "dev: --only needs part of a step's name" >&2; exit 2; }
+                    only="$2"; shift ;;
+            *) echo "dev: test-browser [--onedrive] [--failed] [--only TEXT]" >&2; exit 2 ;;
+        esac
+        shift
+    done
     ensure_env
+    # They submit claims: the running app must be on the stand-in, however it was last started.
+    [ "$(running_connector)" = "$STAND_IN_URL" ] || {
+        echo "dev: the browser tests submit claims, and the running app isn't on the stand-in connector" >&2
+        echo "dev: (or isn't running). Run STAND_IN=1 scripts/dev.sh up, then try again." >&2
+        exit 2; }
     docker build -q -t garagebooks:browser-tests tests/browser >/dev/null
     # Straight to the containers on the dev network, past the proxy's login.
     docker run --rm --network "${PROJECT}_dev" --user "$(id -u):$(id -g)" \
         -e HOME=/tmp -e OUT=/out -e "BASE_PATH=$DEV_BASE_PATH" -e "REQUIRE_ONEDRIVE=$require_onedrive" \
+        -e "ONLY=$only" -e "RERUN_FAILED=$rerun_failed" \
         -v "$ROOT/tests/browser:/tests:ro" -v "$ROOT/$SHOTS:/out" \
         garagebooks:browser-tests python3 /tests/run.py
 }
@@ -491,6 +540,11 @@ onedrive_link() {
         # Same image (it may be `up --image`), new key.
         GARAGEBOOKS_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$app")"
         export GARAGEBOOKS_IMAGE
+        # Recreating the app mustn't move a stack started on the stand-in to the connector dev.env names.
+        if [ "$(running_connector)" = "$STAND_IN_URL" ]; then
+            unset DEV_CLAIMS_CONNECTOR_URL
+            export DEV_CLAIMS_KEY_SOURCE=./.dev/claims/stand-in.key
+        fi
         compose up -d --no-build --wait garagebooks-dev
     fi
     {
@@ -503,11 +557,12 @@ SQL
         printf '%s\n' "$row"
         cat <<'SQL'
 \.
-INSERT INTO garagebooks.onedrive_account (id, client_id, client_secret, secret_expires, account, refresh_token)
-    SELECT true, client_id, client_secret, secret_expires, account, refresh_token FROM incoming
+-- The registration signs in at /microsoft/callback (the older /onedrive/callback isn't registered any more).
+INSERT INTO garagebooks.onedrive_account (id, client_id, client_secret, secret_expires, account, refresh_token, callback)
+    SELECT true, client_id, client_secret, secret_expires, account, refresh_token, 'microsoft' FROM incoming
     ON CONFLICT (id) DO UPDATE SET client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret,
         secret_expires = EXCLUDED.secret_expires, account = EXCLUDED.account, refresh_token = EXCLUDED.refresh_token,
-        auth_state = NULL, auth_expires_at = NULL, updated_at = now();
+        callback = 'microsoft', auth_state = NULL, auth_expires_at = NULL, updated_at = now();
 COMMIT;
 SQL
     } | dev_psql
@@ -555,26 +610,29 @@ for s in json.load(sys.stdin) or []:
         print(s["Name"], s["ConfigFiles"].split(",")[0].rsplit("/", 1)[0], sep="\t")'
 }
 
-# The branch to compare with, per repository: origin/main, fetched once (a failed fetch, offline say,
-# uses the last one), or main where there is no origin.
+# The branch to compare with, per repository: develop, where pull requests merge (main only gets develop
+# at a release, so whatever is in main is in develop too), or main where there is no develop. origin's,
+# fetched once (a failed fetch, offline say, uses the last one), or the local branch where there is no origin.
 declare -A PRUNE_BASE=()
 base_ref() {
-    local dir="$1" common
+    local dir="$1" common prefix="" branch
     common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)"
     if [ -z "${PRUNE_BASE[$common]:-}" ]; then
         if git -C "$dir" remote get-url origin >/dev/null 2>&1; then
-            git -C "$dir" fetch -q origin main </dev/null \
-                || echo "dev: couldn't fetch origin main; comparing with the last one fetched" >&2
-            PRUNE_BASE[$common]=origin/main
-        else
-            PRUNE_BASE[$common]=main
+            prefix=origin/
+            git -C "$dir" fetch -q origin main develop </dev/null 2>/dev/null \
+                || git -C "$dir" fetch -q origin main </dev/null \
+                || echo "dev: couldn't fetch origin; comparing with the last one fetched" >&2
         fi
+        branch=main
+        if git -C "$dir" rev-parse -q --verify "${prefix}develop^{commit}" >/dev/null; then branch=develop; fi
+        PRUNE_BASE[$common]="$prefix$branch"
     fi
     printf '%s' "${PRUNE_BASE[$common]}"
 }
 
-# Merged: the checkout's last commit is in main, and isn't one of main's own (first-parent) commits.
-# A branch just made from main, with nothing on it yet, is not merged. Pull requests here are
+# Merged: the checkout's last commit is in the base (develop or main), and isn't one of its own (first-parent)
+# commits. A branch just made from it, with nothing on it yet, is not merged. Pull requests here are
 # merged with a merge commit; a squash or rebase merge isn't recognised, so that stack is kept.
 branch_merged() {
     local dir="$1" base tip
@@ -704,7 +762,7 @@ case "${1:-}" in
             echo "dev: the browser tests submit claims, so they only run against the stand-in connector." >&2
             echo "dev: STAND_IN=1 scripts/dev.sh up, then STAND_IN=1 scripts/dev.sh test-browser." >&2
             exit 2; }
-        if [ "${2:-}" = --onedrive ]; then test_browser 1; else test_browser 0; fi ;;
+        shift; test_browser "$@" ;;
     onedrive-save) onedrive_save ;;
     onedrive-link) onedrive_link ;;
     sample-expenses)
@@ -720,5 +778,5 @@ case "${1:-}" in
     logs) ensure_env
         if [ "${SCHEDULER:-}" = worker ]; then compose logs -f garagebooks-dev dev-worker
         else compose logs -f garagebooks-dev; fi ;;
-    *) sed -n '3,39p' "$0" >&2; exit 2 ;;
+    *) sed -n '3,44p' "$0" >&2; exit 2 ;;
 esac

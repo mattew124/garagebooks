@@ -1,7 +1,63 @@
 // No inline scripts: the CSP only allows this file.
 document.addEventListener("DOMContentLoaded", () => {
+  // The folder chooser: opening a folder (or going up) swaps the listing in place instead of loading a new page.
+  // The address and the Back button keep working; anything unexpected is left to an ordinary page load.
+  let browser = document.querySelector("[data-folder-browser]");
+  if (browser) {
+    let wanted = 0;
+    const openFolder = async (url, push) => {
+      const ticket = ++wanted;
+      browser.setAttribute("aria-busy", "true");
+      try {
+        const res = await fetch(url);
+        const next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector("[data-folder-browser]");
+        if (ticket !== wanted) return;      // a newer click has replaced this one
+        if (!res.ok || res.redirected || !next) { location.assign(url); return; }
+        const adopted = document.adoptNode(next);
+        browser.replaceWith(adopted);
+        browser = adopted;
+        listen();
+        if (push) history.pushState(null, "", url);
+      } catch {
+        if (ticket === wanted) location.assign(url);
+      }
+    };
+    const listen = () => browser.addEventListener("click", (e) => {
+      const link = e.target.closest(".folder-list a");
+      if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      openFolder(link.href, true);
+    });
+    listen();
+    window.addEventListener("popstate", () => openFolder(location.href, false));
+  }
   document.querySelectorAll("form:not([data-live]) [data-autosubmit]").forEach((el) =>
     el.addEventListener("change", () => el.form.submit()));
+
+  // Header: the menu button (phones) and the Settings dropdown (wide screens). Without this file the
+  // links wrap and the dropdown opens on hover, so nothing is out of reach.
+  const header = document.querySelector("header");
+  const menuButton = header && header.querySelector(".menu-toggle");
+  const dropdown = header && header.querySelector(".dropdown");
+  const dropButton = dropdown && dropdown.querySelector(".drop-toggle");
+  const setMenu = (open) => {
+    header.classList.toggle("menu-open", open);
+    menuButton.setAttribute("aria-expanded", String(open));
+  };
+  const setDrop = (open) => {
+    dropdown.classList.toggle("open", open);
+    dropButton.setAttribute("aria-expanded", String(open));
+  };
+  if (menuButton) menuButton.addEventListener("click", () => setMenu(!header.classList.contains("menu-open")));
+  if (dropButton) {
+    dropButton.addEventListener("click", () => setDrop(!dropdown.classList.contains("open")));
+    document.addEventListener("click", (ev) => { if (!dropdown.contains(ev.target)) setDrop(false); });
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || !header) return;
+    if (dropdown && dropdown.classList.contains("open")) { setDrop(false); dropButton.focus(); }
+    else if (header.classList.contains("menu-open")) { setMenu(false); menuButton.focus(); }
+  });
 
   document.querySelectorAll("form[data-confirm]").forEach((form) =>
     form.addEventListener("submit", (ev) => {
@@ -29,16 +85,139 @@ document.addEventListener("DOMContentLoaded", () => {
   // The button says what it will do: nothing to import but some to skip is "Skip 3", not "Import ticked".
   const ticked = (prefix) => importForm.querySelectorAll(`input[name^=${prefix}_]:checked`).length;
   const importLabel = () => {
-    const [n, s] = [ticked("include"), ticked("skip")];
+    const [n, s] = [ticked("include") + ticked("lease"), ticked("skip")];
     return n && s ? `Import ${n} and skip ${s}` : s ? `Skip ${s}` : "Import ticked";
   };
   const relabel = () => {
     const button = importForm.querySelector("button[type=submit]");
     if (button && !button.disabled) button.textContent = importLabel();
   };
+  // "Attach to": the other rows, by number and file name, to merge a row's PDF into another row's expense.
+  const refreshAttach = () => {
+    importForm.querySelectorAll("select[data-attach]").forEach((select) => {
+      const own = Number(select.name.slice(7));
+      const keep = select.value || select.dataset.selected || "";
+      select.length = 1;
+      importForm.querySelectorAll("input[name^=name_]").forEach((input) => {
+        const k = Number(input.name.slice(5));
+        if (k === own) return;
+        const option = new Option(`${k === own - 1 ? "The row above" : "Row " + (k + 1)}: ${input.value}`, String(k));
+        select.add(option);
+      });
+      select.value = keep;
+      if (select.value !== keep) select.value = "";
+    });
+  };
+  if (importForm) {
+    refreshAttach();
+    // Attaching a row merges it into the other one's expense, so it isn't imported or skipped by itself.
+    importForm.addEventListener("change", (e) => {
+      const m = /^attach_(\d+)$/.exec(e.target.name || "");
+      if (!m) return;
+      const attached = e.target.value !== "";
+      ["include_", "skip_"].forEach((prefix) => {
+        const box = importForm.elements[prefix + m[1]];
+        if (box && attached) box.checked = false;
+        if (box) box.disabled = attached;
+      });
+    });
+  }
   if (importForm) {
     importForm.addEventListener("change", relabel);
     relabel();
+    // A category that has a period (insurance, registration) shows its start and end dates.
+    importForm.addEventListener("change", (e) => {
+      if (!/^category_id_\d+$/.test(e.target.name || "")) return;
+      const row = e.target.closest("tr");
+      const fields = row.querySelector("[data-period-fields]");
+      const services = row.querySelector("[data-service-fields]");
+      const gst = row.querySelector("[data-gst-fields]");
+      const chosen = e.target.selectedOptions[0];
+      if (gst) gst.hidden = !(chosen && chosen.dataset.gstfree === "1") && !gst.querySelector("input").value;
+      if (fields) fields.hidden = !(chosen && chosen.dataset.period === "1");
+      if (services) services.hidden = !(chosen && chosen.dataset.service === "1");
+      const wheels = row.querySelector("[data-wheels-field]");
+      if (wheels) wheels.hidden = !(chosen && chosen.dataset.wheels === "1");
+      // Litres and $/L stay while they hold a figure, so switching category never hides what will be saved.
+      const fuel = row.querySelector("[data-fuel-fields]");
+      if (fuel) fuel.hidden = !(chosen && chosen.dataset.litres === "1")
+        && ![...fuel.querySelectorAll("input[inputmode]")].some((i) => i.value);
+    });
+  }
+
+  // "Add an item" on an import row: a dialog that posts to the server and adds the item to every row's list,
+  // so nothing typed on the page is lost.
+  const serviceDialog = document.getElementById("service-dialog");
+  if (importForm && serviceDialog) {
+    const dialogForm = document.getElementById("service-dialog-form");
+    const dialogStatus = document.getElementById("service-dialog-status");
+    let opener = null;
+    importForm.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-add-service]");
+      if (!button) return;
+      opener = button.closest("[data-service-fields]");
+      dialogForm.reset();
+      dialogStatus.textContent = "";
+      serviceDialog.showModal();
+      dialogForm.elements.name.focus();
+    });
+    document.getElementById("service-dialog-cancel").addEventListener("click", () => serviceDialog.close());
+    const addToRow = (fields, item, tick) => {
+      const list = fields.querySelector("[data-service-list]");
+      const wanted = item.name.toLowerCase();
+      let box = [...list.querySelectorAll("input")].find((i) => i.value === String(item.id)
+        || i.value.toLowerCase() === "new:" + wanted);
+      if (!box) {
+        const label = document.createElement("label");
+        label.className = "inline";
+        box = document.createElement("input");
+        box.type = "checkbox";
+        box.name = "service_item_" + fields.dataset.n;
+        box.value = item.id;
+        const text = document.createElement("small");
+        text.textContent = " " + item.name;
+        label.append(box, text);
+        const wrap = document.createElement("span");
+        wrap.className = "service-item";
+        wrap.append(label);
+        if (item.per_wheel) {      // the same four ticks the server draws
+          const wheels = document.createElement("span");
+          wheels.className = "wheels";
+          [["FL", "Front left"], ["FR", "Front right"], ["RL", "Rear left"], ["RR", "Rear right"]].forEach(([code, name]) => {
+            const tick = document.createElement("label");
+            tick.className = "wheel";
+            tick.title = name;
+            const input = document.createElement("input");
+            Object.assign(input, { type: "checkbox", value: code, name: `${box.name}_wheels_${item.id}` });
+            input.setAttribute("aria-label", name);
+            const short = document.createElement("span");
+            short.textContent = code;
+            tick.append(input, short);
+            wheels.append(tick);
+          });
+          wrap.append(wheels);
+        }
+        list.append(wrap);
+      }
+      if (tick) box.checked = true;
+    };
+    importForm.addServiceItem = addToRow;
+    dialogForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      dialogStatus.textContent = "Adding…";
+      try {
+        const res = await fetch(serviceDialog.dataset.serviceUrl, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: dialogForm.elements.name.value }),
+        });
+        const item = await res.json();
+        if (!res.ok) { dialogStatus.textContent = item.error || "Couldn't add it."; return; }
+        importForm.querySelectorAll("[data-service-fields]").forEach((f) => addToRow(f, item, f === opener));
+        serviceDialog.close();
+      } catch (err) {
+        dialogStatus.textContent = "Couldn't add it. Try again.";
+      }
+    });
   }
 
   // Pressing Import with files left neither ticked to import nor to skip: offer to skip them, so they
@@ -55,6 +234,30 @@ document.addEventListener("DOMContentLoaded", () => {
       relabel();
     }
   });
+  // A new car's import with no purchase invoice ticked: ask what the car is, in a dialog, before saving. The
+  // dialog's fields belong to the import form, so everything typed on the page is kept.
+  const carDialog = document.getElementById("car-dialog");
+  if (importForm && carDialog) {
+    const purchaseTicked = () => [...importForm.querySelectorAll("input[name^=include_]:checked")].some((box) => {
+      const select = importForm.elements["category_id_" + box.name.slice(8)];
+      const chosen = select && select.selectedOptions[0];
+      return chosen && chosen.dataset.purchase === "1";
+    });
+    importForm.addEventListener("submit", (e) => {
+      if (purchaseTicked() || importForm.elements.new_car_name.value.trim()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();          // the page's own submit handler would lock the button
+      carDialog.showModal();
+      importForm.elements.new_car_name.focus();
+    });
+    document.getElementById("car-dialog-go").addEventListener("click", () => {
+      if (!importForm.elements.new_car_name.value.trim()) { importForm.elements.new_car_name.focus(); return; }
+      carDialog.close();
+      importForm.requestSubmit();
+    });
+    document.getElementById("car-dialog-cancel").addEventListener("click", () => carDialog.close());
+    if (carDialog.dataset.needsCar) carDialog.showModal();
+  }
   if (importForm && importForm.dataset.scanUrl) runImport(importForm);
 
   async function runImport(f) {
@@ -129,12 +332,13 @@ document.addEventListener("DOMContentLoaded", () => {
       } catch (e) {
         const tr = rows.insertRow();
         const td = tr.insertCell();
-        td.colSpan = 8;
+        td.colSpan = 9;
         td.textContent = `Couldn't read ${file.name} (${e.message}). Reload the page to try again.`;
       }
       bar.value = i + 1;
     }
     f.elements.count.value = total;
+    refreshAttach();
     submit.disabled = false;
     f.dispatchEvent(new Event("change"));
     ticking = false;
@@ -305,6 +509,10 @@ document.addEventListener("DOMContentLoaded", () => {
       f.elements.due_km.value = o.dataset.km && Number.isFinite(odometer) ? String(Math.round(odometer + Number(o.dataset.km))) : "";
       const category = [...f.elements.category_id.options].find((c) => c.textContent.trim() === o.dataset.category);
       f.elements.category_id.value = category && o.dataset.category ? category.value : "";
+      if (f.elements.service_item_id) {
+        const item = [...f.elements.service_item_id.options].find((c) => c.textContent.trim() === o.dataset.item);
+        f.elements.service_item_id.value = item && o.dataset.item ? item.value : "";
+      }
     });
   }
 
@@ -317,9 +525,10 @@ document.addEventListener("DOMContentLoaded", () => {
     leaseForm.addEventListener("input", (ev) => { if (ev.isTrusted && ev.target.name) touched.add(ev.target.name); });
     leaseForm.addEventListener("change", (ev) => { if (ev.isTrusted && ev.target.name) touched.add(ev.target.name); });
 
-    const showAssociate = () => leaseForm.querySelectorAll("[data-not-associate]").forEach((box) => {
-      box.hidden = el.associate_lease.checked;
-    });
+    const showAssociate = () => {
+      leaseForm.querySelectorAll("[data-not-associate]").forEach((box) => { box.hidden = el.associate_lease.checked; });
+      leaseForm.querySelectorAll("[data-associate]").forEach((box) => { box.hidden = !el.associate_lease.checked; });
+    };
     el.associate_lease.addEventListener("change", showAssociate);
     showAssociate();
 
@@ -377,22 +586,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const body = new FormData();
       body.append("form_file", el.form_file.files[0]);
       prefill(body);
-    });
-
-    // Dropping a PDF onto either box is the same as choosing it with the button.
-    leaseForm.querySelectorAll("[data-lease-document] .drop").forEach((drop) => {
-      const input = drop.querySelector("input[type=file]");
-      ["dragenter", "dragover"].forEach((name) => drop.addEventListener(name, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
-      ["dragleave", "drop"].forEach((name) => drop.addEventListener(name, () => drop.classList.remove("over")));
-      drop.addEventListener("drop", (ev) => {
-        ev.preventDefault();
-        const pdf = [...((ev.dataTransfer && ev.dataTransfer.files) || [])].find((x) => x.type === "application/pdf" || /\.pdf$/i.test(x.name));
-        if (!pdf) return;
-        const chosen = new DataTransfer();
-        chosen.items.add(pdf);
-        input.files = chosen.files;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      });
     });
 
     // A PDF already in the car's storage: it isn't copied, the lease keeps its link (or its path in the folder).
@@ -711,7 +904,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const odo = form.elements.odometer_km;
   const hint = document.getElementById("odometer-hint");
 
+  // Only a car TeslaMate tracks has an odometer to fill from; the button follows the chosen car.
+  const fillButton = document.getElementById("fill-odometer");
+  const tracked = () => {
+    const chosen = form.elements.car_id.selectedOptions[0];
+    return !!chosen && chosen.dataset.teslamate === "1";
+  };
+  const showFill = () => { if (fillButton) fillButton.hidden = !tracked(); };
+  form.elements.car_id.addEventListener("change", showFill);
+  showFill();
+
   async function fill(manual) {
+    if (!tracked()) return;
     const { car_id, date, time } = form.elements;
     if (!car_id.value || !date.value || !time.value) {
       if (manual) hint.textContent = "Pick the car, date and time first.";
@@ -732,18 +936,136 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  document.getElementById("fill-odometer").addEventListener("click", () => fill(true));
+  if (fillButton) fillButton.addEventListener("click", () => fill(true));
 
   // Choosing the invoice PDF fills in what can be read from it, but never a field the person
   // has already typed in or changed.
   const pdfInput = form.elements.invoice_file;
   const prefillHint = document.getElementById("prefill-hint");
   const touched = new Set();
-  ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor"].forEach((name) => {
+  ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref"].forEach((name) => {
     const el = form.elements[name];
     if (!el) return;
     ["input", "change"].forEach((ev) => el.addEventListener(ev, () => touched.add(name)));
   });
+  // The period fields follow the category: only insurance, registration and the like have one.
+  const periodFields = document.getElementById("period-fields");
+  const periodShown = () => {
+    const chosen = form.elements.category_id.selectedOptions[0];
+    periodFields.hidden = !((chosen && chosen.dataset.period === "1") || form.elements.period_start.value || form.elements.period_end.value);
+  };
+  if (periodFields) form.elements.category_id.addEventListener("change", periodShown);
+  const gstField = document.getElementById("gst-field");
+  if (gstField) form.elements.category_id.addEventListener("change", () => {
+    const chosen = form.elements.category_id.selectedOptions[0];
+    gstField.hidden = !(chosen && chosen.dataset.gstfree === "1") && !form.elements.gst_amount.value;
+  });
+  const wheelField = form.querySelector("[data-wheels-field]");
+  if (wheelField) form.elements.category_id.addEventListener("change", () => {
+    const chosen = form.elements.category_id.selectedOptions[0];
+    wheelField.hidden = !(chosen && chosen.dataset.wheels === "1");
+  });
+  // A notice's payment references belong to registrations only.
+  const payRefs = form.querySelector(".payment-refs");
+  const payRefsShown = () => {
+    const chosen = form.elements.category_id.selectedOptions[0];
+    payRefs.hidden = !(chosen && chosen.dataset.payrefs === "1");
+  };
+  if (payRefs) form.elements.category_id.addEventListener("change", payRefsShown);
+  const serviceFields = document.getElementById("service-fields");
+  if (serviceFields) form.elements.category_id.addEventListener("change", () => {
+    const chosen = form.elements.category_id.selectedOptions[0];
+    serviceFields.hidden = !(chosen && chosen.dataset.service === "1");
+  });
+  // Only what applies to the chosen car is offered (the server checks it too): plug-in cars for "electric", cars with an
+  // engine for "combustion". A choice that no longer applies is cleared.
+  const carSelect = form.elements.car_id;
+  const kindFits = (applies, kind) => !kind || !applies || applies === "all" ||
+    (applies === "electric" ? ["BEV", "PHEV"] : ["ICE", "PHEV", "HEV"]).includes(kind);
+  const showForCar = () => {
+    const kind = carSelect.selectedOptions[0] && carSelect.selectedOptions[0].dataset.kind;
+    form.elements.category_id.querySelectorAll("option[data-applies]").forEach((o) => {
+      const fits = kindFits(o.dataset.applies, kind);
+      o.hidden = o.disabled = !fits;
+      if (!fits && o.selected) {
+        form.elements.category_id.value = "";
+        form.elements.category_id.dispatchEvent(new Event("change"));
+      }
+    });
+    form.querySelectorAll("#service-fields label[data-applies]").forEach((label) => {
+      const fits = kindFits(label.dataset.applies, kind);
+      label.hidden = !fits;
+      if (!fits) label.querySelector("input").checked = false;
+    });
+  };
+  if (carSelect && carSelect.tagName === "SELECT") carSelect.addEventListener("change", showForCar);
+  // Fuel: the litres follow the category, and the distance since the last fuel-up and L/100 km of the tank are
+  // asked of the app as the fill-up is filled in (the same figures the list shows once it is saved).
+  const litresFields = document.getElementById("litres-fields");
+  if (litresFields) {
+    const summary = document.getElementById("fuel-summary");
+    const fuelAfter = document.getElementById("fuel-after");
+    // Where the fuel was bought: the browser's position, only when asked for (it needs HTTPS and a yes).
+    const useLocation = document.getElementById("use-location");
+    const locationHint = document.getElementById("location-hint");
+    if (navigator.geolocation && window.isSecureContext) {
+      useLocation.hidden = false;
+      useLocation.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        locationHint.textContent = "Finding where you are…";
+        navigator.geolocation.getCurrentPosition((at) => {
+          form.elements.location.value = at.coords.latitude.toFixed(6) + ", " + at.coords.longitude.toFixed(6);
+          locationHint.textContent = `Filled in, to within about ${Math.round(at.coords.accuracy)} m.`;
+        }, () => {
+          locationHint.textContent = "Your location couldn't be read. Allow it for this site, or paste the coordinates.";
+        }, { enableHighAccuracy: true, timeout: 15000 });
+      });
+    }
+    const editing = /\/(\d+)\/edit\/?$/.exec(window.location.pathname);
+    let pending = 0;
+    const show = (lines) => {
+      summary.replaceChildren(...lines.map((line) => Object.assign(document.createElement("span"), { textContent: line })));
+    };
+    const refresh = async () => {
+      if (litresFields.hidden) return;
+      const { car_id, category_id, date, time, amount, odometer_km, litres, unit_price, partial, missed } = form.elements;
+      if (!car_id.value || !category_id.value || !date.value || !time.value) {
+        show(["Pick the car, category, date and time to see the distance since the last fuel-up."]);
+        return;
+      }
+      const q = new URLSearchParams({
+        car_id: car_id.value, category_id: category_id.value, date: date.value, time: time.value,
+        odometer_km: odometer_km.value, litres: litres.value, unit_price: unit_price.value, amount: amount.value,
+      });
+      if (partial.checked) q.set("partial", "1");
+      if (missed.checked) q.set("missed", "1");
+      if (editing) q.set("expense_id", editing[1]);
+      const mine = ++pending;
+      try {
+        const res = await fetch(litresFields.dataset.fuelUrl + "?" + q);
+        const data = await res.json();
+        if (mine !== pending) return;                  // a newer answer is on its way
+        show(res.ok ? data.lines : [data.error || "Couldn't work out the figures."]);
+      } catch (e) {
+        if (mine === pending) show([]);
+      }
+    };
+    let timer = null;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, 250); };
+    ["car_id", "category_id", "date", "time", "amount", "odometer_km", "litres", "unit_price", "partial", "missed"].forEach((name) => {
+      const el = form.elements[name];
+      if (el) ["input", "change"].forEach((ev) => el.addEventListener(ev, soon));
+    });
+    form.elements.category_id.addEventListener("change", () => {
+      const chosen = form.elements.category_id.selectedOptions[0];
+      const kept = ["litres", "unit_price", "location"].some((name) => form.elements[name].value);
+      litresFields.hidden = fuelAfter.hidden = !((chosen && chosen.dataset.litres === "1") || kept);
+      soon();
+    });
+    // The button is only there for a car TeslaMate tracks.
+    if (fillButton) fillButton.addEventListener("click", () => setTimeout(soon, 1500));
+    refresh();
+  }
   // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it.
   async function prefillFrom(body) {
     prefillHint.textContent = "Reading the invoice…";
@@ -760,16 +1082,38 @@ document.addEventListener("DOMContentLoaded", () => {
         form.elements[name].value = value;
         filled.push(label);
       };
-      set("category_id", "category", data.category_id);
+      // A category the chosen car doesn't offer (fuel for an electric car) would leave Save silently blocked.
+      const offered = [...form.elements.category_id.options].find((o) => o.value === String(data.category_id));
+      const unfit = Boolean(offered && offered.disabled);
+      if (!unfit) set("category_id", "category", data.category_id);
       set("date", "date", data.date);
+      set("time", "time", data.time);
       set("amount", "amount", data.amount);
       set("vendor", "vendor", data.vendor);
+      set("litres", "litres", data.litres);
+      set("unit_price", "price per litre", data.unit_price);
       set("odometer_km", "odometer", data.odometer_km);
+      set("location", "location", data.location);
+      const placeHint = document.getElementById("location-hint");
+      if (placeHint && data.location_note && (!data.location || filled.includes("location"))) placeHint.textContent = data.location_note;
+      set("notes", "notes", data.notes);
+      set("gst_amount", "GST", data.gst_amount);
+      set("card_payment_ref", "payment reference", data.card_payment_ref);
+      set("bpay_biller_code", "BPAY biller code", data.bpay_biller_code);
+      set("bpay_ref", "BPAY reference", data.bpay_ref);
+      set("period_start", "period start", data.period_start);
+      set("period_end", "period end", data.period_end);
+      if (periodFields) periodShown();
+      // Show the fuel fields for the category read from the receipt, and work its figures out.
+      if (filled.includes("category") || filled.includes("litres")) form.elements.category_id.dispatchEvent(new Event("change"));
+      if (payRefs) payRefsShown();
+      if (gstField && form.elements.gst_amount.value) gstField.hidden = false;
       if (data.odometer_km && filled.includes("odometer")) hint.textContent = "Read from the invoice.";
       else if (!data.odometer_km && !touched.has("odometer_km")) await fill(false);
       prefillHint.textContent = filled.length
         ? "Filled from the invoice: " + filled.join(", ") + ". Check them before saving."
         : "Couldn't read anything from that PDF; fill the fields in.";
+      if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
     } catch (e) {
       prefillHint.textContent = "Couldn't read the invoice.";
     }
@@ -780,27 +1124,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const body = new FormData();
       body.append("invoice_file", pdfInput.files[0]);
       prefillFrom(body);
-    });
-  }
-
-  // Dropping a PDF onto the invoice box is the same as choosing it with the button.
-  const dropBox = document.getElementById("invoice-drop");
-  if (dropBox && pdfInput) {
-    document.getElementById("invoice-drop-hint").hidden = false;
-    ["dragenter", "dragover"].forEach((name) => dropBox.addEventListener(name, (ev) => {
-      ev.preventDefault();
-      dropBox.classList.add("over");
-    }));
-    ["dragleave", "drop"].forEach((name) => dropBox.addEventListener(name, () => dropBox.classList.remove("over")));
-    dropBox.addEventListener("drop", (ev) => {
-      ev.preventDefault();
-      const pdf = [...((ev.dataTransfer && ev.dataTransfer.files) || [])]
-        .find((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-      if (!pdf) return;
-      const chosen = new DataTransfer();
-      chosen.items.add(pdf);
-      pdfInput.files = chosen.files;
-      pdfInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
 
@@ -920,4 +1243,118 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   // New expense with nothing typed yet: fill automatically.
   if (!odo.value) fill(false);
+});
+
+// A box that takes a file by dropping it as well as by the button: `<div class="drop" data-drop-ext=".csv">` with its
+// file input and a hidden `<small class="drop-hint">`. The hint is shown here, so without JavaScript it never promises
+// a drop that can't work. The extension (default .pdf) is what is accepted; anything else dropped is ignored.
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".drop[data-drop-ext]").forEach((box) => {
+    const input = box.querySelector("input[type=file]");
+    const ext = (box.dataset.dropExt || ".pdf").toLowerCase();
+    const hint = box.querySelector(".drop-hint");
+    if (!input) return;
+    if (hint) hint.hidden = false;
+    ["dragenter", "dragover"].forEach((name) => box.addEventListener(name, (ev) => {
+      ev.preventDefault();
+      box.classList.add("over");
+    }));
+    ["dragleave", "drop"].forEach((name) => box.addEventListener(name, () => box.classList.remove("over")));
+    box.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      const file = [...((ev.dataTransfer && ev.dataTransfer.files) || [])]
+        .find((f) => f.name.toLowerCase().endsWith(ext) || (ext === ".pdf" && f.type === "application/pdf"));
+      if (!file) return;
+      const chosen = new DataTransfer();
+      chosen.items.add(file);
+      input.files = chosen.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  });
+});
+
+// Import pages: a category made without leaving the page ("New category…" in a row's list), and the lists read
+// again when the page comes back into view, for categories and service items made in another tab. Only options
+// are added: nothing chosen or typed on the page changes.
+document.addEventListener("DOMContentLoaded", () => {
+  // A long form that came back with errors: start at the list of them.
+  const summary = document.getElementById("error-summary");
+  if (summary) summary.focus();
+
+  const form = document.getElementById("import-form");
+  const lists = document.getElementById("import-lists");
+  const dialog = document.getElementById("category-dialog");
+  if (!form || !lists || !dialog) return;
+  const NEW = "__new__";
+  const carKind = form.dataset.carKind || "";
+  const suits = { electric: ["BEV", "PHEV"], combustion: ["ICE", "PHEV", "HEV"] };
+  const selects = () => [...form.querySelectorAll("select[name^=category_id_]")];
+  const addCategory = (select, c) => {
+    const wanted = c.name.toLowerCase();
+    if ([...select.options].some((o) => o.value === String(c.id) || o.textContent.trim().toLowerCase() === wanted)) return;
+    if (carKind && suits[c.applies] && !suits[c.applies].includes(carKind)) return;
+    const option = new Option(c.name, String(c.id));
+    Object.assign(option.dataset, { period: c.period ? "1" : "0", service: c.service ? "1" : "0",
+      gstfree: c.gstfree ? "1" : "0", purchase: c.purchase ? "1" : "0", wheels: c.wheels ? "1" : "0", litres: c.litres ? "1" : "0", applies: c.applies });
+    select.add(option, select.querySelector(`option[value="${NEW}"]`));
+  };
+  // Rows are also added while a folder is being read, so each list gets its "New category…" as it appears.
+  const decorate = () => selects().forEach((select) => {
+    if (!select.querySelector(`option[value="${NEW}"]`)) select.add(new Option("New category…", NEW));
+    if (select.dataset.last === undefined) select.dataset.last = select.value;
+  });
+  decorate();
+  new MutationObserver(decorate).observe(form, { childList: true, subtree: true });
+
+  const dialogForm = document.getElementById("category-dialog-form");
+  const status = document.getElementById("category-dialog-status");
+  let opener = null;
+  // Captured first, so nothing else takes "New category…" for a category.
+  form.addEventListener("change", (e) => {
+    const select = e.target;
+    if (!/^category_id_\d+$/.test(select.name || "")) return;
+    if (select.value !== NEW) { select.dataset.last = select.value; return; }
+    e.stopPropagation();
+    select.value = select.dataset.last || "";
+    opener = select;
+    dialogForm.reset();
+    status.textContent = "";
+    dialog.showModal();
+    dialogForm.elements.name.focus();
+  }, true);
+  document.getElementById("category-dialog-cancel").addEventListener("click", () => dialog.close());
+  dialogForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    status.textContent = "Adding…";
+    try {
+      const res = await fetch(dialog.dataset.categoryUrl, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: dialogForm.elements.name.value }),
+      });
+      const made = await res.json();
+      if (!res.ok) { status.textContent = made.error || "Couldn't add it."; return; }
+      selects().forEach((select) => addCategory(select, made));
+      const match = [...opener.options].find((o) => o.value === String(made.id));
+      if (match) {
+        opener.value = match.value;
+        opener.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      dialog.close();
+    } catch (err) {
+      status.textContent = "Couldn't add it. Try again.";
+    }
+  });
+
+  const refresh = async () => {
+    try {
+      const res = await fetch(lists.dataset.listsUrl);
+      if (!res.ok) return;
+      const got = await res.json();
+      selects().forEach((select) => got.categories.forEach((c) => addCategory(select, c)));
+      form.querySelectorAll("[data-service-fields]").forEach((fields) =>
+        got.service_items.forEach((item) => form.addServiceItem && form.addServiceItem(fields, item, false)));
+    } catch (err) { /* offline: the lists stay as they are */ }
+  };
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 });

@@ -32,21 +32,22 @@ RESOLVED_PAGE = 10          # resolved reminders per page
 # Standard reminders offered on the Add a reminder form: a title and how often it usually repeats, as a
 # starting point to check against the car's handbook. `kinds` is the types of car it applies to (None is
 # every car): a battery electric car has no engine oil, oil filter, engine air filter, spark plugs or
-# timing belt. `category` names a standard category, chosen too when it still exists.
+# timing belt. `category` names a standard category and `item` a service item (they are chosen too when they
+# still exist): the service-type ones are items of the Service category.
 ENGINE = ("ICE", "PHEV", "HEV")
 STANDARD = (
-    {"key": "engine_oil", "title": "Engine oil", "months": 12, "km": 10000, "kinds": ENGINE, "category": None},
-    {"key": "oil_filter", "title": "Oil filter", "months": 12, "km": 10000, "kinds": ENGINE, "category": None},
-    {"key": "air_filter", "title": "Engine air filter", "months": 24, "km": 30000, "kinds": ENGINE, "category": "Air filter"},
+    {"key": "engine_oil", "title": "Engine oil", "months": 12, "km": 10000, "kinds": ENGINE, "category": "Service", "item": "Engine oil"},
+    {"key": "oil_filter", "title": "Oil filter", "months": 12, "km": 10000, "kinds": ENGINE, "category": "Service", "item": "Oil filter"},
+    {"key": "air_filter", "title": "Engine air filter", "months": 24, "km": 30000, "kinds": ENGINE, "category": "Service", "item": "Air filter"},
     {"key": "spark_plugs", "title": "Spark plugs", "months": 48, "km": 60000, "kinds": ENGINE, "category": None},
-    {"key": "timing_belt", "title": "Timing belt", "months": 72, "km": 100000, "kinds": ENGINE, "category": None},
-    {"key": "tyre_rotation", "title": "Tyre rotation", "months": None, "km": 10000, "kinds": None, "category": "Tyre rotation"},
-    {"key": "wheel_alignment", "title": "Wheel alignment", "months": 12, "km": 20000, "kinds": None, "category": "Wheel alignment"},
-    {"key": "cabin_air_filter", "title": "Cabin air filter", "months": 24, "km": None, "kinds": None, "category": "Cabin air filter"},
-    {"key": "brake_fluid", "title": "Brake fluid", "months": 24, "km": None, "kinds": None, "category": None},
-    {"key": "brake_pads", "title": "Brake pads and discs check", "months": 12, "km": 20000, "kinds": None, "category": None},
-    {"key": "coolant", "title": "Coolant", "months": 48, "km": None, "kinds": None, "category": None},
-    {"key": "wiper_blades", "title": "Wiper blades", "months": 12, "km": None, "kinds": None, "category": None},
+    {"key": "timing_belt", "title": "Timing belt", "months": 72, "km": 100000, "kinds": ENGINE, "category": "Service", "item": "Timing belt"},
+    {"key": "tyre_rotation", "title": "Tyre rotation", "months": None, "km": 10000, "kinds": None, "category": "Service", "item": "Tyre rotation"},
+    {"key": "wheel_alignment", "title": "Wheel alignment", "months": 12, "km": 20000, "kinds": None, "category": "Service", "item": "Wheel alignment"},
+    {"key": "cabin_air_filter", "title": "Cabin air filter", "months": 24, "km": None, "kinds": None, "category": "Service", "item": "Cabin air filter"},
+    {"key": "brake_fluid", "title": "Brake fluid", "months": 24, "km": None, "kinds": None, "category": "Service", "item": "Brake fluid"},
+    {"key": "brake_pads", "title": "Brake pads and discs check", "months": 12, "km": 20000, "kinds": None, "category": "Service", "item": "Brakes"},
+    {"key": "coolant", "title": "Coolant", "months": 48, "km": None, "kinds": None, "category": "Service", "item": "Coolant"},
+    {"key": "wiper_blades", "title": "Wiper blades", "months": 12, "km": None, "kinds": None, "category": "Service", "item": "Windscreen wipers"},
     {"key": "battery_12v", "title": "12 V battery check", "months": 24, "km": None, "kinds": None, "category": None},
     {"key": "service", "title": "Scheduled service", "months": 12, "km": 15000, "kinds": None, "category": None},
     {"key": "registration", "title": "Registration renewal", "months": 12, "km": None, "kinds": None, "category": "Registration"},
@@ -65,10 +66,11 @@ class Status:
     days_left: int | None = None        # negative once the date has passed
     km_left: float | None = None        # negative once the odometer is past
     odometer_unknown: bool = False      # a km figure that can't be compared: no odometer is known
+    next_lease_start: date | None = None    # a lease end whose next lease is already loaded: when that one starts
 
     @property
     def label(self):
-        return LABELS[self.code]
+        return "Next lease loaded" if self.next_lease_start is not None else LABELS[self.code]
 
     @property
     def rank(self):
@@ -82,6 +84,13 @@ class Status:
     def describe(self):
         """What is left, in words, for each of the date and the odometer: 'due in 10 days', '500 km to go'."""
         parts = []
+        if self.next_lease_start is not None:      # nothing is due: say when it ends and when the next one starts
+            d = self.days_left
+            parts.append("ends today" if d == 0 else f"ended {-d} day{'' if d == -1 else 's'} ago" if d < 0
+                         else f"ends in {d} day{'' if d == 1 else 's'}")
+            n = self.next_lease_start
+            parts.append(f"next lease already loaded (starts {n.day} {n:%b %Y})")
+            return parts
         if self.days_left is not None:
             d = self.days_left
             parts.append("due today" if d == 0 else f"{-d} day{'' if d == -1 else 's'} overdue" if d < 0
@@ -114,7 +123,8 @@ def _km_state(km_left, lead_km):
 
 def status(reminder, today, odometer_km):
     """What a reminder's state is today. `reminder` has due_date, due_km, lead_days, lead_km and
-    resolved_at (and `informational` for one derived from a lease that the provider takes care of).
+    resolved_at (and `informational` for one derived from a lease that the provider takes care of, or a lease end
+    with `next_lease_start`: the next lease is already loaded).
     `odometer_km` is the car's odometer, or None when it isn't known: a km reminder then says so,
     and is never treated as "not due"."""
     if reminder.get("resolved_at") is not None:
@@ -137,9 +147,10 @@ def status(reminder, today, odometer_km):
         states.append(_km_state(km_left, float(reminder.get("lead_km", DEFAULT_LEAD_KM))))
     # Whichever comes first: the worse of the two. With only an unknown odometer there is nothing to judge by.
     code = min(states, key=RANK.get) if states else UNKNOWN
-    if reminder.get("informational") and code in (OVERDUE, DUE_SOON, UPCOMING):
+    next_start = reminder.get("next_lease_start")
+    if (reminder.get("informational") or next_start is not None) and code in (OVERDUE, DUE_SOON, UPCOMING):
         code = INFO
-    return Status(code, days_left, km_left, unknown)
+    return Status(code, days_left, km_left, unknown, next_start if code == INFO else None)
 
 
 # ---- recurrence ---------------------------------------------------------------------------
@@ -168,7 +179,7 @@ def next_reminder(reminder, resolved_on, odometer_km):
     if due_date is None and due_km is None:
         return None
     return {"car_id": reminder["car_id"], "title": reminder["title"], "category_id": reminder.get("category_id"),
-            "due_date": due_date, "due_km": due_km, "lead_days": reminder["lead_days"], "lead_km": reminder["lead_km"],
+            "service_item_id": reminder.get("service_item_id"), "due_date": due_date, "due_km": due_km, "lead_days": reminder["lead_days"], "lead_km": reminder["lead_km"],
             "every_months": months, "every_km": every_km, "notes": reminder.get("notes"), "previous_id": reminder["id"]}
 
 

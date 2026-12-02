@@ -10,18 +10,18 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   tracked file: no hostnames, IPs, personal data or real invoices. Local settings
   belong in `dev.env` or `CLAUDE.local.md` (both gitignored).
 - Never write to a real TeslaMate database while developing. The dev stack has its
-  own test database; `scripts/dev.sh` only ever reads from TeslaMate.
+  own test database; `make` (`scripts/dev.sh`) only ever reads from TeslaMate.
 - Test data is invented. When a real invoice, policy, registration notice or lease form shows how a document
   is laid out, copy its layout and labels only: never its file name, plate, VIN, invoice, policy, account or
   customer numbers, ABN, ACN or licence numbers, names, addresses, dates or amounts. Use invented values in the
   same format (ABC123, ABN 11 111 111 111, INV12345, Example Tyres Pty Ltd, round amounts). This applies to
   tests, fixtures, sample data, docs and commit messages.
-- Location history stays out of the test database. `dev.sh` blanks latitude,
+- Location history stays out of the test database. the dev stack blanks latitude,
   longitude and elevation; don't copy more of `positions` without blanking them.
 - The app has no login, so it must only ever be published behind forward-auth.
 - TeslaMate is optional. Nothing queries its tables except `garagebooks/sources.py`: a feature asks
   there and handles "no answer" (never a zero standing in for it). No foreign key points at its tables,
-  and the suite must pass both ways (`TEST_TESLAMATE=0 .venv/bin/python -m pytest -q` is the plain run).
+  and the suite must pass both ways (`make test-plain` is the plain run).
 - The app connects as TeslaMate's own database user and creates its `garagebooks` schema itself
   on start (`garagebooks/schema.sql`, idempotent, no setup scripts). It must only ever touch
   `expenses.*` and read `cars`, `positions` and `charging_processes`. `scripts/provision-db.sh`
@@ -50,49 +50,70 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 ## Commands
 
 ```bash
-.venv/bin/python -m pytest -q    # needs docker; starts a throwaway Postgres
-scripts/dev.sh up                # dev stack; `refresh`, `reset`, `down`, `logs`, `sample-expenses`
-scripts/codeql.sh                # CodeQL as in CI; `setup` first, once
-scripts/dev.sh test-browser      # Playwright, real Chromium; screenshots in .dev/screenshots
-.venv/bin/zensical serve         # docs preview; needs requirements-docs.txt
+make help                        # every target, with a line each
+make test                        # pytest; needs docker, starts a throwaway Postgres (FILES=tests/test_x.py)
+make up                          # dev stack; also refresh, reset, down, logs, sample-expenses
+make codeql                      # CodeQL as in CI; `make codeql-setup` first, once
+make test-browser                # Playwright, real Chromium; screenshots in .dev/screenshots
+make docs                        # docs preview; needs requirements-docs.txt
 ```
+
+`Makefile` is the front door to all of it; `scripts/dev.sh` is the engine behind the stack targets, and you
+don't call it directly. Options are variables (`make up IMAGE=<ref>`, `make test-browser FAILED=1 ONLY=header
+ONEDRIVE=1`, `make prune DRY_RUN=1`); a new `dev.sh` command gets a target in the same change.
+
 
 First-time setup: `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
 
-Run both test suites before calling a change done, and look at the screenshots
+Test a change as "Tests" below says (CI is the full pytest run), and look at the screenshots
 after any UI or dashboard change.
 
 ## Working in a worktree
 
 Parallel sessions each get a git worktree under `.claude/worktrees/<name>/`, and
-`scripts/dev.sh` gives each worktree its own dev stack and test database at
+`make` (through `scripts/dev.sh`) gives each worktree its own dev stack and test database at
 `/garagebooks-dev/<name>/`, so you never test another session's code.
 
-1. Start with `scripts/dev.sh setup` (creates `.venv`), then `scripts/dev.sh up`.
-   `scripts/dev.sh info` shows this checkout's stack, path and ports.
-2. One feature or fix per worktree. Commit on its branch, push it, and open a pull
-   request so CI runs. Merging and releasing happen from the main checkout.
+1. Start with `make setup` (creates `.venv`), then `make up`.
+   `make info` shows this checkout's stack, path and ports.
+2. One feature or fix per worktree, branched from `origin/develop`. Commit on its branch, push it, and open a
+   pull request into `develop` (`gh pr create --base develop`) so CI runs. Merging and releasing happen from
+   the main checkout.
 3. Anything touching OneDrive needs a real-account run before it's done, and you run it yourself, without
-   asking: `scripts/dev.sh onedrive-link`, then `scripts/dev.sh test-browser --onedrive`. The link loads a saved sign-in from a private file outside
+   asking: `make onedrive-link`, then `make test-browser ONEDRIVE=1`. The link loads a saved sign-in from a private file outside
    the repository (`onedrive-save` writes it; `ONEDRIVE_DEV_FILE` moves it) and points this stack at the
    `/Expenses test` folder. Never commit that file, and never point a test at a folder holding real invoices.
-4. When the branch is merged or abandoned, run `scripts/dev.sh destroy` before the
-   worktree is removed. `scripts/dev.sh list` shows every dev stack still running, and
-   `scripts/dev.sh prune` destroys those of merged branches and removed worktrees
-   (`scripts/dev.sh auto-prune on` runs it hourly). Take a stack `down` while its branch waits for review:
+4. When the branch is merged or abandoned, run `make destroy` before the
+   worktree is removed. `make list` shows every dev stack still running, and
+   `make prune` destroys those of merged branches and removed worktrees
+   (`make auto-prune-on` runs it hourly). Take a stack `down` while its branch waits for review:
    a host running many stacks at once runs out of memory.
    Each stack creates a Docker network, and Docker's default address pool runs into
    `192.168.0.0/16` once enough exist. A leftover bridge there, even a stopped one,
    hijacks routing to that whole range (VPN clients and other LANs use it). Never pin a
-   `subnet:` in `192.168.0.0/16`, `10.0.0.0/8` or `100.64.0.0/10`, and after `dev.sh up`
+   `subnet:` in `192.168.0.0/16`, `10.0.0.0/8` or `100.64.0.0/10`, and after `make up`
    check `ip route | grep 192.168` prints nothing.
 
 ## Releasing
 
 A `v*` tag publishes the image to ghcr.io. Test with a candidate tag first, by digest:
-`scripts/dev.sh up --image <ref>`, then `scripts/dev.sh test-browser`. Pin
+`make up IMAGE=<ref>`, then `make test-browser`. Pin
 production to the digest that passed. Version numbering and the
 candidate-to-stable steps are in RELEASING.md.
+
+## Branches
+
+- `develop` is the default branch: where pull requests merge (`gh pr create` targets it), and what the main checkout and its dev stack (`/garagebooks-dev/`)
+  run: that is the stack the owner tests on (Microsoft sign-in is registered for its address only). A
+  worktree's stack is for its own branch.
+- A fix found while testing `develop` gets its own branch from `origin/develop` and a pull request into
+  `develop`. Never commit fixes on a merge-only branch, and never push to `develop` directly.
+- When `develop` is ready, a pull request from `develop` into `main` (merge commit); releases are tagged on
+  `main` (RELEASING.md). A fix for a release already out: branch from `main`, pull request into `main`, then
+  merge `main` into `develop`.
+- A pull request into `develop` is merged once CI is green and its browser run has passed (see Tests); the
+  full browser suite runs again on the main stack after a batch of merges. Retarget a stacked pull request to
+  `develop` when its base merges.
 
 ## Several branches at once
 
@@ -105,19 +126,28 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   panels as a row below existing ones, and don't move existing panels.
 - A CHANGELOG entry goes at the top of **Unreleased**. Expect to resolve it by hand when branches merge.
 - A branch that depends on another is stacked on it (`gh pr create --base <that branch>`), says so at
-  the top of its pull request, and is retargeted to `main` when the base merges.
+  the top of its pull request, and is retargeted to `develop` when the base merges.
 - Give each `gh pr create` its own body file (`--body-file`) with a unique name: `/tmp/pr_body.md` is
   shared between sessions, and one session's text ended up in another's pull request.
-- To try several branches together, merge them into a throwaway local `integration/*` branch and run
-  `scripts/dev.sh up`. Don't push it.
+- To try branches together, merge their pull requests into `develop`. Don't make `integration/*` branches:
+  fixes made on one never reached a pull request.
 
 ## Tests
 
 - Failing test first means it was run and seen to fail. Say so in the pull request. Writing tests
   and code together doesn't count.
-- A test run is only finished when all three pass: `pytest -q --cov`, `TEST_TESLAMATE=0 pytest -q`
-  (plain PostgreSQL, once the suite supports it), and `scripts/dev.sh test-browser` (after
-  `scripts/dev.sh up`, so the stack runs the latest code).
+- Don't run a whole suite twice for one change. CI runs the full pytest suite on every push, three ways
+  (with TeslaMate and `--cov`, `TEST_TESLAMATE=0`, and on the recorded TeslaMate schema): it is the gate for
+  pytest. Locally, run the test files your change touches (`make test FILES=tests/test_x.py`), then `make test-failed`
+  after a failure. Run a whole pytest suite locally only for a change that reaches across the app (schema,
+  `conftest.py`, `create_app`).
+- The browser suite isn't in CI, so each pull request runs it once in full: `make up`, then
+  `make test-browser` (with `ONEDRIVE=1` for OneDrive or Outlook changes). When steps fail, fix them
+  and run `make test-browser FAILED=1`, which reruns only the steps that failed (`ONLY=TEXT` runs the
+  steps whose name contains TEXT). Never rerun the whole suite for one failure. A step that fails once and
+  passes on `--failed` with no change is load or timing: say so in the pull request and don't chase it.
+- After merging `develop` into a branch, rerun nothing locally if only the CHANGELOG or docs conflicted: CI
+  checks the merge. If code conflicted, run the tests of the files involved.
 - Browser tests: select within one form (`form[action$="/readings"] input[name=date]`), not
   `.car input[name=date]`, because a card holds several forms. Clean up what a test adds in a
   `finally`, and make the clean-up sweep what an aborted earlier run left. Grafana only draws panels in
@@ -133,5 +163,5 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   to run and report, and the branch and pull request base to use. Self-contained items go to cheaper
   models. Anything the rest is built on (a schema or interface change) is done by the main session.
 - An agent's report is a claim: review the diff of anything the rest builds on.
-- Screenshots in the docs come from `scripts/dev.sh demo screenshots`, never the dev stack. Agents can
+- Screenshots in the docs come from `make demo-screenshots`, never the dev stack. Agents can
   only add the markers, so list the outstanding ones in the final report.

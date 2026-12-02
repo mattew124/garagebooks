@@ -1,7 +1,7 @@
 # Releasing
 
-Releases are tags on `main`. There is no release branch: `main` is always releasable
-(CI must pass before anything merges), and the owner decides when to tag it.
+Releases are tags on `main`. There is no release branch: `main` is always releasable (CI must pass before
+anything merges), and the owner decides when to tag it. Work reaches `main` through `develop` (see below).
 
 ## Version numbers: `MAJOR.MINOR.PATCH`
 
@@ -24,7 +24,8 @@ Rules of thumb:
 
 ## Candidates and stable releases
 
-1. Merge the work to `main` (pull request, CI green). Label each pull request (`enhancement`, `bug`,
+1. Pull requests merge into `develop`, which the main dev stack runs and the owner tests. When it is ready,
+   merge `develop` into `main` in a pull request of its own (merge commit, CI green). Label each pull request (`enhancement`, `bug`,
    `documentation`, `dependencies`, `internal`, or `breaking`): the labels are the groups in the release
    notes. Add each change to "Unreleased" in `CHANGELOG.md` as you go, and note any action installers must take.
    Before tagging, rename "Unreleased" to `## X.Y.Z-rcN - date` in its own pull request, and open the entry
@@ -35,8 +36,8 @@ Rules of thumb:
    amd64 and arm64, and prints the digest in the run summary. A pre-release tag never moves `:latest`.
    It also attaches the image's software bill of materials (SPDX JSON, one file per platform) to the
    GitHub release.
-3. Test that digest from a worktree: `scripts/dev.sh up --image <ref>@<digest>`, `scripts/dev.sh onedrive-link`,
-   then `scripts/dev.sh test-browser --onedrive` (it fails if the real OneDrive checks can't run), then
+3. Test that digest from a worktree: `make up IMAGE=<ref>@<digest>`, `make onedrive-link`,
+   then `make test-browser ONEDRIVE=1` (it fails if the real OneDrive checks can't run), then
    look at the pages yourself.
 4. Fix anything on `main` and tag `-rc2`, `-rc3`, and so on. Fixes found while testing a
    candidate go into the next candidate of the same version. Move to the next MINOR only when

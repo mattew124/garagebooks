@@ -7,11 +7,13 @@ GRANT USAGE ON SCHEMA garagebooks TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.expense TO :"app_role";
 GRANT SELECT, UPDATE ON garagebooks.setting TO :"app_role";
 GRANT SELECT, INSERT ON garagebooks.category TO :"app_role";
-GRANT UPDATE (upload_folder, budget_pool, gst_free) ON garagebooks.category TO :"app_role";
+GRANT UPDATE (upload_folder, budget_pool, gst_free, has_period, applies_to, has_litres) ON garagebooks.category TO :"app_role";
 -- Lease details and budgets per car.
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.lease, garagebooks.lease_budget TO :"app_role";
 GRANT EXECUTE ON FUNCTION garagebooks.fbt_year(date) TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_folder, garagebooks.onedrive_account TO :"app_role";
+-- The app's copy of the OneDrive folder listing.
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.drive_item, garagebooks.drive_sync TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip TO :"app_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA garagebooks TO :"app_role";
 -- Its own car list and odometer readings; sync_teslamate_cars() runs as the app.
@@ -42,14 +44,34 @@ GRANT SELECT, INSERT ON garagebooks.change_log TO :"app_role";
 -- definition of an expense's cost after tax that the app and the dashboard share.
 GRANT SELECT, INSERT, UPDATE ON garagebooks.ev_charging_rate TO :"app_role";
 GRANT EXECUTE ON FUNCTION garagebooks.expense_after_tax(text) TO :"app_role";
+-- The tax rate by income year: the ATO's brackets (the ato_rates job replaces a year's), each person's choice of
+-- bracket and Medicare status, and the functions that turn them into a marginal rate.
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.tax_bracket, garagebooks.tax_choice TO :"app_role";
+GRANT EXECUTE ON FUNCTION garagebooks.income_year(date), garagebooks.tax_table_year(integer),
+    garagebooks.tax_position(text, integer), garagebooks.marginal_rate(text, date) TO :"app_role";
+-- An associate lease after tax: the ATO's car limit (data, read only) and each lease's figures by income year.
+GRANT SELECT ON garagebooks.car_limit TO :"app_role";
+GRANT EXECUTE ON FUNCTION garagebooks.income_tax(integer, numeric), garagebooks.lease_income_year() TO :"app_role";
+-- The after-tax cost of ownership by income year, which the dashboard draws.
+GRANT EXECUTE ON FUNCTION garagebooks.after_tax_by_income_year(text) TO :"app_role";
 -- Scheduled jobs: the scheduler adds a row for each job and records each run.
 GRANT SELECT, INSERT, UPDATE ON garagebooks.job TO :"app_role";
 -- Notifications: what has been sent is added, read and pruned, never rewritten. (The settings and the
 -- OneDrive sign-in columns are covered by the grants on their tables above.)
 GRANT SELECT, INSERT, DELETE ON garagebooks.notification TO :"app_role";
+-- (The GST and payment reference columns of an expense are covered by the grant on the table.)
+-- The other PDFs merged into an expense on the import page.
+GRANT SELECT, INSERT, DELETE ON garagebooks.expense_document TO :"app_role";
+-- The items a service covered, and which expense had which.
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.service_item, garagebooks.expense_service_item TO :"app_role";
+GRANT SELECT ON garagebooks.expense_service TO :"app_role";
 -- Claims sent to the salary packaging provider's connector, one per expense.
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.expense_claim TO :"app_role";
 -- The provider's transaction history, cached from the claims connector.
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.provider_transaction TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.provider_claim TO :"app_role";
 GRANT SELECT, INSERT, UPDATE ON garagebooks.provider_sync TO :"app_role";
+-- Invoices by email: each car's mailbox folder, and which emails became which expense.
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_mail_folder, garagebooks.mail_import TO :"app_role";
+-- Fuel: the view that works out each fill-up's distance and L/100 km.
+GRANT SELECT ON garagebooks.fuel_fill TO :"app_role";

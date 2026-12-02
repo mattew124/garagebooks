@@ -40,7 +40,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
       - name: Update the docs
-        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1
+        uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -63,6 +63,11 @@ jobs:
       - name: Check only Markdown changed
         id: guard
         run: |
+          # The action swaps these back to the base branch's copies (the pull request's are untrusted); put the
+          # pull request's own back, so a pull request that changes CLAUDE.md isn't taken for a bot edit.
+          for f in CLAUDE.md CLAUDE.local.md .mcp.json .claude.json .gitmodules .ripgreprc; do
+            if git cat-file -e "HEAD:$f" 2>/dev/null; then git checkout -q HEAD -- "$f"; fi
+          done
           changed=$(git status --porcelain | awk '{print $2}')
           echo "changed<<EOF" >> "$GITHUB_OUTPUT"; echo "$changed" >> "$GITHUB_OUTPUT"; echo "EOF" >> "$GITHUB_OUTPUT"
           [ -z "$changed" ] && exit 0
@@ -75,7 +80,7 @@ jobs:
       - name: Docs still build and pass their tests
         if: steps.guard.outputs.changed != ''
         run: |
-          pip install -r requirements-docs.txt -r requirements.txt pytest
+          pip install -r requirements-docs.txt -r requirements-dev.txt
           zensical build --clean --strict
           pytest -q tests/test_docs.py
       - name: Commit to the pull request branch

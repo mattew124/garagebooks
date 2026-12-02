@@ -39,10 +39,6 @@ INSERT INTO garagebooks.category (name, kind, sort_order) VALUES
     ('Insurance',         'running',   20),
     ('Registration',      'running',   30),
     ('Tyres',             'running',   40),
-    ('Cabin air filter',  'running',   50),
-    ('Air filter',        'running',   60),
-    ('Wheel alignment',   'running',   70),
-    ('Tyre rotation',     'running',   80),
     ('Charging',          'energy',    90),
     ('Fuel',              'energy',    95)
 ON CONFLICT (name) DO NOTHING;
@@ -514,6 +510,8 @@ CREATE TABLE IF NOT EXISTS garagebooks.reminder (
 CREATE INDEX IF NOT EXISTS reminder_car_idx ON garagebooks.reminder (car_id) WHERE resolved_at IS NULL;
 CREATE INDEX IF NOT EXISTS reminder_previous_idx ON garagebooks.reminder (previous_id);
 
+-- (service_item_id is NULL here and filled in by the redefinition at the end of this file, once service_item exists;
+-- next_lease_start is NULL here and in the next one, and filled in by the last.)
 -- Everything that is due, in one place for the app and Grafana: the open reminders, plus two derived
 -- from a car's current lease, so they follow the lease and can't drift from it (the lease that
 -- covers today, else the next to start): registration expiry, which is informational when the provider renews it,
@@ -521,19 +519,20 @@ CREATE INDEX IF NOT EXISTS reminder_previous_idx ON garagebooks.reminder (previo
 -- (Dates use the database's own day; the app works out "today" in APP_TZ for its pages.)
 CREATE OR REPLACE VIEW garagebooks.reminder_due AS
 SELECT 'reminder'::text AS kind, r.id AS reminder_id, r.car_id, r.title, r.category_id, r.due_date,
-       r.due_km, r.lead_days, r.lead_km, false AS informational
+       r.due_km, r.lead_days, r.lead_km, false AS informational, NULL::smallint AS service_item_id,
+       NULL::date AS next_lease_start
 FROM garagebooks.reminder r
 WHERE r.resolved_at IS NULL
 UNION ALL
 SELECT 'registration', NULL::integer, cl.car_id, 'Registration expires', NULL::smallint, cl.rego_expiry,
-       NULL::numeric(9, 1), 30, 0::numeric(9, 1), cl.rego_renewed_by_provider
+       NULL::numeric(9, 1), 30, 0::numeric(9, 1), cl.rego_renewed_by_provider, NULL::smallint, NULL::date
 FROM garagebooks.lease cl
 WHERE cl.rego_expiry IS NOT NULL
   AND cl.id = (SELECT l.id FROM garagebooks.lease l WHERE l.car_id = cl.car_id AND l.end_date >= CURRENT_DATE
                ORDER BY l.start_date LIMIT 1)
 UNION ALL
 SELECT 'lease_end', NULL::integer, cl.car_id, 'Lease ends', NULL::smallint, cl.end_date,
-       NULL::numeric(9, 1), 90, 0::numeric(9, 1), false
+       NULL::numeric(9, 1), 90, 0::numeric(9, 1), false, NULL::smallint, NULL::date
 FROM garagebooks.lease cl
 WHERE cl.id = (SELECT l.id FROM garagebooks.lease l WHERE l.car_id = cl.car_id AND l.end_date >= CURRENT_DATE
                ORDER BY l.start_date LIMIT 1);
@@ -791,8 +790,10 @@ SELECT garagebooks.build_odometer_at(true);
 --   expense.packaged           true = paid from the package, false = paid personally, NULL = automatic:
 --                              packaged when a lease of the car covers the date, the category has a budget
 --                              pool and is not a purchase
---   category.gst_free          the category's invoices carry no GST (registration and CTP, say). Added
---                              once, with its defaults; the owner's later edits are never overwritten
+--   category.gst_free          "GST only partly applies" (the column kept its first name, when the option was
+--                              "GST-free"): the GST is not taken to be one eleventh of the invoice, it is the
+--                              expense's gst_amount, and with none known no GST is counted (registration: only its CTP
+--                              part has GST). Added once, with its defaults; the owner's later edits are never overwritten
 --   lease.charging_reimbursed  the provider reimburses home charging at the ATO's cents-per-km rate
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS marginal_tax_rate numeric(5, 2)
     CHECK (marginal_tax_rate IS NULL OR marginal_tax_rate BETWEEN 0 AND 100);
@@ -825,7 +826,7 @@ ON CONFLICT (fbt_year) DO NOTHING;
 -- an expense is on decides the lease that covers it, as for the FBT year). The one definition the app
 -- and the dashboard share; tests/test_after_tax.py holds it to lease.effective_cost(). With no rate
 -- entered effective_cost is NULL for a packaged expense: never the invoice standing in for it.
---   ex_gst    = amount, or amount x 10 / 11 when the category is not GST-free
+--   ex_gst    = amount, or amount x 10 / 11 unless the category's GST only partly applies (category.gst_free)
 --   post      = the lease's post-tax payment / (pre-tax + post-tax payment), 0 with no lease or no payments
 --   effective = ex_gst x ((1 - post) x (1 - rate) + post), rounded half away from zero to the cent
 -- Written as one division so nothing is rounded before the end. It reads no TeslaMate table.
@@ -891,3 +892,756 @@ CREATE TABLE IF NOT EXISTS garagebooks.notification (
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_teslamate boolean NOT NULL DEFAULT false;
 ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS signin_lost_at timestamptz;
 ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS signin_checked_at timestamptz;
+
+-- Invoices by email: an Outlook.com mailbox folder per car, read with the OneDrive app registration.
+--   onedrive_account.mail_refresh_token  the mailbox's own sign-in (Mail.Read), encrypted like refresh_token;
+--                  a separate sign-in from the drive's, so it can be another account, and NULL = not connected
+--   mail_account / mail_signin_lost_at / mail_signin_checked_at: as account and signin_*_at, for the mailbox
+--   car_mail_folder  the folder each car's emailed invoices arrive in (where they come from, not where they
+--                  are kept: that stays car_folder). waiting / newest_at are what the mail job last found
+--                  not yet imported, so a notice can say so once per new email.
+--   mail_import    which emails (and which PDF in each) became which expense, by the email's link; an
+--                  expense that is deleted takes its row with it, and the email is offered again.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_refresh_token text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_account text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_signin_lost_at timestamptz;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_signin_checked_at timestamptz;
+CREATE TABLE IF NOT EXISTS garagebooks.car_mail_folder (
+    car_id      smallint PRIMARY KEY REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    folder_id   text NOT NULL CHECK (folder_id <> ''),
+    folder_path text NOT NULL,
+    waiting     integer CHECK (waiting IS NULL OR waiting >= 0),
+    newest_at   timestamptz,
+    checked_at  timestamptz
+);
+CREATE TABLE IF NOT EXISTS garagebooks.mail_import (
+    ref         text PRIMARY KEY CHECK (ref ~* '^https://[^[:space:]]+$' AND length(ref) <= 4000),
+    car_id      smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    expense_id  bigint NOT NULL REFERENCES garagebooks.expense (id) ON DELETE CASCADE,
+    imported_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS mail_import_expense_idx ON garagebooks.mail_import (expense_id);
+
+-- The Microsoft account: the app registration OneDrive and the mailbox share.
+--   onedrive_account.callback  the redirect URI its sign-ins use: 'microsoft' (/microsoft/callback) for a
+--                  registration saved since that address was added; NULL for one saved before, which keeps
+--                  /onedrive/callback, the address its installer registered. Saving the registration again moves it.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS callback text
+    CHECK (callback IS NULL OR callback = 'microsoft');
+
+-- Import rows and periods. Added to databases made before them; safe to run again.
+--   expense.period_start / period_end  the days an insurance policy or a registration covers (read from the
+--                                      document when imported). Either may be empty; if both are there the end
+--                                      is not before the start.
+--   category.has_period                the category's expenses have such a period (insurance and registration
+--                                      by default; the owner's later edits are never overwritten)
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS period_start date;
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS period_end date;
+ALTER TABLE garagebooks.expense DROP CONSTRAINT IF EXISTS expense_period_order;
+ALTER TABLE garagebooks.expense ADD CONSTRAINT expense_period_order
+    CHECK (period_start IS NULL OR period_end IS NULL OR period_end >= period_start);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'garagebooks' AND table_name = 'category' AND column_name = 'has_period') THEN
+        ALTER TABLE garagebooks.category ADD COLUMN has_period boolean NOT NULL DEFAULT false;
+        ALTER TABLE garagebooks.category DISABLE TRIGGER log_change;
+        UPDATE garagebooks.category SET has_period = true WHERE name IN ('Insurance', 'Registration');
+        ALTER TABLE garagebooks.category ENABLE TRIGGER log_change;
+    END IF;
+END $$;
+
+-- Services: the Service category, and the items a service covered (fuel filter, brake fluid...), chosen per
+-- expense. The list is the owner's to edit on the Categories page, so it is seeded once, when the table is
+-- made: running this file again never brings back an item that was removed. An item's name is unique ignoring
+-- case. Removing an item unlinks it from the expenses that had it; renaming keeps the links.
+--   service_item          the list
+--   expense_service_item  which items an expense had
+--   expense_service       one row per expense and item, with what Grafana needs to chart or tabulate them
+DO $$
+BEGIN
+    IF to_regclass('garagebooks.service_item') IS NULL THEN
+        CREATE TABLE garagebooks.service_item (
+            id         smallserial PRIMARY KEY,
+            name       text NOT NULL CHECK (btrim(name) <> '' AND length(name) <= 60),
+            sort_order integer NOT NULL DEFAULT 100
+        );
+        INSERT INTO garagebooks.service_item (name, sort_order) VALUES
+            ('Fuel filter', 10), ('Oil filter', 20), ('Engine oil', 30), ('Tyre rotation', 40),
+            ('Windscreen washer fluid', 50), ('Windscreen wipers', 60), ('Brakes', 70), ('Brake fluid', 80),
+            ('Timing belt', 90), ('Air filter', 91), ('Coolant', 92), ('Cabin air filter', 93), ('Wheel alignment', 94);
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS service_item_name_key ON garagebooks.service_item (lower(name));
+CREATE TABLE IF NOT EXISTS garagebooks.expense_service_item (
+    expense_id bigint   NOT NULL REFERENCES garagebooks.expense (id) ON DELETE CASCADE,
+    item_id    smallint NOT NULL REFERENCES garagebooks.service_item (id) ON DELETE CASCADE,
+    PRIMARY KEY (expense_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS expense_service_item_item_idx ON garagebooks.expense_service_item (item_id);
+-- The Service category is added once, in the maintenance budget pool, and not as anyone's edit: kept out of the
+-- change history. An existing category of that name is left as it is.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM garagebooks.category WHERE name = 'Service') THEN
+        ALTER TABLE garagebooks.category DISABLE TRIGGER log_change;
+        INSERT INTO garagebooks.category (name, kind, sort_order, budget_pool, upload_folder)
+        VALUES ('Service', 'running', 85, 'maintenance', 'Maintenance');
+        ALTER TABLE garagebooks.category ENABLE TRIGGER log_change;
+    END IF;
+END $$;
+CREATE OR REPLACE VIEW garagebooks.expense_service AS
+    SELECT e.id AS expense_id, e.car_id, e.occurred_at, e.amount, e.vendor, e.odometer_km, i.id AS item_id, i.name AS item
+    FROM garagebooks.expense_service_item l
+    JOIN garagebooks.expense e ON e.id = l.expense_id
+    JOIN garagebooks.service_item i ON i.id = l.item_id;
+
+-- Registration's GST, and the payment references on a registration notice.
+--   expense.gst_amount        the GST in the amount, as the document states it. When there is one it replaces the
+--                             category's GST rule (category.gst_free, or one eleventh of the amount) in
+--                             expense_after_tax(): GST on a registration is only on its CTP insurance part, so
+--                             neither rule fits. Between 0 and the amount (the same sign as the amount).
+--   expense.card_payment_ref, bpay_biller_code, bpay_ref
+--                             how the notice says to pay it. Never listed or charted; the edit form keeps them in a
+--                             closed "Payment references" section, and the change history doesn't show them.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS gst_amount numeric(12, 2);
+ALTER TABLE garagebooks.expense DROP CONSTRAINT IF EXISTS expense_gst_amount_range;
+ALTER TABLE garagebooks.expense ADD CONSTRAINT expense_gst_amount_range
+    CHECK (gst_amount IS NULL OR (amount >= 0 AND gst_amount BETWEEN 0 AND amount)
+                              OR (amount < 0 AND gst_amount BETWEEN amount AND 0));
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS card_payment_ref text
+    CHECK (card_payment_ref IS NULL OR length(card_payment_ref) <= 60);
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS bpay_biller_code text
+    CHECK (bpay_biller_code IS NULL OR length(bpay_biller_code) <= 60);
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS bpay_ref text
+    CHECK (bpay_ref IS NULL OR length(bpay_ref) <= 60);
+
+-- The after-tax function again, with the stored GST: ex_gst = amount - gst_amount when there is one.
+CREATE OR REPLACE FUNCTION garagebooks.expense_after_tax(tz text)
+RETURNS TABLE (expense_id bigint, car_id smallint, occurred_at timestamptz, amount numeric,
+               packaged boolean, effective_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT e.id, e.car_id, e.occurred_at, e.amount, p.packaged,
+           CASE WHEN NOT p.packaged THEN e.amount
+                WHEN r.rate IS NULL THEN NULL
+                WHEN e.gst_amount IS NOT NULL
+                    THEN round((e.amount - e.gst_amount) * (q.pre * (100 - r.rate) + 100 * q.post)
+                               / (100 * (q.pre + q.post)), 2)
+                ELSE round(e.amount * CASE WHEN k.gst_free THEN 1 ELSE 10 END
+                               * (q.pre * (100 - r.rate) + 100 * q.post)
+                               / ((CASE WHEN k.gst_free THEN 1 ELSE 11 END) * 100 * (q.pre + q.post)), 2) END
+    FROM garagebooks.expense e
+    JOIN garagebooks.category k ON k.id = e.category_id
+    LEFT JOIN LATERAL (SELECT l.pretax_payment, l.posttax_payment FROM garagebooks.lease l
+                       WHERE l.car_id = e.car_id
+                         AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
+                       ORDER BY l.start_date LIMIT 1) l ON true
+    CROSS JOIN LATERAL (SELECT COALESCE(e.packaged, l.pretax_payment IS NOT NULL AND k.budget_pool IS NOT NULL
+                                                    AND k.kind <> 'purchase') AS packaged) p
+    CROSS JOIN LATERAL (SELECT CASE WHEN COALESCE(l.pretax_payment, 0) + COALESCE(l.posttax_payment, 0) > 0
+                                    THEN l.pretax_payment ELSE 1 END AS pre,
+                                   CASE WHEN COALESCE(l.pretax_payment, 0) + COALESCE(l.posttax_payment, 0) > 0
+                                    THEN l.posttax_payment ELSE 0 END AS post) q
+    CROSS JOIN (SELECT (SELECT marginal_tax_rate FROM garagebooks.setting WHERE id = 1) AS rate) r
+$fn$;
+
+-- Car details read from the purchase invoice (all optional): the VIN (17 characters, without I, O and Q), the
+-- year it was built, its model year and its body type. Filled in from the import, only where blank; the Cars
+-- page edits them. None of them is a TeslaMate-sourced field, so a sync never touches them.
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS vin text
+    CHECK (vin IS NULL OR vin ~ '^[A-HJ-NPR-Z0-9]{17}$');
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS build_year smallint
+    CHECK (build_year IS NULL OR build_year BETWEEN 1900 AND 2100);
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS model_year smallint
+    CHECK (model_year IS NULL OR model_year BETWEEN 1900 AND 2100);
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS body_type text
+    CHECK (body_type IS NULL OR (btrim(body_type) <> '' AND length(body_type) <= 40));
+
+-- Documents attached to an expense: the other PDFs merged into it on the import page (an invoice plus its service
+-- report, say). The expense's own invoice stays in expense.invoice_url / invoice_path; each document is a link
+-- (OneDrive) or a path in the invoice folder on the server, one or the other, as an invoice is, and counts as known
+-- so it is never offered for import again. Deleted with its expense; removing one only forgets it (the file stays).
+CREATE TABLE IF NOT EXISTS garagebooks.expense_document (
+    id           bigserial PRIMARY KEY,
+    expense_id   bigint NOT NULL REFERENCES garagebooks.expense (id) ON DELETE CASCADE,
+    name         text NOT NULL CHECK (btrim(name) <> '' AND length(name) <= 300),
+    invoice_url  text CHECK (invoice_url IS NULL OR invoice_url ~* '^https://[^[:space:]]+$'),
+    invoice_path text CHECK (invoice_path IS NULL OR (invoice_path LIKE '/_%' AND length(invoice_path) <= 1024)),
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    CHECK ((invoice_url IS NULL) <> (invoice_path IS NULL))
+);
+CREATE INDEX IF NOT EXISTS expense_document_expense_idx ON garagebooks.expense_document (expense_id);
+CREATE UNIQUE INDEX IF NOT EXISTS expense_document_url_key ON garagebooks.expense_document (invoice_url) WHERE invoice_url IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS expense_document_path_key ON garagebooks.expense_document (invoice_path) WHERE invoice_path IS NOT NULL;
+
+-- Service items in reminders, and the end of the service-type categories.
+--   reminder.service_item_id  a reminder can be for a service item ("Cabin air filter every 2 years"): an expense
+--                             with that item ticked resolves it, as one in the reminder's category does. Removing an
+--                             item leaves its reminders as they were, without the item.
+ALTER TABLE garagebooks.reminder ADD COLUMN IF NOT EXISTS service_item_id smallint
+    REFERENCES garagebooks.service_item (id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS reminder_item_idx ON garagebooks.reminder (service_item_id) WHERE service_item_id IS NOT NULL;
+-- reminder_due again, with the item as its last column (the lease-derived rows have none).
+CREATE OR REPLACE VIEW garagebooks.reminder_due AS
+SELECT 'reminder'::text AS kind, r.id AS reminder_id, r.car_id, r.title, r.category_id, r.due_date,
+       r.due_km, r.lead_days, r.lead_km, false AS informational, r.service_item_id, NULL::date AS next_lease_start
+FROM garagebooks.reminder r
+WHERE r.resolved_at IS NULL
+UNION ALL
+SELECT 'registration', NULL::integer, cl.car_id, 'Registration expires', NULL::smallint, cl.rego_expiry,
+       NULL::numeric(9, 1), 30, 0::numeric(9, 1), cl.rego_renewed_by_provider, NULL::smallint, NULL::date
+FROM garagebooks.lease cl
+WHERE cl.rego_expiry IS NOT NULL
+  AND cl.id = (SELECT l.id FROM garagebooks.lease l WHERE l.car_id = cl.car_id AND l.end_date >= CURRENT_DATE
+               ORDER BY l.start_date LIMIT 1)
+UNION ALL
+SELECT 'lease_end', NULL::integer, cl.car_id, 'Lease ends', NULL::smallint, cl.end_date,
+       NULL::numeric(9, 1), 90, 0::numeric(9, 1), false, NULL::smallint, NULL::date
+FROM garagebooks.lease cl
+WHERE cl.id = (SELECT l.id FROM garagebooks.lease l WHERE l.car_id = cl.car_id AND l.end_date >= CURRENT_DATE
+               ORDER BY l.start_date LIMIT 1);
+
+-- Releases before this had the categories Cabin air filter, Air filter, Wheel alignment and Tyre rotation. They are
+-- items of the Service category now (Tyres stays a category of its own: tyres are bought, not serviced). Once, on
+-- the first start that finds them (a comment on service_item says it has been done, so a category of that name
+-- the owner adds later is theirs to keep), for each one that exists:
+--   - its item is added to the list if missing (matched ignoring case);
+--   - every expense in it moves to Service with that item ticked (the change history records the move);
+--   - its reminders move to Service and to that item, so they are resolved by an expense with the item ticked;
+--   - what the importer learned about vendors moves over (hits add up);
+--   - Service takes its invoice subfolder if Service has none; the budget pool is left as it is (Service is in the
+--     maintenance pool, and the owner's choice for it is never overwritten);
+--   - the category is deleted, but only when nothing in any table refers to it any more (not logged in the history).
+DO $$
+DECLARE
+    old record;
+    svc smallint;
+    item smallint;
+    ref record;
+    in_use boolean;
+BEGIN
+    IF obj_description('garagebooks.service_item'::regclass, 'pg_class') IS NOT DISTINCT FROM 'service categories moved' THEN
+        RETURN;
+    END IF;
+    SELECT id INTO svc FROM garagebooks.category WHERE name = 'Service';
+    IF svc IS NULL THEN
+        RETURN;
+    END IF;
+    -- Housekeeping of the standard categories is not anyone's edit: kept out of the change history (the moves of
+    -- the owner's expenses, which are changes to their data, are logged as usual).
+    ALTER TABLE garagebooks.category DISABLE TRIGGER log_change;
+    FOR old IN SELECT id, name, upload_folder FROM garagebooks.category
+               WHERE name IN ('Cabin air filter', 'Air filter', 'Wheel alignment', 'Tyre rotation') ORDER BY sort_order, id
+    LOOP
+        INSERT INTO garagebooks.service_item (name, sort_order) VALUES (old.name, 94) ON CONFLICT DO NOTHING;
+        SELECT id INTO item FROM garagebooks.service_item WHERE lower(name) = lower(old.name);
+        INSERT INTO garagebooks.expense_service_item (expense_id, item_id)
+            SELECT id, item FROM garagebooks.expense WHERE category_id = old.id ON CONFLICT DO NOTHING;
+        UPDATE garagebooks.expense SET category_id = svc WHERE category_id = old.id;
+        UPDATE garagebooks.reminder SET category_id = svc, service_item_id = item WHERE category_id = old.id;
+        INSERT INTO garagebooks.learned_vendor (vendor, category_id, hits)
+            SELECT vendor, svc, hits FROM garagebooks.learned_vendor WHERE category_id = old.id
+        ON CONFLICT (vendor, category_id) DO UPDATE SET hits = garagebooks.learned_vendor.hits + EXCLUDED.hits;
+        DELETE FROM garagebooks.learned_vendor WHERE category_id = old.id;
+        UPDATE garagebooks.category SET upload_folder = old.upload_folder
+            WHERE id = svc AND upload_folder IS NULL AND old.upload_folder IS NOT NULL;
+        in_use := false;
+        FOR ref IN SELECT k.conrelid::regclass AS tbl, a.attname AS col
+                   FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+                   WHERE k.contype = 'f' AND k.confrelid = 'garagebooks.category'::regclass
+        LOOP
+            EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE %I = $1)', ref.tbl, ref.col) INTO in_use USING old.id;
+            EXIT WHEN in_use;
+        END LOOP;
+        IF NOT in_use THEN
+            DELETE FROM garagebooks.category WHERE id = old.id;
+        END IF;
+    END LOOP;
+    ALTER TABLE garagebooks.category ENABLE TRIGGER log_change;
+    COMMENT ON TABLE garagebooks.service_item IS 'service categories moved';
+END $$;
+
+-- The tax rate by income year (1 July to 30 June), replacing the single marginal rate of earlier releases.
+--   tax_bracket  the ATO's resident income tax brackets for each income year (the year it starts in: 2025 is
+--                2025-26), as data. Seeded with the published years; the app's ato_rates job reads the ATO's page
+--                and replaces a year's rows only when the page reads cleanly (checked_at: when it last did).
+--                The tax on an income in a bracket is base_tax + rate% x (income - threshold).
+--   tax_choice   each person's bracket and Medicare levy status for an income year, chosen on the Settings page.
+--                A bracket stands for an income (its middle, or $10,000 into the top one): never a salary. A year
+--                with no choice uses the latest earlier year's, by the income it stands for.
+--                person: 'employee' (the one packaging the car) or 'associate' (their partner, for an associate lease)
+--                medicare: not_exempt (2% levy), half_exempt (1%) or exempt (0)
+CREATE TABLE IF NOT EXISTS garagebooks.tax_bracket (
+    income_year  integer NOT NULL CHECK (income_year BETWEEN 1990 AND 2200),
+    lower_income integer NOT NULL CHECK (lower_income >= 0),
+    threshold    numeric(12, 2) NOT NULL CHECK (threshold >= 0),
+    base_tax     numeric(12, 2) NOT NULL CHECK (base_tax >= 0),
+    rate         numeric(5, 2) NOT NULL CHECK (rate BETWEEN 0 AND 100),
+    checked_at   timestamptz,
+    PRIMARY KEY (income_year, lower_income)
+);
+INSERT INTO garagebooks.tax_bracket (income_year, lower_income, threshold, base_tax, rate)
+SELECT y, b.lower_income, b.threshold, b.base_tax, b.rate
+FROM generate_series(2020, 2023) y,
+     (VALUES (0, 0, 0, 0), (18201, 18200, 0, 19), (45001, 45000, 5092, 32.5), (120001, 120000, 29467, 37),
+             (180001, 180000, 51667, 45)) b (lower_income, threshold, base_tax, rate)
+UNION ALL
+SELECT y, b.lower_income, b.threshold, b.base_tax, b.rate
+FROM generate_series(2024, 2025) y,
+     (VALUES (0, 0, 0, 0), (18201, 18200, 0, 16), (45001, 45000, 4288, 30), (135001, 135000, 31288, 37),
+             (190001, 190000, 51638, 45)) b (lower_income, threshold, base_tax, rate)
+UNION ALL
+SELECT 2026, b.lower_income, b.threshold, b.base_tax, b.rate
+FROM (VALUES (0, 0, 0, 0), (18201, 18200, 0, 15), (45001, 45000, 4020, 30), (135001, 135000, 31020, 37),
+             (190001, 190000, 51370, 45)) b (lower_income, threshold, base_tax, rate)
+ON CONFLICT (income_year, lower_income) DO NOTHING;
+CREATE TABLE IF NOT EXISTS garagebooks.tax_choice (
+    person        text NOT NULL CHECK (person IN ('employee', 'associate')),
+    income_year   integer NOT NULL CHECK (income_year BETWEEN 1990 AND 2200),
+    bracket_lower integer NOT NULL CHECK (bracket_lower >= 0),
+    medicare      text NOT NULL DEFAULT 'not_exempt' CHECK (medicare IN ('not_exempt', 'half_exempt', 'exempt')),
+    PRIMARY KEY (person, income_year)
+);
+-- The home charging rates gain where they came from and when the ato_rates job last confirmed them (NULL: the
+-- rate shipped with GarageBooks, not yet checked).
+ALTER TABLE garagebooks.ev_charging_rate ADD COLUMN IF NOT EXISTS source_url text
+    CHECK (source_url IS NULL OR source_url ~ '^https://www\.ato\.gov\.au/');
+ALTER TABLE garagebooks.ev_charging_rate ADD COLUMN IF NOT EXISTS checked_at timestamptz;
+
+-- The income year a date falls in, as the year it starts in (2025 is 2025-26), like fbt_year().
+CREATE OR REPLACE FUNCTION garagebooks.income_year(d date) RETURNS integer
+LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
+AS $$ SELECT CASE WHEN EXTRACT(month FROM d) >= 7 THEN EXTRACT(year FROM d)::integer
+                  ELSE EXTRACT(year FROM d)::integer - 1 END $$;
+
+-- The ATO year whose brackets an income year uses: its own, else the newest earlier one (a year not published
+-- yet), else the oldest (a year before the first).
+CREATE OR REPLACE FUNCTION garagebooks.tax_table_year(y integer) RETURNS integer
+LANGUAGE sql STABLE
+AS $$ SELECT COALESCE((SELECT max(income_year) FROM garagebooks.tax_bracket WHERE income_year <= y),
+                      (SELECT min(income_year) FROM garagebooks.tax_bracket)) $$;
+
+-- A person's tax position in an income year: the choice it comes from (that year's, or the latest earlier one),
+-- the income its bracket stands for, and the bracket that income falls in this year. No row when nothing is
+-- chosen at or before the year, or the chosen bracket is no longer one of its year's.
+--   marginal_rate = the bracket's rate + the Medicare levy (2, 1 or 0), as a percentage.
+-- tests/test_tax_years.py holds it to tax.py's labels and the Settings page.
+CREATE OR REPLACE FUNCTION garagebooks.tax_position(who text, y integer)
+RETURNS TABLE (chosen_year integer, table_year integer, income numeric, lower_income integer, threshold numeric,
+               base_tax numeric, rate numeric, medicare text, levy numeric, marginal_rate numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    WITH c AS (SELECT * FROM garagebooks.tax_choice WHERE person = who AND income_year <= y
+               ORDER BY income_year DESC LIMIT 1),
+    b AS (SELECT t.*, lead(t.lower_income) OVER (PARTITION BY t.income_year ORDER BY t.lower_income) AS next_lower
+          FROM garagebooks.tax_bracket t),
+    i AS (SELECT c.income_year, c.medicare,
+                 CASE WHEN b.next_lower IS NULL THEN b.lower_income + 10000
+                      ELSE (b.lower_income + b.next_lower - 1) / 2.0 END AS income
+          FROM c JOIN b ON b.income_year = garagebooks.tax_table_year(c.income_year) AND b.lower_income = c.bracket_lower)
+    SELECT i.income_year, t.income_year, i.income, t.lower_income, t.threshold, t.base_tax, t.rate, i.medicare, m.levy,
+           t.rate + m.levy
+    FROM i
+    CROSS JOIN LATERAL (SELECT CASE i.medicare WHEN 'not_exempt' THEN 2 WHEN 'half_exempt' THEN 1 ELSE 0 END::numeric AS levy) m
+    JOIN LATERAL (SELECT * FROM b WHERE b.income_year = garagebooks.tax_table_year(y) AND b.lower_income <= i.income
+                  ORDER BY b.lower_income DESC LIMIT 1) t ON true
+$fn$;
+
+-- The marginal rate (Medicare levy included, as a percentage) of a person on a date, by its income year; NULL
+-- when none is chosen for that year or any earlier one.
+CREATE OR REPLACE FUNCTION garagebooks.marginal_rate(who text, d date) RETURNS numeric
+LANGUAGE sql STABLE
+AS $$ SELECT marginal_rate FROM garagebooks.tax_position(who, garagebooks.income_year(d)) $$;
+
+-- The single rate of earlier releases, once: if one was entered, every income year from the first with brackets
+-- to the current one gets the bracket whose rate + 2% (not exempt) is nearest it (the lower on a tie), so the
+-- after-tax figures stay the same where a bracket matches. The old column is then cleared, and no longer read.
+DO $$
+DECLARE
+    old numeric;
+BEGIN
+    SELECT marginal_tax_rate INTO old FROM garagebooks.setting WHERE id = 1;
+    IF old IS NULL OR EXISTS (SELECT 1 FROM garagebooks.tax_choice WHERE person = 'employee') THEN
+        RETURN;
+    END IF;
+    INSERT INTO garagebooks.tax_choice (person, income_year, bracket_lower, medicare)
+    SELECT 'employee', y, (SELECT b.lower_income FROM garagebooks.tax_bracket b
+                           WHERE b.income_year = garagebooks.tax_table_year(y)
+                           ORDER BY abs(b.rate + 2 - old), b.rate LIMIT 1), 'not_exempt'
+    FROM generate_series((SELECT min(income_year) FROM garagebooks.tax_bracket),
+                         garagebooks.income_year(CURRENT_DATE)) y;
+    UPDATE garagebooks.setting SET marginal_tax_rate = NULL WHERE id = 1;
+END $$;
+
+-- The after-tax function again, with the rate by the expense's date: the employee's marginal rate for the
+-- income year its date (in `tz`) falls in (marginal_rate()). Its columns are as before.
+CREATE OR REPLACE FUNCTION garagebooks.expense_after_tax(tz text)
+RETURNS TABLE (expense_id bigint, car_id smallint, occurred_at timestamptz, amount numeric,
+               packaged boolean, effective_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT e.id, e.car_id, e.occurred_at, e.amount, p.packaged,
+           CASE WHEN NOT p.packaged THEN e.amount
+                WHEN r.rate IS NULL THEN NULL
+                WHEN e.gst_amount IS NOT NULL
+                    THEN round((e.amount - e.gst_amount) * (q.pre * (100 - r.rate) + 100 * q.post)
+                               / (100 * (q.pre + q.post)), 2)
+                ELSE round(e.amount * CASE WHEN k.gst_free THEN 1 ELSE 10 END
+                               * (q.pre * (100 - r.rate) + 100 * q.post)
+                               / ((CASE WHEN k.gst_free THEN 1 ELSE 11 END) * 100 * (q.pre + q.post)), 2) END
+    FROM garagebooks.expense e
+    JOIN garagebooks.category k ON k.id = e.category_id
+    LEFT JOIN LATERAL (SELECT l.pretax_payment, l.posttax_payment FROM garagebooks.lease l
+                       WHERE l.car_id = e.car_id
+                         AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
+                       ORDER BY l.start_date LIMIT 1) l ON true
+    CROSS JOIN LATERAL (SELECT COALESCE(e.packaged, l.pretax_payment IS NOT NULL AND k.budget_pool IS NOT NULL
+                                                    AND k.kind <> 'purchase') AS packaged) p
+    CROSS JOIN LATERAL (SELECT CASE WHEN COALESCE(l.pretax_payment, 0) + COALESCE(l.posttax_payment, 0) > 0
+                                    THEN l.pretax_payment ELSE 1 END AS pre,
+                                   CASE WHEN COALESCE(l.pretax_payment, 0) + COALESCE(l.posttax_payment, 0) > 0
+                                    THEN l.posttax_payment ELSE 0 END AS post) q
+    CROSS JOIN LATERAL (SELECT garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE tz)::date) AS rate) r
+$fn$;
+
+-- An associate lease after tax, for the household (roadmap L7, docs/lease-calculations.md "The what-if model").
+--   lease.depreciation_value  the car's value for depreciation at the lease's start (the associate owns it); NULL
+--                             uses the lease's car cost. Never more than the car limit counts.
+--   car_limit                 the ATO's car limit by income year (the year it starts in), as data: the most of a
+--                             car's cost that can be depreciated. A lease uses the limit of the income year it starts
+--                             in, or the latest earlier year's.
+ALTER TABLE garagebooks.lease ADD COLUMN IF NOT EXISTS depreciation_value numeric(12, 2)
+    CHECK (depreciation_value IS NULL OR depreciation_value >= 0);
+CREATE TABLE IF NOT EXISTS garagebooks.car_limit (
+    income_year integer PRIMARY KEY CHECK (income_year BETWEEN 1990 AND 2200),
+    amount      numeric(12, 2) NOT NULL CHECK (amount > 0)
+);
+INSERT INTO garagebooks.car_limit (income_year, amount) VALUES
+    (2020, 59136), (2021, 60733), (2022, 64741), (2023, 68108), (2024, 69674), (2025, 69674)
+ON CONFLICT (income_year) DO NOTHING;
+
+-- The income tax on a taxable income by an income year's brackets (base + rate% x (income - threshold)); 0 for
+-- an income of 0 or less. Unrounded: callers round once, at the end.
+CREATE OR REPLACE FUNCTION garagebooks.income_tax(table_year integer, income numeric) RETURNS numeric
+LANGUAGE sql STABLE
+AS $$ SELECT COALESCE((SELECT b.base_tax + b.rate / 100 * (income - b.threshold) FROM garagebooks.tax_bracket b
+                       WHERE b.income_year = table_year AND b.lower_income <= income AND income > 0
+                       ORDER BY b.lower_income DESC LIMIT 1), 0) $$;
+
+-- Each lease's figures for each income year (1 July to 30 June) it is held in: the one definition the FBT year
+-- report and the dashboard share. Money is rounded to the cent once per figure. A figure that needs something not
+-- entered (a bracket, the car's value) is NULL, never 0.
+--   pays              pay dates in the year, stepping from the lease's start by its frequency (as lease.pay_dates)
+--   payments          (pre-tax + post-tax payment) x pays: the lease payments. For an associate lease the associate
+--                     receives them.
+--   pretax            the pre-tax part of them, plus the admin fee x pays: what comes from pre-tax salary
+--   employee_saving   pretax x your marginal rate for the year
+--   depreciation      associate lease only: diminishing value, 25% a year (200% / 8 years) of the value at the
+--                     start of the year x days held / days in the year; the first year's value is the lower of
+--                     depreciation_value (or car_cost) and the car limit, each later year's is that less the
+--                     depreciation before it
+--   business_income   payments - depreciation (the associate's; a loss is negative)
+--   associate_tax     the associate's income tax on (the income their bracket stands for + business_income), less on
+--                     the income alone, by the year's brackets
+--   associate_medicare  their levy (2%, 1% or 0) x business_income
+--   small_business_offset  min(16% x their tax on the higher income x business_income / that income, $1,000); 0 for a loss
+--   associate_cost    associate_tax + associate_medicare - small_business_offset: their extra tax
+--   household_cost    associate lease: admin fees - employee_saving + associate_cost (the payments stay in the
+--                     household); otherwise payments + admin fees - employee_saving. Negative is a saving.
+-- Not modelled: the low income tax offset, the Medicare levy's low-income phase-in, GST on the payments, HELP.
+CREATE OR REPLACE FUNCTION garagebooks.lease_income_year()
+RETURNS TABLE (lease_id integer, car_id smallint, associate boolean, income_year integer, days_held integer,
+               days_in_year integer, pays integer, payments numeric, pretax numeric, admin_fees numeric,
+               employee_rate numeric, employee_saving numeric, depreciation numeric, business_income numeric,
+               associate_rate numeric, associate_tax numeric, associate_medicare numeric, small_business_offset numeric,
+               associate_cost numeric, household_cost numeric)
+LANGUAGE plpgsql STABLE
+AS $fn$
+#variable_conflict use_column
+DECLARE
+    l record;
+    y integer;
+    first_day date;
+    last_day date;
+    value numeric;
+    emp record;
+    asc_pos record;
+    net numeric;
+    higher numeric;
+BEGIN
+    FOR l IN SELECT * FROM garagebooks.lease ORDER BY id LOOP
+        value := least(COALESCE(l.depreciation_value, l.car_cost),
+                       (SELECT c.amount FROM garagebooks.car_limit c
+                        WHERE c.income_year <= garagebooks.income_year(l.start_date) ORDER BY c.income_year DESC LIMIT 1));
+        FOR y IN garagebooks.income_year(l.start_date) .. garagebooks.income_year(l.end_date) LOOP
+            first_day := greatest(l.start_date, make_date(y, 7, 1));
+            last_day := least(l.end_date, make_date(y + 1, 6, 30));
+            lease_id := l.id; car_id := l.car_id; associate := l.associate_lease; income_year := y;
+            days_held := last_day - first_day + 1;
+            days_in_year := make_date(y + 1, 7, 1) - make_date(y, 7, 1);
+            SELECT count(*) INTO pays FROM generate_series(0, 2000) n
+            CROSS JOIN LATERAL (SELECT CASE l.pay_frequency WHEN 'weekly' THEN l.start_date + 7 * n
+                                                            WHEN 'fortnightly' THEN l.start_date + 14 * n
+                                                            ELSE (l.start_date + make_interval(months => n))::date END AS d) p
+            WHERE p.d BETWEEN first_day AND last_day;
+            payments := round((l.pretax_payment + l.posttax_payment) * pays, 2);
+            admin_fees := round(l.admin_fee * pays, 2);
+            pretax := round((l.pretax_payment + l.admin_fee) * pays, 2);
+            SELECT * INTO emp FROM garagebooks.tax_position('employee', y);
+            employee_rate := emp.marginal_rate;
+            employee_saving := round(pretax * employee_rate / 100, 2);
+            depreciation := NULL; business_income := NULL; associate_rate := NULL; associate_tax := NULL;
+            associate_medicare := NULL; small_business_offset := NULL; associate_cost := NULL;
+            IF l.associate_lease THEN
+                IF value IS NOT NULL THEN
+                    depreciation := round(value * 0.25 * days_held / days_in_year, 2);
+                    value := value - depreciation;
+                    business_income := payments - depreciation;
+                END IF;
+                SELECT * INTO asc_pos FROM garagebooks.tax_position('associate', y);
+                IF asc_pos.income IS NOT NULL AND business_income IS NOT NULL THEN
+                    net := business_income;
+                    higher := asc_pos.income + net;
+                    associate_rate := asc_pos.marginal_rate;
+                    associate_tax := round(garagebooks.income_tax(asc_pos.table_year, higher)
+                                           - garagebooks.income_tax(asc_pos.table_year, asc_pos.income), 2);
+                    associate_medicare := round(asc_pos.levy / 100 * net, 2);
+                    small_business_offset := CASE WHEN net > 0 AND higher > 0
+                        THEN round(least(1000, 0.16 * garagebooks.income_tax(asc_pos.table_year, higher) * net / higher), 2)
+                        ELSE 0 END;
+                    associate_cost := associate_tax + associate_medicare - small_business_offset;
+                END IF;
+                household_cost := admin_fees - employee_saving + associate_cost;
+            ELSE
+                household_cost := payments + admin_fees - employee_saving;
+            END IF;
+            RETURN NEXT;
+        END LOOP;
+    END LOOP;
+END
+$fn$;
+
+-- The after-tax cost of ownership by income year (1 July to 30 June), per car: what the dashboard's "After-tax
+-- cost of ownership" row draws, from the same definitions the app uses (expense_after_tax() for the running
+-- costs, lease_income_year() for the leases). TeslaMate's charging is not here: the panels add it, as the
+-- other after-tax panels do, so this reads no TeslaMate table. A sum that needs an unknown figure is NULL.
+--   running_invoices / running_after_tax  running and energy costs entered (purchases left out)
+--   lease_payments, admin_fees, employee_saving, depreciation, associate_cost, lease_household  summed over the
+--                                          car's leases held in the year (lease_income_year())
+--   household_cost = running_after_tax + lease_household
+CREATE OR REPLACE FUNCTION garagebooks.after_tax_by_income_year(tz text)
+RETURNS TABLE (car_id smallint, income_year integer, running_invoices numeric, running_after_tax numeric,
+               lease_payments numeric, admin_fees numeric, employee_saving numeric, depreciation numeric,
+               associate_cost numeric, lease_household numeric, household_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    WITH running AS (
+        SELECT t.car_id, garagebooks.income_year((t.occurred_at AT TIME ZONE tz)::date) AS y,
+               sum(t.amount) AS invoices,
+               CASE WHEN bool_or(t.packaged AND t.effective_cost IS NULL) THEN NULL ELSE sum(t.effective_cost) END AS after
+        FROM garagebooks.expense_after_tax(tz) t
+        JOIN garagebooks.expense e ON e.id = t.expense_id
+        JOIN garagebooks.category c ON c.id = e.category_id
+        WHERE c.kind IN ('running', 'energy')
+        GROUP BY 1, 2),
+    leases AS (
+        SELECT l.car_id, l.income_year AS y, sum(l.payments) AS payments, sum(l.admin_fees) AS admin,
+               CASE WHEN bool_or(l.employee_saving IS NULL) THEN NULL ELSE sum(l.employee_saving) END AS saving,
+               sum(l.depreciation) AS depreciation,
+               CASE WHEN bool_or(l.associate AND l.associate_cost IS NULL) THEN NULL ELSE sum(l.associate_cost) END AS associate,
+               CASE WHEN bool_or(l.household_cost IS NULL) THEN NULL ELSE sum(l.household_cost) END AS household
+        FROM garagebooks.lease_income_year() l
+        GROUP BY 1, 2)
+    SELECT COALESCE(r.car_id, l.car_id), COALESCE(r.y, l.y), COALESCE(r.invoices, 0),
+           CASE WHEN r.car_id IS NULL THEN 0 ELSE r.after END,
+           COALESCE(l.payments, 0), COALESCE(l.admin, 0), CASE WHEN l.car_id IS NULL THEN 0 ELSE l.saving END,
+           l.depreciation, l.associate, CASE WHEN l.car_id IS NULL THEN 0 ELSE l.household END,
+           (CASE WHEN r.car_id IS NULL THEN 0 ELSE r.after END) + (CASE WHEN l.car_id IS NULL THEN 0 ELSE l.household END)
+    FROM running r FULL JOIN leases l ON l.car_id = r.car_id AND l.y = r.y
+$fn$;
+
+-- The lease reminders on the app's own day, and a lease that is followed by the next one.
+--   setting.app_tz  APP_TZ, written by the app on every start, so the database judges "today" as the app does: on
+--                   the server's own day (UTC, usually) a lease that ended last night was still current for hours.
+--                   NULL (nothing has started yet) falls back to the server's day.
+-- reminder_due again, with next_lease_start as its last column: the start of another lease of the same car that
+-- begins after the current one does and no later than a week after it ends. With one, the lease end is information
+-- (the next lease is already loaded): never due soon or overdue, never told, not counted.
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS app_tz text
+    CHECK (app_tz IS NULL OR (btrim(app_tz) <> '' AND length(app_tz) <= 64));
+CREATE OR REPLACE VIEW garagebooks.reminder_due AS
+WITH today AS (
+    SELECT COALESCE((SELECT (now() AT TIME ZONE s.app_tz)::date FROM garagebooks.setting s
+                     WHERE s.id = 1 AND s.app_tz IS NOT NULL), CURRENT_DATE) AS d
+), cur AS (
+    SELECT DISTINCT ON (l.car_id) l.id, l.car_id, l.start_date, l.end_date, l.rego_expiry, l.rego_renewed_by_provider
+    FROM garagebooks.lease l, today WHERE l.end_date >= today.d
+    ORDER BY l.car_id, l.start_date, l.id
+)
+SELECT 'reminder'::text AS kind, r.id AS reminder_id, r.car_id, r.title, r.category_id, r.due_date,
+       r.due_km, r.lead_days, r.lead_km, false AS informational, r.service_item_id, NULL::date AS next_lease_start
+FROM garagebooks.reminder r
+WHERE r.resolved_at IS NULL
+UNION ALL
+SELECT 'registration', NULL::integer, cur.car_id, 'Registration expires', NULL::smallint, cur.rego_expiry,
+       NULL::numeric(9, 1), 30, 0::numeric(9, 1), cur.rego_renewed_by_provider, NULL::smallint, NULL::date
+FROM cur
+WHERE cur.rego_expiry IS NOT NULL
+UNION ALL
+SELECT 'lease_end', NULL::integer, cur.car_id, 'Lease ends', NULL::smallint, cur.end_date,
+       NULL::numeric(9, 1), 90, 0::numeric(9, 1), nx.start_date IS NOT NULL, NULL::smallint, nx.start_date
+FROM cur
+LEFT JOIN LATERAL (SELECT min(n.start_date) AS start_date FROM garagebooks.lease n
+                   WHERE n.car_id = cur.car_id AND n.id <> cur.id AND n.start_date > cur.start_date
+                     AND n.start_date <= cur.end_date + 7) nx ON true;
+-- Which cars a category or a service item applies to: 'all', 'electric' (cars that plug in: BEV and PHEV) or
+-- 'combustion' (cars with an engine: ICE, PHEV and HEV). The expense form and the import page only offer what
+-- applies to the car; expenses saved before keep what they have. The defaults are set once, when the column is
+-- added, and not as anyone's edit (kept out of the change history); the owner's later choices are never overwritten.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'garagebooks' AND table_name = 'category' AND column_name = 'applies_to') THEN
+        ALTER TABLE garagebooks.category ADD COLUMN applies_to text NOT NULL DEFAULT 'all'
+            CHECK (applies_to IN ('all', 'electric', 'combustion'));
+        ALTER TABLE garagebooks.category DISABLE TRIGGER log_change;
+        UPDATE garagebooks.category SET applies_to = 'combustion' WHERE name = 'Fuel';
+        UPDATE garagebooks.category SET applies_to = 'electric' WHERE name = 'Charging';
+        ALTER TABLE garagebooks.category ENABLE TRIGGER log_change;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'garagebooks' AND table_name = 'service_item' AND column_name = 'applies_to') THEN
+        ALTER TABLE garagebooks.service_item ADD COLUMN applies_to text NOT NULL DEFAULT 'all'
+            CHECK (applies_to IN ('all', 'electric', 'combustion'));
+        UPDATE garagebooks.service_item SET applies_to = 'combustion'
+            WHERE lower(name) IN ('fuel filter', 'oil filter', 'engine oil', 'timing belt', 'air filter', 'engine air filter', 'spark plugs');
+    END IF;
+END $$;
+
+--   onedrive_account.signed_in_at  when OneDrive was last signed in. The app keeps a listing of the drive in
+--   memory for browsing, and this is how each web worker knows the listing belongs to an earlier sign-in.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS signed_in_at timestamptz;
+
+-- The folders and PDFs of the signed-in OneDrive (drivestore.py), so browsing them doesn't wait for Microsoft. A copy:
+-- it is cleared on disconnect and listed again after a sign-in. drive_sync is the one row saying how far it got: the
+-- next page of a listing under way, or the delta link that asks what has changed since.
+CREATE TABLE IF NOT EXISTS garagebooks.drive_item (
+    id        text PRIMARY KEY,
+    parent_id text,                       -- NULL only for the top of the drive
+    name      text NOT NULL,
+    is_folder boolean NOT NULL,
+    size      bigint NOT NULL DEFAULT 0,
+    web_url   text
+);
+CREATE INDEX IF NOT EXISTS drive_item_parent ON garagebooks.drive_item (parent_id);
+CREATE TABLE IF NOT EXISTS garagebooks.drive_sync (
+    id           boolean PRIMARY KEY DEFAULT true CHECK (id),
+    signed_in_at timestamptz,             -- the sign-in it was listed with
+    cursor       text,
+    complete     boolean NOT NULL DEFAULT false,
+    synced_at    timestamptz,
+    failed_at    timestamptz,
+    lease_token  text,                    -- the run that is syncing, so only one does
+    lease_until  timestamptz
+);
+
+-- Fuel: litres on a fill-up, and what they say about the car. Added to databases made before them; safe to
+-- run again.
+--   expense.litres      litres put in (a fuel expense; NULL for any other, and for fuel entered before this)
+--   expense.full_tank   the fill-up filled the tank. Not ticked = a partial fill: its litres count towards the
+--                       tank it is part of, and L/100 km is worked out when the tank is next filled
+--   expense.missed_fill a fuel-up since the one before was not recorded, so the litres for this tank are not all
+--                       known: the distance is still shown, L/100 km is not
+--   expense.unit_price  the pump's price per litre in dollars, when entered (before any discount)
+--   expense.latitude, longitude
+--                       where the fuel was bought, when recorded (both or neither): the Fuel dashboard's heat map
+--   category.has_litres the category's expenses record litres (Fuel by default; the owner's later edits are
+--                       never overwritten)
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS litres numeric(7, 2);
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS full_tank boolean NOT NULL DEFAULT true;
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS missed_fill boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS unit_price numeric(8, 3);
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS latitude numeric(8, 6);
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS longitude numeric(9, 6);
+ALTER TABLE garagebooks.expense DROP CONSTRAINT IF EXISTS expense_unit_price_positive;
+ALTER TABLE garagebooks.expense ADD CONSTRAINT expense_unit_price_positive CHECK (unit_price IS NULL OR unit_price > 0);
+ALTER TABLE garagebooks.expense DROP CONSTRAINT IF EXISTS expense_location_valid;
+ALTER TABLE garagebooks.expense ADD CONSTRAINT expense_location_valid CHECK (
+    (latitude IS NULL) = (longitude IS NULL) AND abs(latitude) <= 90 AND abs(longitude) <= 180);
+ALTER TABLE garagebooks.expense DROP CONSTRAINT IF EXISTS expense_litres_positive;
+ALTER TABLE garagebooks.expense ADD CONSTRAINT expense_litres_positive CHECK (litres IS NULL OR litres > 0);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'garagebooks' AND table_name = 'category' AND column_name = 'has_litres') THEN
+        ALTER TABLE garagebooks.category ADD COLUMN has_litres boolean NOT NULL DEFAULT false;
+        ALTER TABLE garagebooks.category DISABLE TRIGGER log_change;
+        UPDATE garagebooks.category SET has_litres = true WHERE name = 'Fuel';
+        ALTER TABLE garagebooks.category ENABLE TRIGGER log_change;
+    END IF;
+END $$;
+
+-- One row per fill-up (an expense with litres), in the order they were made for each car. The one definition of
+-- the fuel figures: the app's list and form and the Fuel dashboard all read it.
+--   distance_km   since the car's previous fill-up, whatever kind either was (NULL for the first, or where an
+--                 odometer is missing)
+--   tank_km, tank_litres, tank_cost, l_per_100km
+--                 only on a fill-up that fills the tank, measured from the last time it was full: the litres put
+--                 in since then (partial fills included) over the distance since then. NULL for the first full
+--                 fill-up (nothing to measure from) and for a tank in which a fuel-up was missed
+--                 (tank_cost, the money spent on the tank, is left out there too).
+--   price_per_litre  the pump's price where it was entered, else what was paid per litre
+CREATE OR REPLACE VIEW garagebooks.fuel_fill AS
+WITH numbered AS (
+    SELECT e.id, e.car_id, e.occurred_at, e.amount, e.litres, e.odometer_km, e.full_tank, e.missed_fill, e.unit_price,
+           -- how many tanks were filled before this one: fill-ups with the same number are one tank
+           count(*) FILTER (WHERE e.full_tank) OVER (
+               PARTITION BY e.car_id ORDER BY e.occurred_at, e.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS tank_no
+    FROM garagebooks.expense e
+    WHERE e.litres IS NOT NULL
+), tanks AS (
+    SELECT car_id, tank_no, sum(litres) AS tank_litres, sum(amount) AS tank_cost, bool_or(missed_fill) AS tank_missed,
+           max(odometer_km) FILTER (WHERE full_tank) AS full_km,
+           lag(max(odometer_km) FILTER (WHERE full_tank)) OVER (PARTITION BY car_id ORDER BY tank_no) AS start_km
+    FROM numbered
+    GROUP BY car_id, tank_no
+)
+SELECT n.id, n.car_id, n.occurred_at, n.amount, n.litres, n.odometer_km, n.full_tank, n.missed_fill,
+       CASE WHEN n.odometer_km > prev.odometer_km THEN n.odometer_km - prev.odometer_km END AS distance_km,
+       CASE WHEN n.full_tank AND n.odometer_km > t.start_km THEN n.odometer_km - t.start_km END AS tank_km,
+       CASE WHEN n.full_tank AND n.odometer_km > t.start_km THEN t.tank_litres END AS tank_litres,
+       CASE WHEN n.full_tank AND n.odometer_km > t.start_km AND NOT t.tank_missed THEN t.tank_cost END AS tank_cost,
+       CASE WHEN n.full_tank AND n.odometer_km > t.start_km AND NOT t.tank_missed
+            THEN (t.tank_litres / (n.odometer_km - t.start_km) * 100)::numeric(7, 2) END AS l_per_100km,
+       COALESCE(n.unit_price, n.amount / n.litres)::numeric(9, 4) AS price_per_litre
+FROM numbered n
+JOIN tanks t ON t.car_id = n.car_id AND t.tank_no = n.tank_no
+LEFT JOIN LATERAL (
+    SELECT p.odometer_km FROM numbered p
+    WHERE p.car_id = n.car_id AND p.odometer_km IS NOT NULL AND (p.occurred_at, p.id) < (n.occurred_at, n.id)
+    ORDER BY p.occurred_at DESC, p.id DESC LIMIT 1
+) prev ON true;
+
+-- Which wheels a cost was for (FL, FR, RL, RR): on a per-wheel service item an expense had (brakes), and on the
+-- expense itself for a per-wheel category (Tyres). per_wheel says which items and categories ask. It is set once,
+-- when the column is added, and not as anyone's edit; the owner's later choices are never overwritten.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'garagebooks' AND table_name = 'category' AND column_name = 'per_wheel') THEN
+        ALTER TABLE garagebooks.category ADD COLUMN per_wheel boolean NOT NULL DEFAULT false;
+        ALTER TABLE garagebooks.category DISABLE TRIGGER log_change;
+        UPDATE garagebooks.category SET per_wheel = true WHERE name = 'Tyres';
+        ALTER TABLE garagebooks.category ENABLE TRIGGER log_change;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'garagebooks' AND table_name = 'service_item' AND column_name = 'per_wheel') THEN
+        ALTER TABLE garagebooks.service_item ADD COLUMN per_wheel boolean NOT NULL DEFAULT false;
+        UPDATE garagebooks.service_item SET per_wheel = true WHERE lower(name) IN ('brakes', 'brake pads', 'brake rotors');
+    END IF;
+END $$;
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS wheels text[]
+    CHECK (wheels <@ ARRAY['FL', 'FR', 'RL', 'RR']);
+ALTER TABLE garagebooks.expense_service_item ADD COLUMN IF NOT EXISTS wheels text[]
+    CHECK (wheels <@ ARRAY['FL', 'FR', 'RL', 'RR']);

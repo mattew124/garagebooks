@@ -1,26 +1,78 @@
-<tr>
-      <td data-label="Import"><input type="checkbox" name="include_{{ n }}" {{ 'checked' if r.include and not r.skip }}></td>
+{% import "_category_choice.html" as choice with context %}
+{% from "_service_items_field.html" import field as service_field with context %}
+{% from "_error_summary.html" import row_links %}
+<tr id="row-{{ n }}" class="{{ 'lease-row' if r.lease }}{{ ' has-error' if errors.get(n) }}">
+      <td data-label="Import">{% if r.lease %}{% if r.lease.lease_id %}<input type="checkbox" name="lease_{{ n }}" checked title="Keep with the lease">
+        <input type="hidden" name="lease_id_{{ n }}" value="{{ r.lease.lease_id }}"><input type="hidden" name="lease_doc_{{ n }}" value="{{ r.lease.doc }}">{% endif %}
+        {% else %}<input type="checkbox" name="include_{{ n }}" {{ 'checked' if r.include and not r.skip }}>{% endif %}</td>
       <td data-label="Skip"><input type="checkbox" name="skip_{{ n }}" {{ 'checked' if r.skip }} title="Never offer this file for import"></td>
       <td data-label="File"><div class="file">
-        <a href="{{ link(r.url) }}" target="_blank" rel="noopener noreferrer">{{ r.name }} ↗</a>
+        {% if kind == 'mail' %}{% set email = r.url.split('#')[0] %}
+        {% if ' ' in r.id %}<a href="{{ url_for('mail_file', car_id=car.id, id=r.id) }}" target="_blank" rel="noopener noreferrer">{{ r.name }} ↗</a>
+        <small>· <a href="{{ email }}" target="_blank" rel="noopener noreferrer">email ↗</a></small>
+        {% else %}<a href="{{ email }}" target="_blank" rel="noopener noreferrer">{{ r.name }} ↗</a>{% endif %}
+        {% else %}<a href="{{ link(r.url) }}" target="_blank" rel="noopener noreferrer">{{ r.name }} ↗</a>{% endif %}
         {% if r.folder %}<br><small>{{ r.folder }}</small>{% endif %}
+{% if kind != 'mail' and not r.lease %}
 <br><label class="inline"><input type="checkbox" name="rename_{{ n }}" {{ 'checked' if r.rename }}>
-          <small>Rename {{ 'in OneDrive' if kind == 'onedrive' else 'the file' }} to {% if r.new_name %}<em>{{ r.new_name }}</em> (from the values below){% else %}<em>yymmdd - category - vendor</em>{% endif %}</small></label>
+          <small>Rename {{ 'in OneDrive' if kind == 'onedrive' else 'the file' }} to {% if r.new_name %}<em>{{ r.new_name }}</em> (from the values below){% else %}<em>yymmdd - category - vendor</em>{% endif %}</small></label>{% endif %}
+        {% if not r.lease %}<br><label class="inline"><small>Attach to</small>
+          <select name="attach_{{ n }}" data-attach data-selected="{{ r.attach }}"><option value="">Its own expense</option></select></label>{% endif %}
+        {% if r.candidates and not r.lease %}<br><label class="inline"><small>It looks like an expense you have:</small>
+          <select name="action_{{ n }}">
+            <option value="new">Add as a new expense</option>
+            {% for c in r.candidates %}<option value="{{ c.id }}" {{ 'selected' if r.action == c.id|string }}>Attach this invoice to {{ c.text }}</option>{% endfor %}
+          </select></label>{% endif %}
         {% for d in r.duplicates %}<br><small class="dup">Possible duplicate: <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">{{ d.date }} · {{ d.category }}{% if d.vendor %} · {{ d.vendor }}{% endif %} · {{ d.amount_text }}</a></small>{% endfor %}
-        {% if errors.get(n) %}<br><span class="error">{{ errors[n] }}</span>{% elif r.note %}<br><small>{{ r.note }}</small>{% endif %}
+        {% if errors.get(n) %}<br><span class="error">{{ errors[n] }}</span><br>{{ row_links(n, errors) }}{% elif r.note %}<br><small>{{ r.note }}</small>{% endif %}
         <input type="hidden" name="url_{{ n }}" value="{{ r.url }}">
         <input type="hidden" name="name_{{ n }}" value="{{ r.name }}">
         <input type="hidden" name="folder_{{ n }}" value="{{ r.folder }}">
         <input type="hidden" name="id_{{ n }}" value="{{ r.id }}">
         {% for k, v in r.guess.items() %}<input type="hidden" name="guess_{{ k }}_{{ n }}" value="{{ v }}">{% endfor %}
       </div></td>
+      {% if r.lease %}
+      <td colspan="6" data-label="Lease document"><strong>{{ r.lease.label }}</strong>
+        {% if r.lease.lease_id %}<small>for the lease from {{ r.lease.lease_start }}</small>
+        {% elif not r.lease.kept %}<a href="{{ r.lease.add_url }}" target="_blank" rel="noopener noreferrer">Add a lease from this</a> <small>(choose this file there; then open this page again)</small>{% endif %}</td>
+    </tr>
+      {% else %}
       <td data-label="Date"><input type="date" name="date_{{ n }}" value="{{ r.date }}"></td>
       <td data-label="Category">
         <select name="category_id_{{ n }}">
           <option value="">Choose…</option>
-          {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id|string == r.category_id }}>{{ c.name }}</option>{% endfor %}
+          {{ choice.category_options(categories, r.category_id, car.get('kind') if car else none) }}
         </select></td>
       <td data-label="Vendor"><input name="vendor_{{ n }}" maxlength="500" value="{{ r.vendor }}"></td>
       <td class="num" data-label="Amount"><input name="amount_{{ n }}" inputmode="decimal" value="{{ r.amount }}"></td>
       <td class="num" data-label="Odometer"><input name="odometer_km_{{ n }}" inputmode="decimal" value="{{ r.odometer_km }}">{% if r.odo_note %}<small>{{ r.odo_note }}</small>{% endif %}</td>
+      {# By the category alone: a period read from the PDF waits in the hidden fields, and is saved only for a category that has one. #}
+      {% set has_period = categories|selectattr('id', 'equalto', r.category_id|int(0))|selectattr('has_period')|list %}
+      <td data-label="Notes" class="extras"><div class="row-extras">
+        <input name="notes_{{ n }}" maxlength="2000" value="{{ r.notes }}" aria-label="Notes" placeholder="Notes">
+        <span class="period" data-period-fields {{ '' if has_period else 'hidden' }}>
+          <label><small>Period from</small> <input type="date" name="period_start_{{ n }}" value="{{ r.period_start }}"></label>
+          <label><small>to</small> <input type="date" name="period_end_{{ n }}" value="{{ r.period_end }}"></label>
+        </span>
+        {% set gst_on = (categories|selectattr('id', 'equalto', r.category_id|int(0))|selectattr('gst_free')|list) or r.gst_amount %}
+        <label class="gst" data-gst-fields {{ '' if gst_on else 'hidden' }}><small>GST in the amount</small>
+          <input name="gst_amount_{{ n }}" inputmode="decimal" value="{{ r.gst_amount }}"></label>
+        <input type="hidden" name="card_payment_ref_{{ n }}" value="{{ r.card_payment_ref }}">
+        <input type="hidden" name="bpay_biller_code_{{ n }}" value="{{ r.bpay_biller_code }}">
+        <input type="hidden" name="bpay_ref_{{ n }}" value="{{ r.bpay_ref }}">
+        {% if r.car_fields %}
+        <fieldset class="car-details">
+          <label class="inline"><input type="checkbox" name="car_fill_{{ n }}" {{ 'checked' if r.car_fill }}>
+            <small>{{ 'Create the car from this invoice' if car.id == 0 else 'Fill in the car\'s details from this invoice' }}</small></label>
+          {% for key, label in (('make', 'Make'), ('model', 'Model'), ('vin', 'VIN'), ('build_year', 'Year built'), ('model_year', 'Model year'), ('body_type', 'Body type')) if key in r.car_fields %}
+          <label><small>{{ label }}</small> <input name="car_{{ key }}_{{ n }}" value="{{ r['car_' ~ key] }}" maxlength="40" autocomplete="off"></label>
+          {% endfor %}
+          <small>{{ 'Only blanks are filled in; nothing the car already has is replaced.' if car.id != 0 else 'The car is made when you press Import.' }}</small>
+        </fieldset>
+        {% endif %}
+        {% set is_service = categories|selectattr('id', 'equalto', r.category_id|int(0))|selectattr('name', 'equalto', 'Service')|list %}
+        {{ service_field(n, service_items(), r.services, car.get('kind') if car else none, not is_service, r.item_wheels) }}
+        {% set asks_wheels = categories|selectattr('id', 'equalto', r.category_id|int(0))|selectattr('per_wheel')|list %}
+        {{ choice.category_wheels('wheels_' ~ n, r.wheels, not asks_wheels) }}</div></td>
     </tr>
+    {% endif %}

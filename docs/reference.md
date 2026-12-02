@@ -36,6 +36,16 @@ trademark of Microsoft Corporation; Grafana is a trademark of Grafana Labs.
 An installation on a release candidate (`0.3.0-rc1`) is told about newer candidates and the stable
 release that replaces them. One on a stable release is only told about stable releases.
 
+## Address lookup
+
+When a fuel receipt is chosen on the Add page, the app asks OpenStreetMap's public search
+(`nominatim.openstreetmap.org`) where the station is. It sends only the station's street, suburb, state and
+postcode as read from the receipt's heading: at most four tries, no faster than one a second. OpenStreetMap sees
+those, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing is sent for other documents.
+An answer is only used when it is on the street asked for, and the form shows the address it came from. Set
+`ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
+[usage policy](https://operations.osmfoundation.org/policies/nominatim/).
+
 ## Database connection
 
 The app connects as `DATABASE_USER` with `DATABASE_PASS` to `DATABASE_NAME` on `DATABASE_HOST` (default `database`, the TeslaMate service name) and `DATABASE_PORT` (default `5432`). Set the last two in `.env` only if TeslaMate's database runs under another name or port. `DATABASE_URL` (a full `postgresql://` address) replaces all of these when set.
@@ -69,8 +79,15 @@ worker up -d`) or `off`. See [Scheduled jobs](scheduled-jobs.md).
 
 For queries of your own: `garagebooks.expense_after_tax('Australia/Brisbane')` returns every expense with its car,
 date, amount, whether it counts as paid from the package (`packaged`) and `effective_cost`, what it costs after
-tax (the invoice amount for one paid personally, and null for a packaged one while no marginal rate is entered).
+tax (the invoice amount for one paid personally, and null for a packaged one while no tax bracket is chosen for its
+income year or an earlier one).
 The argument is the time zone that decides which lease covers an expense's date. It reads no TeslaMate table.
+`garagebooks.marginal_rate('employee', date)` is the rate used for a date (the income year's bracket plus the
+Medicare levy), and `garagebooks.tax_position(person, income_year)` says where it comes from;
+`garagebooks.tax_bracket` holds the ATO's brackets by income year and `garagebooks.tax_choice` what is chosen in
+Settings. `garagebooks.lease_income_year()` gives each lease's payments, your tax saved and, for an associate lease,
+the associate's depreciation and extra tax by income year, and `garagebooks.after_tax_by_income_year(tz)` adds the
+running costs after tax per car and income year (what the dashboard's after-tax cost of ownership row draws).
 `garagebooks.ev_charging_rate` holds the ATO's home charging rate (cents per km) by FBT year. The rules are on
 [Novated lease calculations](lease-calculations.md#cost-after-tax-l5).
 

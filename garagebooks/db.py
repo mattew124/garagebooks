@@ -6,6 +6,7 @@ import os
 import re
 import time
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -123,6 +124,15 @@ def connect():
 
 CAR_KINDS = {"BEV": "Battery electric", "ICE": "Petrol or diesel", "PHEV": "Plug-in hybrid", "HEV": "Hybrid"}
 
+# Which cars a category or service item applies to (its applies_to): cars that plug in, cars with an engine, or all.
+APPLIES_TO = {"all": "All cars", "electric": "Cars that plug in", "combustion": "Cars with an engine"}
+_APPLIES_KINDS = {"electric": ("BEV", "PHEV"), "combustion": ("ICE", "PHEV", "HEV")}
+
+
+def applies(applies_to, car_kind):
+    """Whether something with this applies_to suits a car of this kind. No car (None): everything does."""
+    return car_kind is None or car_kind in _APPLIES_KINDS.get(applies_to, CAR_KINDS)
+
 
 def cars(conn):
     """The app's own car list: the cars TeslaMate tracks (sources.sync_cars adds them) and those added by hand."""
@@ -139,6 +149,7 @@ def car_details(conn):
     and the final odometer entered with its sale."""
     return conn.execute(
         "SELECT c.id, c.name, c.kind, c.make, c.model, c.teslamate_car_id, c.sold_at, c.sale_price,"
+        " c.vin, c.build_year, c.model_year, c.body_type,"
         " (SELECT count(*) FROM garagebooks.expense e WHERE e.car_id = c.id) AS expenses,"
         " (SELECT count(*) FROM garagebooks.lease l WHERE l.car_id = c.id) AS leases,"
         " p.purchases, p.purchase_price, p.purchased_at, p.purchase_km,"
@@ -180,16 +191,40 @@ def set_purchase(conn, car_id, v):
 def add_car(conn, v):
     """A car entered by hand. Returns its id."""
     return conn.execute(
-        "INSERT INTO garagebooks.car (name, kind, make, model) VALUES (%(name)s, %(kind)s, %(make)s, %(model)s) "
+        "INSERT INTO garagebooks.car (name, kind, make, model, vin, build_year, model_year, body_type) "
+        "VALUES (%(name)s, %(kind)s, %(make)s, %(model)s, %(vin)s, %(build_year)s, %(model_year)s, %(body_type)s) "
         "RETURNING id", v).fetchone()["id"]
 
 
 def update_car(conn, car_id, v):
     """Returns False when there is no such car. A TeslaMate car renamed here keeps the new name."""
     return conn.execute(
-        "UPDATE garagebooks.car SET kind = %(kind)s, make = %(make)s, model = %(model)s, "
+        "UPDATE garagebooks.car SET kind = %(kind)s, make = %(make)s, model = %(model)s, vin = %(vin)s, "
+        "build_year = %(build_year)s, model_year = %(model_year)s, body_type = %(body_type)s, "
         "name_from_teslamate = name_from_teslamate AND name = %(name)s, name = %(name)s WHERE id = %(id)s",
         {**v, "id": car_id}).rowcount == 1
+
+
+CAR_DETAIL_FIELDS = ("vin", "build_year", "model_year", "body_type")
+
+
+def car_blank_details(conn, car_id):
+    """Which of the car's own details (CAR_DETAIL_FIELDS) are still empty, for the import to offer. A car that
+    doesn't exist yet (id 0) has all of them blank."""
+    if car_id == 0:
+        return list(CAR_DETAIL_FIELDS)
+    row = conn.execute("SELECT vin, build_year, model_year, body_type FROM garagebooks.car WHERE id = %s",
+                       (car_id,)).fetchone()
+    return [f for f in CAR_DETAIL_FIELDS if row and row[f] is None]
+
+
+def fill_car_details(conn, car_id, v):
+    """Put `v`'s details on the car where it has none. Nothing it already has is replaced, and nothing TeslaMate
+    supplies (the name, make and model) is touched."""
+    conn.execute(
+        "UPDATE garagebooks.car SET vin = COALESCE(vin, %(vin)s), build_year = COALESCE(build_year, %(build_year)s), "
+        "model_year = COALESCE(model_year, %(model_year)s), body_type = COALESCE(body_type, %(body_type)s) "
+        "WHERE id = %(id)s", {"vin": None, "build_year": None, "model_year": None, "body_type": None, **v, "id": car_id})
 
 
 def set_sale(conn, car_id, sold_at, sale_price, sale_km=None):
@@ -249,10 +284,9 @@ def build_odometer_at(conn, use_teslamate):
 
 def get_settings(conn):
     row = conn.execute("SELECT app_url, grafana_url, invoice_date_format, invoice_name_format, multi_amount, "
-                       "lease_budgets, marginal_tax_rate FROM garagebooks.setting WHERE id = 1").fetchone()
+                       "lease_budgets FROM garagebooks.setting WHERE id = 1").fetchone()
     return row or {"app_url": None, "grafana_url": None, "invoice_date_format": None,
-                   "invoice_name_format": None, "multi_amount": None, "lease_budgets": False,
-                   "marginal_tax_rate": None}
+                   "invoice_name_format": None, "multi_amount": None, "lease_budgets": False}
 
 
 def get_notify(conn):
@@ -276,6 +310,21 @@ def save_notify_teslamate(conn, on):
     conn.execute("UPDATE garagebooks.setting SET notify_teslamate = %s WHERE id = 1", (bool(on),))
 
 
+def save_app_tz(conn, tz):
+    """Keep APP_TZ in the settings, so the database's views (the reminders derived from a lease) judge "today" on
+    the app's day, not the server's. Done on every start. False, and nothing saved, if the database does not know
+    the zone or can't save it (it then uses its own day, as before)."""
+    try:
+        with conn.transaction():
+            conn.execute("SELECT now() AT TIME ZONE %s", (tz,))
+            conn.execute("UPDATE garagebooks.setting SET app_tz = %s WHERE id = 1 AND app_tz IS DISTINCT FROM %s",
+                         (tz, tz))
+        return True
+    except psycopg.Error as exc:       # a zone the database doesn't know, or a schema from before this column
+        log.warning("APP_TZ (%s) could not be saved for the database's views, which use the server's day: %s", tz, exc)
+        return False
+
+
 def lease_budgets_on(conn):
     """Whether the owner tracks the provider's yearly budget pools (Settings). Off unless turned on."""
     return bool(get_settings(conn)["lease_budgets"])
@@ -288,9 +337,59 @@ def save_settings(conn, app_url, grafana_url, invoice_date_format, invoice_name_
                  (app_url, grafana_url, invoice_date_format, invoice_name_format, multi_amount, bool(lease_budgets)))
 
 
-def set_marginal_tax_rate(conn, rate):
-    """The owner's marginal tax rate as a percentage (None: not entered). Only ever a rate, never a salary."""
-    conn.execute("UPDATE garagebooks.setting SET marginal_tax_rate = %s WHERE id = 1", (rate,))
+def tax_brackets(conn):
+    """The ATO's income tax brackets, every year: rows of income_year, lower_income, threshold, base_tax, rate and
+    checked_at, oldest year and lowest bracket first."""
+    return conn.execute("SELECT * FROM garagebooks.tax_bracket ORDER BY income_year, lower_income").fetchall()
+
+
+def replace_tax_year(conn, year, rows, checked_at):
+    """Put one income year's brackets in place of what is there (rows of lower_income, threshold, base_tax, rate),
+    noting when they were read. A year whose brackets are unchanged only has checked_at moved."""
+    known = [(r["lower_income"], r["threshold"], r["base_tax"], r["rate"]) for r in conn.execute(
+        "SELECT * FROM garagebooks.tax_bracket WHERE income_year = %s ORDER BY lower_income", (year,))]
+    if known != [(r["lower_income"], r["threshold"], r["base_tax"], r["rate"]) for r in rows]:
+        conn.execute("DELETE FROM garagebooks.tax_bracket WHERE income_year = %s", (year,))
+        for r in rows:
+            conn.execute("INSERT INTO garagebooks.tax_bracket (income_year, lower_income, threshold, base_tax, rate) "
+                         "VALUES (%s, %s, %s, %s, %s)", (year, r["lower_income"], r["threshold"], r["base_tax"], r["rate"]))
+    conn.execute("UPDATE garagebooks.tax_bracket SET checked_at = %s WHERE income_year = %s", (checked_at, year))
+    return known != [(r["lower_income"], r["threshold"], r["base_tax"], r["rate"]) for r in rows]
+
+
+def tax_choices(conn):
+    """Each person's chosen bracket and Medicare status by income year: {(person, year): row}. Never a salary."""
+    return {(r["person"], r["income_year"]): r for r in conn.execute("SELECT * FROM garagebooks.tax_choice")}
+
+
+def set_tax_choice(conn, person, year, bracket_lower, medicare):
+    """Choose a person's bracket (by its first dollar) and Medicare status for an income year; bracket_lower None
+    removes the year's choice, so it follows the latest earlier one."""
+    if bracket_lower is None:
+        conn.execute("DELETE FROM garagebooks.tax_choice WHERE person = %s AND income_year = %s", (person, year))
+        return
+    conn.execute("INSERT INTO garagebooks.tax_choice (person, income_year, bracket_lower, medicare) VALUES (%s, %s, %s, %s) "
+                 "ON CONFLICT (person, income_year) DO UPDATE SET bracket_lower = excluded.bracket_lower, medicare = excluded.medicare",
+                 (person, year, bracket_lower, medicare))
+
+
+def tax_positions(conn, person, years):
+    """garagebooks.tax_position() for each year: {year: row or None}."""
+    return {y: conn.execute("SELECT * FROM garagebooks.tax_position(%s, %s)", (person, y)).fetchone() for y in years}
+
+
+def any_associate_lease(conn):
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.lease WHERE associate_lease) AS x").fetchone()["x"]
+
+
+def lease_years(conn, car_id):
+    """garagebooks.lease_income_year() for one car's leases, by lease and income year."""
+    return conn.execute("SELECT * FROM garagebooks.lease_income_year() WHERE car_id = %s ORDER BY income_year, lease_id",
+                        (car_id,)).fetchall()
+
+
+def any_tax_choice(conn, person="employee"):
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.tax_choice WHERE person = %s) AS x", (person,)).fetchone()["x"]
 
 
 def ev_charging_rates(conn):
@@ -299,22 +398,152 @@ def ev_charging_rates(conn):
         "SELECT fbt_year, cents_per_km FROM garagebooks.ev_charging_rate ORDER BY fbt_year")}
 
 
-def set_ev_charging_rate(conn, year, cents_per_km):
-    """Add a year's rate, or change it."""
-    conn.execute("INSERT INTO garagebooks.ev_charging_rate (fbt_year, cents_per_km) VALUES (%s, %s) "
-                 "ON CONFLICT (fbt_year) DO UPDATE SET cents_per_km = excluded.cents_per_km", (year, cents_per_km))
+def ev_charging_table(conn):
+    """The home charging rates with where they came from and when they were last checked, newest year first."""
+    return conn.execute("SELECT * FROM garagebooks.ev_charging_rate ORDER BY fbt_year DESC").fetchall()
+
+
+def set_ev_charging_rate(conn, year, cents_per_km, source_url=None, checked_at=None):
+    """Add a year's rate, or change it (the ato_rates job, with where it read it and when)."""
+    conn.execute("INSERT INTO garagebooks.ev_charging_rate (fbt_year, cents_per_km, source_url, checked_at) VALUES (%s, %s, %s, %s) "
+                 "ON CONFLICT (fbt_year) DO UPDATE SET cents_per_km = excluded.cents_per_km, source_url = excluded.source_url,"
+                 " checked_at = excluded.checked_at", (year, cents_per_km, source_url, checked_at))
 
 
 def categories(conn):
     return conn.execute(
-        "SELECT id, name, kind, upload_folder, budget_pool, gst_free FROM garagebooks.category ORDER BY sort_order, name"
+        "SELECT id, name, kind, upload_folder, budget_pool, gst_free, has_period, applies_to, has_litres, per_wheel FROM garagebooks.category "
+        "ORDER BY sort_order, name"
     ).fetchall()
 
 
-def set_gst_free(conn, category_id, gst_free):
-    """Whether a category's invoices carry no GST. False if no such category."""
-    return conn.execute("UPDATE garagebooks.category SET gst_free = %s WHERE id = %s",
-                        (bool(gst_free), category_id)).rowcount == 1
+CATEGORY_FIELDS = ("upload_folder", "gst_free", "has_period", "budget_pool", "applies_to", "has_litres")
+
+
+def update_category(conn, category_id, **fields):
+    """Set some of a category's editable fields (CATEGORY_FIELDS). False if no such category."""
+    if not fields or not set(fields) <= set(CATEGORY_FIELDS):
+        raise ValueError(f"not editable category fields: {fields}")
+    sets = ", ".join(f"{name} = %({name})s" for name in fields)
+    return conn.execute(f"UPDATE garagebooks.category SET {sets} WHERE id = %(id)s",  # noqa: S608 - names checked above
+                        {**fields, "id": category_id}).rowcount == 1
+
+
+def any_fuel(conn):
+    """Does any car run on fuel (anything but a battery electric one), or have a fill-up recorded? Then the Fuel
+    dashboard is written."""
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.car WHERE kind <> 'BEV') "
+                        "OR EXISTS (SELECT 1 FROM garagebooks.fuel_fill) AS used").fetchone()["used"]
+
+
+SERVICE_CATEGORY = "Service"
+
+
+def service_items(conn):
+    return conn.execute("SELECT id, name, applies_to, per_wheel FROM garagebooks.service_item "
+                        "ORDER BY sort_order, lower(name)").fetchall()
+
+
+def service_item(conn, item_id):
+    return conn.execute("SELECT id, name FROM garagebooks.service_item WHERE id = %s", (item_id,)).fetchone()
+
+
+def service_item_named(conn, name):
+    return conn.execute("SELECT id, name, per_wheel FROM garagebooks.service_item WHERE lower(name) = lower(%s)",
+                        (name,)).fetchone()
+
+
+def looks_per_wheel(name):
+    """Whether a new item with this name is one that is done wheel by wheel."""
+    text = name.lower()
+    if re.search(r"fluid|alignment|rotation|balanc|pressure|hand ?brake|park(ing)? brake", text):
+        return False
+    return bool(re.search(r"\bbrakes?\b|\bwheel (bearing|repair|stud)s?\b|\bshock|\bstrut", text))
+
+
+def add_service_item(conn, name):
+    """The new item, or None if the name exists (ignoring case)."""
+    return conn.execute("INSERT INTO garagebooks.service_item (name, per_wheel) VALUES (%s, %s) ON CONFLICT DO NOTHING "
+                        "RETURNING id, name, per_wheel", (name, looks_per_wheel(name))).fetchone()
+
+
+def set_service_items_per_wheel(conn, per_wheel):
+    """{item id: whether it asks which wheels}, each saved."""
+    for item_id, value in per_wheel.items():
+        conn.execute("UPDATE garagebooks.service_item SET per_wheel = %s WHERE id = %s", (value, item_id))
+
+
+def wheels_text(wheels):
+    """['RL', 'RR'] -> 'rear'; four -> 'all four'; anything else wheel by wheel. '' for none."""
+    got = set(wheels or [])
+    for text, group in (("all four", "FL FR RL RR"), ("front", "FL FR"), ("rear", "RL RR"), ("left", "FL RL"), ("right", "FR RR")):
+        if got == set(group.split()):
+            return text
+    return ", ".join(label.lower() for code, label in validation.WHEELS.items() if code in got)
+
+
+def rename_service_items(conn, names):
+    """Rename items together: {item id: new name}. The names must already be checked as a set (no two the
+    same, none another item's), so two items can swap names: each goes to a placeholder first, because the
+    names are unique at every step."""
+    if len(names) > 1:
+        for item_id in names:
+            conn.execute("UPDATE garagebooks.service_item SET name = %s WHERE id = %s", (f"~renaming {item_id}", item_id))
+    for item_id, name in names.items():
+        conn.execute("UPDATE garagebooks.service_item SET name = %s WHERE id = %s", (name, item_id))
+
+
+def set_service_items_applies(conn, applies_to):
+    """{item id: applies_to}, each saved."""
+    for item_id, value in applies_to.items():
+        conn.execute("UPDATE garagebooks.service_item SET applies_to = %s WHERE id = %s", (value, item_id))
+
+
+def delete_service_item(conn, item_id):
+    return conn.execute("DELETE FROM garagebooks.service_item WHERE id = %s", (item_id,)).rowcount == 1
+
+
+def set_expense_services(conn, expense_id, item_ids, wheels=None):
+    """Replace an expense's service items with `item_ids`; `wheels` is {item id: wheels} for per-wheel ones."""
+    conn.execute("DELETE FROM garagebooks.expense_service_item WHERE expense_id = %s", (expense_id,))
+    for item_id in sorted(set(item_ids)):
+        conn.execute("INSERT INTO garagebooks.expense_service_item (expense_id, item_id, wheels) VALUES (%s, %s, %s) "
+                     "ON CONFLICT DO NOTHING", (expense_id, item_id, (wheels or {}).get(item_id)))
+
+
+def expense_services(conn, expense_ids=None):
+    """-> {expense_id: [item names in list order]}, for some expenses or all."""
+    got = {}
+    for r in conn.execute(
+            "SELECT l.expense_id, i.name, l.wheels FROM garagebooks.expense_service_item l "
+            "JOIN garagebooks.service_item i ON i.id = l.item_id "
+            "WHERE (%(ids)s::bigint[] IS NULL OR l.expense_id = ANY(%(ids)s)) ORDER BY i.sort_order, lower(i.name)",
+            {"ids": None if expense_ids is None else list(expense_ids)}):
+        where = wheels_text(r["wheels"])
+        got.setdefault(r["expense_id"], []).append(f"{r['name']} ({where})" if where else r["name"])
+    return got
+
+
+def service_category_id(conn):
+    row = conn.execute("SELECT id FROM garagebooks.category WHERE name = %s", (SERVICE_CATEGORY,)).fetchone()
+    return row["id"] if row else None
+
+
+def expense_service_ids(conn, expense_id):
+    return [r["item_id"] for r in conn.execute(
+        "SELECT item_id FROM garagebooks.expense_service_item WHERE expense_id = %s", (expense_id,))]
+
+
+def category_id_named(conn, name):
+    row = conn.execute("SELECT id FROM garagebooks.category WHERE lower(name) = lower(%s)", (name,)).fetchone()
+    return row["id"] if row else None
+
+
+def expense_service_wheels(conn, expense_id):
+    """-> {item id: wheels} for the items of an expense that say which."""
+    return {r["item_id"]: r["wheels"] for r in conn.execute(
+        "SELECT item_id, wheels FROM garagebooks.expense_service_item WHERE expense_id = %s AND wheels IS NOT NULL",
+        (expense_id,))}
 
 
 def add_category(conn, name):
@@ -331,32 +560,33 @@ def add_category(conn, name):
     ).fetchone()["id"]
 
 
-def set_upload_folder(conn, category_id, folder):
-    """Returns False when there is no such category."""
-    return conn.execute("UPDATE garagebooks.category SET upload_folder = %s WHERE id = %s",
-                        (folder, category_id)).rowcount == 1
-
-
 _SELECT = """
     SELECT e.id, e.car_id, c.name AS car_name, e.category_id, cat.name AS category,
            cat.kind, e.occurred_at, e.amount, e.odometer_km, e.vendor, e.notes,
-           e.invoice_url, e.invoice_path, e.packaged,
+           e.invoice_url, e.invoice_path, e.packaged, e.period_start, e.period_end,
+           e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, cat.has_period, cat.has_litres,
+           e.litres, e.full_tank, e.missed_fill, e.unit_price, e.latitude, e.longitude, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
+           ff.tank_litres AS fuel_tank_litres, ff.l_per_100km AS fuel_l_per_100km, ff.price_per_litre,
            c.make AS car_make, c.model AS car_model, cat.budget_pool,
            cl.provider AS claim_provider, cl.provider_id AS claim_provider_id, cl.reference AS claim_reference,
            cl.status AS claim_status, cl.paid_date AS claim_paid_date, cl.approved_amount AS claim_approved,
+           cl.fields ->> 'method' AS claim_method,
            (EXISTS (SELECT 1 FROM garagebooks.provider_claim pc WHERE pc.expense_id = e.id)
             OR EXISTS (SELECT 1 FROM garagebooks.provider_transaction pt WHERE pt.expense_id = e.id AND pt.kind = 'direct_payment')) AS provider_matched
     FROM garagebooks.expense e
     JOIN garagebooks.car c ON c.id = e.car_id
     JOIN garagebooks.category cat ON cat.id = e.category_id
     LEFT JOIN garagebooks.expense_claim cl ON cl.expense_id = e.id
+    LEFT JOIN garagebooks.fuel_fill ff ON ff.id = e.id
 """
 
 # What the cost after tax needs of an expense (lease.effective_cost works it out): its own choice, its
-# category's pool, kind and GST status, and the payments of the lease covering its date in time zone %(tz)s.
+# category's pool, kind and GST status, the payments of the lease covering its date in time zone %(tz)s, and the
+# marginal rate for the income year of that date (None when no tax bracket is chosen for it or before it).
 _AFTER_TAX_SELECT = """
     SELECT e.id, e.car_id, e.category_id, cat.name AS category, cat.kind, cat.budget_pool, cat.gst_free, e.amount,
-           e.occurred_at, e.packaged, l.id AS lease_id, l.pretax_payment, l.posttax_payment
+           e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id, l.pretax_payment, l.posttax_payment,
+           garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE %(tz)s)::date) AS marginal_rate
     FROM garagebooks.expense e
     JOIN garagebooks.category cat ON cat.id = e.category_id
     LEFT JOIN LATERAL (SELECT * FROM garagebooks.lease l WHERE l.car_id = e.car_id
@@ -430,15 +660,36 @@ def get_expense(conn, expense_id):
 
 
 _FIELDS = ("car_id", "category_id", "occurred_at", "amount", "odometer_km",
-           "vendor", "notes", "invoice_url", "invoice_path", "packaged")
+           "vendor", "notes", "invoice_url", "invoice_path", "packaged", "period_start", "period_end",
+           "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "full_tank", "missed_fill",
+           "unit_price", "latitude", "longitude", "wheels")
+
+_DEFAULTS = {"unit_price": None, "latitude": None, "longitude": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
+             "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None}
 
 
 def insert_expense(conn, v):
     return conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "
         f"VALUES ({', '.join('%(' + f + ')s' for f in _FIELDS)}) RETURNING id",
-        {"invoice_path": None, "packaged": None, **v},
+        {**_DEFAULTS, **v},
     ).fetchone()["id"]
+
+
+def fuel_preview(conn, v, expense_id=None):
+    """What a fill-up would show once saved: its row of garagebooks.fuel_fill (distance since the last fuel-up,
+    L/100 km of the tank), worked out by saving it and undoing that. `v` is a parsed expense form; an
+    `expense_id` previews an edit of that expense. Litres not yet typed count as 1 so the distance can be shown
+    before them (the caller leaves out the figure that needs them). -> the row, or None."""
+    with conn.transaction(force_rollback=True):
+        args = {**_DEFAULTS, **v, "litres": v.get("litres") or Decimal(1), "id": expense_id}
+        if expense_id is None:
+            expense_id = conn.execute(
+                f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "
+                f"VALUES ({', '.join('%(' + f + ')s' for f in _FIELDS)}) RETURNING id", args).fetchone()["id"]
+        elif not update_expense(conn, expense_id, args):
+            return None
+        return conn.execute("SELECT * FROM garagebooks.fuel_fill WHERE id = %s", (expense_id,)).fetchone()
 
 
 def learned(conn, after):
@@ -501,15 +752,98 @@ def find_duplicates(conn, car_id, occurred_at, amount, window_days=DUPLICATE_WIN
         {"car": car_id, "amount": amount, "when": occurred_at, "days": window_days, "skip": exclude_id}).fetchall()
 
 
+def expense_exists(conn, v):
+    """Whether this very expense is saved already: same car, category, moment and amount."""
+    return conn.execute("SELECT 1 FROM garagebooks.expense WHERE car_id = %(car_id)s AND category_id = %(category_id)s "
+                        "AND occurred_at = %(occurred_at)s AND amount = %(amount)s LIMIT 1", v).fetchone() is not None
+
+
+def fill_wheels(conn, car_id, expense_id, wheels):
+    """Say which wheels on an expense of a per-wheel category that doesn't yet. -> how many changed (0 or 1)."""
+    return conn.execute(
+        "UPDATE garagebooks.expense e SET wheels = %(wheels)s, updated_at = now() FROM garagebooks.category k "
+        "WHERE e.id = %(id)s AND e.car_id = %(car)s AND k.id = e.category_id AND k.per_wheel AND e.wheels IS NULL",
+        {"wheels": wheels, "id": expense_id, "car": car_id}).rowcount
+
+
+def merge_into_expense(conn, car_id, expense_id, odometer_km, vendor="", litres=None, unit_price=None,
+                       full_tank=True, missed_fill=False):
+    """Add what an import knows to an expense that is already saved, without changing anything it has: the
+    odometer reading, the vendor, the litres and the price per litre, each only where it is blank. The fuel
+    figures go only on a category that records litres, and "partial" and "missed" only come with the litres
+    (they say nothing without them). Its category, amount, date and invoice stay as they are. Returns how many
+    expenses changed (0 or 1)."""
+    return conn.execute(
+        "UPDATE garagebooks.expense e SET odometer_km = COALESCE(e.odometer_km, %(km)s::numeric), "
+        "vendor = COALESCE(NULLIF(btrim(e.vendor), ''), NULLIF(%(vendor)s, '')), "
+        "litres = COALESCE(e.litres, CASE WHEN k.has_litres THEN %(litres)s::numeric END), "
+        "unit_price = COALESCE(e.unit_price, CASE WHEN k.has_litres THEN %(price)s::numeric END), "
+        "full_tank = CASE WHEN k.has_litres AND e.litres IS NULL AND %(litres)s::numeric IS NOT NULL "
+        "THEN %(full)s ELSE e.full_tank END, "
+        "missed_fill = CASE WHEN k.has_litres AND e.litres IS NULL AND %(litres)s::numeric IS NOT NULL "
+        "THEN %(missed)s ELSE e.missed_fill END, updated_at = now() "
+        "FROM garagebooks.category k WHERE k.id = e.category_id AND e.id = %(id)s AND e.car_id = %(car)s "
+        "AND ((e.odometer_km IS NULL AND %(km)s::numeric IS NOT NULL) "
+        "OR (COALESCE(btrim(e.vendor), '') = '' AND %(vendor)s <> '') "
+        "OR (k.has_litres AND ((e.litres IS NULL AND %(litres)s::numeric IS NOT NULL) "
+        "OR (e.unit_price IS NULL AND %(price)s::numeric IS NOT NULL))))",
+        {"km": odometer_km, "vendor": vendor, "litres": litres, "price": unit_price, "full": full_tank,
+         "missed": missed_fill, "id": expense_id, "car": car_id}).rowcount
+
+
+def attach_invoice(conn, car_id, expense_id, ref_field, ref, odometer_km=None, vendor=""):
+    """Put an invoice file on an expense that is already saved and has none. It never replaces an invoice,
+    and changes nothing else except a blank odometer and a blank vendor, which it fills. `ref_field` is
+    'invoice_url' or 'invoice_path'. Returns how many expenses changed (0 or 1)."""
+    if ref_field not in ("invoice_url", "invoice_path"):
+        raise ValueError(ref_field)
+    return conn.execute(
+        f"UPDATE garagebooks.expense SET {ref_field} = %(ref)s, odometer_km = COALESCE(odometer_km, %(km)s), "
+        "vendor = COALESCE(NULLIF(btrim(vendor), ''), NULLIF(%(vendor)s, '')), updated_at = now() "
+        "WHERE id = %(id)s AND car_id = %(car)s AND invoice_url IS NULL AND invoice_path IS NULL",
+        {"ref": ref, "km": odometer_km, "vendor": vendor, "id": expense_id, "car": car_id}).rowcount
+
+
 def known_invoices(conn, refs):
     """Which of these invoices an expense already has: links, or paths in the folder on the server
     (a path starts with '/', a link with https://, so one can't be taken for the other)."""
     if not refs:
         return set()
     rows = conn.execute("SELECT invoice_url AS ref FROM garagebooks.expense WHERE invoice_url = ANY(%(refs)s) "
-                        "UNION SELECT invoice_path FROM garagebooks.expense WHERE invoice_path = ANY(%(refs)s)",
+                        "UNION SELECT invoice_path FROM garagebooks.expense WHERE invoice_path = ANY(%(refs)s) "
+                        # An email whose PDF was copied into the car's storage: its expense links the copy.
+                        "UNION SELECT ref FROM garagebooks.mail_import WHERE ref = ANY(%(refs)s) "
+                        "UNION SELECT invoice_url FROM garagebooks.expense_document WHERE invoice_url = ANY(%(refs)s) "
+                        "UNION SELECT invoice_path FROM garagebooks.expense_document WHERE invoice_path = ANY(%(refs)s) "
+                        # A lease form or agreement kept with a lease.
+                        "UNION SELECT form_url FROM garagebooks.lease WHERE form_url = ANY(%(refs)s) "
+                        "UNION SELECT form_path FROM garagebooks.lease WHERE form_path = ANY(%(refs)s) "
+                        "UNION SELECT agreement_url FROM garagebooks.lease WHERE agreement_url = ANY(%(refs)s) "
+                        "UNION SELECT agreement_path FROM garagebooks.lease WHERE agreement_path = ANY(%(refs)s)",
                         {"refs": list(refs)}).fetchall()
     return {r["ref"] for r in rows}
+
+
+def add_document(conn, expense_id, name, ref_field, ref):
+    """Attach a PDF to an expense. `ref_field` is 'invoice_url' or 'invoice_path'; one already attached is left alone."""
+    column = "invoice_path" if ref_field == "invoice_path" else "invoice_url"
+    conn.execute(f"INSERT INTO garagebooks.expense_document (expense_id, name, {column}) VALUES (%s, %s, %s) "
+                 "ON CONFLICT DO NOTHING", (expense_id, name[:300], ref))
+
+
+def documents(conn, expense_id):
+    return conn.execute("SELECT id, name, invoice_url, invoice_path FROM garagebooks.expense_document "
+                        "WHERE expense_id = %s ORDER BY id", (expense_id,)).fetchall()
+
+
+def get_document(conn, document_id):
+    return conn.execute("SELECT id, expense_id, name, invoice_url, invoice_path FROM garagebooks.expense_document "
+                        "WHERE id = %s", (document_id,)).fetchone()
+
+
+def delete_document(conn, expense_id, document_id):
+    return conn.execute("DELETE FROM garagebooks.expense_document WHERE id = %s AND expense_id = %s",
+                        (document_id, expense_id)).rowcount == 1
 
 
 def skipped_import_urls(conn, car_id):
@@ -530,7 +864,7 @@ def update_expense(conn, expense_id, v):
     sets = ", ".join(f"{f} = %({f})s" for f in _FIELDS)
     cur = conn.execute(
         f"UPDATE garagebooks.expense SET {sets}, updated_at = now() WHERE id = %(id)s",
-        {"invoice_path": None, "packaged": None, **v, "id": expense_id},
+        {**_DEFAULTS, **v, "id": expense_id},
     )
     return cur.rowcount == 1
 
@@ -584,11 +918,42 @@ def save_onedrive_account(conn, **fields):
 
 
 
-def note_signin_lost(conn):
-    """Microsoft refused the saved sign-in: remember when it was first noticed (the notifications job tells
-    the owner once). Cleared by connecting again, new credentials, disconnecting or a refresh that works."""
-    conn.execute("UPDATE garagebooks.onedrive_account SET signin_lost_at = COALESCE(signin_lost_at, now()), "
-                 "signin_checked_at = now() WHERE refresh_token IS NOT NULL")
+def note_signin_lost(conn, mail=False):
+    """Microsoft refused the saved sign-in (the mailbox's, with mail=True): remember when it was first
+    noticed (the notifications job tells the owner once). Cleared by connecting again, new credentials,
+    disconnecting or a refresh that works."""
+    p = "mail_" if mail else ""
+    conn.execute(f"UPDATE garagebooks.onedrive_account SET {p}signin_lost_at = COALESCE({p}signin_lost_at, now()), "
+                 f"{p}signin_checked_at = now() WHERE {p}refresh_token IS NOT NULL")
+
+
+# ---- invoices by email -----------------------------------------------------------
+
+def car_mail_folders(conn):
+    """-> {car_id: {folder_id, folder_path, waiting, newest_at, checked_at}}."""
+    return {r["car_id"]: r for r in conn.execute("SELECT * FROM garagebooks.car_mail_folder")}
+
+
+def set_car_mail_folder(conn, car_id, folder_id, folder_path):
+    """A new folder starts with nothing counted: the mail job counts it on its next run."""
+    conn.execute(
+        "INSERT INTO garagebooks.car_mail_folder (car_id, folder_id, folder_path) VALUES (%s, %s, %s) "
+        "ON CONFLICT (car_id) DO UPDATE SET folder_id = EXCLUDED.folder_id, folder_path = EXCLUDED.folder_path, "
+        "waiting = NULL, newest_at = NULL, checked_at = NULL", (car_id, folder_id, folder_path))
+
+
+def clear_car_mail_folder(conn, car_id):
+    conn.execute("DELETE FROM garagebooks.car_mail_folder WHERE car_id = %s", (car_id,))
+
+
+def note_mail_waiting(conn, car_id, waiting, newest_at):
+    conn.execute("UPDATE garagebooks.car_mail_folder SET waiting = %s, newest_at = %s, checked_at = now() "
+                 "WHERE car_id = %s", (waiting, newest_at, car_id))
+
+
+def record_mail_import(conn, car_id, ref, expense_id):
+    conn.execute("INSERT INTO garagebooks.mail_import (ref, car_id, expense_id) VALUES (%s, %s, %s) "
+                 "ON CONFLICT (ref) DO NOTHING", (ref, car_id, expense_id))
 
 
 # ---- leases (roadmap L1) -------------------------------------------------------------
@@ -597,7 +962,7 @@ LEASE_FIELDS = ("package_name", "financier", "start_date", "end_date", "refinanc
                 "pay_frequency", "pretax_payment", "posttax_payment", "admin_fee", "car_cost",
                 "residual_amount", "residual_percent", "fbt_base_value", "fbt_method", "statutory_percent",
                 "ev_exempt", "tax_treatment", "tax_treatment_note", "estimated_km_per_year",
-                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "charging_reimbursed",
+                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "charging_reimbursed", "depreciation_value",
                 "form_url", "form_path", "agreement_url", "agreement_path")
 
 
@@ -605,6 +970,17 @@ def car_leases(conn, car_id):
     """Every lease of a car, newest first. A row per lease with all its columns."""
     return conn.execute("SELECT * FROM garagebooks.lease WHERE car_id = %s ORDER BY start_date DESC, id DESC",
                         (car_id,)).fetchall()
+
+
+def set_lease_document(conn, car_id, lease_id, doc, ref_field, ref):
+    """Keep a file already in the car's storage as a lease's form or agreement (`doc`). Nothing about the
+    file changes. Replaces a link of the other kind. False when there is no such lease for the car."""
+    if doc not in ("form", "agreement"):
+        raise ValueError(doc)
+    url, path = (ref, None) if ref_field == "invoice_url" else (None, ref)
+    done = conn.execute(f"UPDATE garagebooks.lease SET {doc}_url = %s, {doc}_path = %s WHERE id = %s AND car_id = %s",
+                        (url, path, lease_id, car_id))
+    return done.rowcount == 1
 
 
 def get_lease(conn, lease_id, car_id=None):
@@ -705,14 +1081,9 @@ def fbt_years_with_expenses(conn, car_id, tz):
         "FROM garagebooks.expense WHERE car_id = %(car)s ORDER BY 1", {"car": car_id, "tz": tz}).fetchall()]
 
 
-def set_budget_pool(conn, category_id, pool):
-    """Which of the provider's budget pools a category's expenses come from (None: none). False if no such category."""
-    return conn.execute("UPDATE garagebooks.category SET budget_pool = %s WHERE id = %s", (pool, category_id)).rowcount == 1
-
-
 # ---- reminders (roadmap item 4) --------------------------------------------------------
 
-REMINDER_FIELDS = ("car_id", "title", "category_id", "due_date", "due_km", "lead_days", "lead_km",
+REMINDER_FIELDS = ("car_id", "title", "category_id", "service_item_id", "due_date", "due_km", "lead_days", "lead_km",
                    "every_months", "every_km", "notes")
 
 
@@ -720,10 +1091,11 @@ def open_reminders(conn, car_id=None):
     """Every open reminder, stored and derived from a lease (see the reminder_due view), with the car's
     name, the category's name and, for a stored one, its notes and recurrence. Not sorted."""
     return conn.execute(
-        "SELECT d.*, c.name AS car_name, cat.name AS category, r.notes, r.every_months, r.every_km, "
-        "       r.edited_at, NULL::timestamptz AS resolved_at "
+        "SELECT d.*, c.name AS car_name, cat.name AS category, si.name AS service_item, r.notes, r.every_months, "
+        "       r.every_km, r.edited_at, NULL::timestamptz AS resolved_at "
         "FROM garagebooks.reminder_due d JOIN garagebooks.car c ON c.id = d.car_id "
         "LEFT JOIN garagebooks.category cat ON cat.id = d.category_id "
+        "LEFT JOIN garagebooks.service_item si ON si.id = d.service_item_id "
         "LEFT JOIN garagebooks.reminder r ON r.id = d.reminder_id "
         "WHERE (%(car)s::bigint IS NULL OR d.car_id = %(car)s)", {"car": car_id}).fetchall()
 
@@ -786,7 +1158,7 @@ def resolved_reminders(conn, limit, offset=0):
 
 def stored_open_reminders(conn, car_id):
     """A car's open reminders that can be resolved (not the ones derived from its lease)."""
-    return conn.execute("SELECT r.id, r.title, r.category_id, r.due_date, r.due_km FROM garagebooks.reminder r "
+    return conn.execute("SELECT r.id, r.title, r.category_id, r.service_item_id, r.due_date, r.due_km FROM garagebooks.reminder r "
                         "WHERE r.car_id = %s AND r.resolved_at IS NULL ORDER BY r.due_date NULLS LAST, r.id",
                         (car_id,)).fetchall()
 
@@ -924,6 +1296,7 @@ def save_claim_lines(conn, provider, rows, since=None):
 # 15% (its amount carries the provider's own fees).
 CLAIM_TIERS = ((0, "0"), (30, "0"))
 DIRECT_TIER = (14, "0.15")
+RENEWAL_TIER = (90, "0.15")
 
 
 def rematch(conn, tz, match_by_figures):
@@ -951,9 +1324,20 @@ def rematch(conn, tz, match_by_figures):
             "SELECT id, car_id, occurred_on, amount FROM garagebooks.provider_claim WHERE expense_id IS NULL")]
         for lid, eid in match_by_figures(lines, free_expenses(), days, Decimal(tolerance)).items():
             conn.execute("UPDATE garagebooks.provider_claim SET expense_id = %s WHERE id = %s", (eid, lid))
-    payments = [(r["id"], r["car_id"], r["occurred_on"], r["amount"]) for r in conn.execute(
-        "SELECT id, car_id, occurred_on, amount FROM garagebooks.provider_transaction"
-        " WHERE kind = 'direct_payment' AND claim_provider_id IS NULL")]
+    unpaid_payments = ("SELECT id, car_id, occurred_on, amount FROM garagebooks.provider_transaction"
+                       " WHERE kind = 'direct_payment' AND claim_provider_id IS NULL AND expense_id IS NULL")
+
+    def direct():
+        return [(r["id"], r["car_id"], r["occurred_on"], r["amount"]) for r in conn.execute(unpaid_payments)]
+
+    # First the renewals the provider was asked to pay from here: it pays when the registration falls due, which
+    # can be weeks after the notice the expense is dated by.
+    renewals = [(r["id"], r["car_id"], r["day"], r["amount"]) for r in conn.execute(
+        "SELECT e.id, e.car_id, (e.occurred_at AT TIME ZONE %s)::date AS day, e.amount FROM garagebooks.expense e"
+        " JOIN garagebooks.expense_claim cl ON cl.expense_id = e.id WHERE cl.fields ->> 'method' = 'renewal'", (tz,))]
+    for pid, eid in match_by_figures(direct(), renewals, RENEWAL_TIER[0], Decimal(RENEWAL_TIER[1])).items():
+        conn.execute("UPDATE garagebooks.provider_transaction SET expense_id = %s WHERE id = %s", (eid, pid))
+    payments = direct()
     for pid, eid in match_by_figures(payments, free_expenses(), DIRECT_TIER[0], Decimal(DIRECT_TIER[1])).items():
         conn.execute("UPDATE garagebooks.provider_transaction SET expense_id = %s WHERE id = %s", (eid, pid))
     conn.execute(

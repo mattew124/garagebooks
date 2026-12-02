@@ -1,4 +1,4 @@
-"""Browser tests against the running dev stack: `scripts/dev.sh test-browser`.
+"""Browser tests against the running dev stack: `make test-browser`.
 
 Drives real Chromium through the UI on a phone viewport and renders the Grafana
 dashboard, reaching the containers directly on the dev network. Screenshots go
@@ -19,9 +19,22 @@ GRAFANA = f"http://dev-grafana:3000{BASE}/grafana/"
 OUT = os.environ.get("OUT", "/out")
 MARKER = "BROWSER-TEST"
 INVOICE = "https://example.com/invoice-browser-test.pdf"
-# Writes to a real OneDrive happen only in this folder (scripts/dev.sh onedrive-link points here).
+# Writes to a real OneDrive happen only in this folder (make onedrive-link points here).
 TEST_FOLDER = "Expenses test"
 REQUIRE_ONEDRIVE = os.environ.get("REQUIRE_ONEDRIVE") == "1"
+# ONLY=header runs just the steps whose name contains it (for working on one thing; the full run is the check).
+ONLY = os.environ.get("ONLY", "")
+# Every run saves the names of the steps that failed in OUT/failed.txt. RERUN_FAILED=1 runs only those (and the
+# clean-up), so a failure is checked again in a minute, not by the whole suite. A step that needs data an earlier
+# step made can fail on its own: then run that step too (ONLY), or the whole suite.
+FAILED_FILE = os.path.join(OUT, "failed.txt")
+RERUN = None
+if os.environ.get("RERUN_FAILED") == "1":
+    try:
+        with open(FAILED_FILE, encoding="utf-8") as f:
+            RERUN = {line.strip() for line in f if line.strip()}
+    except FileNotFoundError:
+        RERUN = set()
 passed, failed, skipped = 0, [], []
 
 
@@ -31,6 +44,10 @@ class Skip(Exception):
 
 def step(name, fn, *args):
     global passed
+    if ONLY and ONLY not in name:
+        return
+    if RERUN is not None and name not in RERUN:
+        return
     try:
         fn(*args)
         passed += 1
@@ -106,6 +123,17 @@ def test_large_pdf_is_accepted(page):
     assert set(resp.json()) >= {"date", "amount", "vendor", "category_id", "odometer_km"}
 
 
+def wait_for_import(page, done):
+    """Waits for the import page's status to match `done`. The test folder only grows (the app has no
+    delete, and each upload check leaves a PDF there), and OneDrive takes seconds per PDF, so the time
+    allowed follows the count the page reports ("Reading 3 of 54"), not a fixed limit."""
+    status = page.locator("#import-status-text")
+    done = re.compile(done)
+    expect(status).to_have_text(re.compile(r"Reading \d+ of \d+|" + done.pattern), timeout=120000)   # the folder listed
+    total = re.search(r"Reading \d+ of (\d+)", status.inner_text())
+    expect(status).to_have_text(done, timeout=max(240000, int(total.group(1)) * 15000) if total else 240000)
+
+
 def test_import_page_shows_progress(page):
     """The import page opens at once and reports its progress, instead of a blank wait."""
     page.goto(UI + "storage")
@@ -118,14 +146,13 @@ def test_import_page_shows_progress(page):
     assert time.time() - started < 5, "the import page should open at once, not wait for OneDrive"
     expect(page.locator("#import-status-text")).to_be_visible()
     # It ends with a summary (and the form ready) or a plain message saying why there is nothing to do.
-    expect(page.locator("#import-status-text")).to_have_text(
-        re.compile(r"^(Read \d+ PDF|Every PDF|No PDFs)"), timeout=240000)
+    wait_for_import(page, r"^(Read \d+ PDF|Every PDF|No PDFs)")
     if page.locator("#import-form").is_visible():
         assert page.locator("#import-form button[type=submit]").is_enabled()
         shot(page, "import-progress")
         if in_test_folder(page, UI + f"onedrive/import/{car}"):
             page.goto(UI + f"onedrive/import/{car}", wait_until="domcontentloaded")
-            expect(page.locator("#import-status-text")).to_have_text(re.compile(r"^Read \d+ PDF"), timeout=240000)
+            wait_for_import(page, r"^Read \d+ PDF")
             assert MARKER in page.content(), "the import preview should list the PDF the upload check left there"
             check_skip_prompt(page)
 
@@ -162,7 +189,7 @@ def test_real_upload(page):
     The expense is deleted again; the file stays (the app has no delete) for the import check."""
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     if not in_test_folder(page):
         raise Skip(f"cars aren't pointed at /{TEST_FOLDER}, so nothing was written")
     page.goto(UI + "new")
@@ -194,10 +221,10 @@ def picker_checks(page):
     and choosing a PDF links it. Needs a connected drive whose car folder holds a PDF."""
     page.goto(UI + "storage")
     if not page.locator("button:has-text('Disconnect')").count():
-        raise Skip("dev stack isn't connected to OneDrive (scripts/dev.sh onedrive-link)")
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
     # The form's picker opens whichever storage the car uses: only a car on OneDrive tests OneDrive's.
     if not any(t.strip().startswith("OneDrive:") for t in page.locator("ul.folders small").all_inner_texts()):
-        raise Skip("no car uses a OneDrive folder (scripts/dev.sh onedrive-link)")
+        raise Skip("no car uses a OneDrive folder (make onedrive-link)")
     page.goto(UI + "new")
     if not page.locator("select[name=car_id]").input_value():
         page.select_option("select[name=car_id]", index=1)
@@ -383,12 +410,52 @@ def local_folder_checks(page, pdf_page, car):
     expect(page.locator("input[name=invoice_path]")).to_have_value(re.compile(rf"^/{LOCAL_FOLDER}/Maintenance/.+\.pdf$"))
     expect(page.locator("#stored-invoice")).to_be_visible()
     expect(page.locator("#stored-invoice-link")).to_have_attribute("href", re.compile(r"local/file\?path=%2F"))
+    picked_path = page.locator("input[name=invoice_path]").input_value()
 
     # The import reads the folder; the PDF saved above already has its expense, so it isn't offered.
     page.goto(UI + f"local/import/{car}", wait_until="domcontentloaded")
     expect(page.locator("#import-status-text")).to_have_text(re.compile(r"^(Read \d+ PDF|Every PDF)"), timeout=120000)
     assert "418.27" not in page.content()
     shot(page, "local-import")
+    import_row_on_a_phone(page, car, picked_path)
+
+
+def import_row_on_a_phone(page, car, path):
+    """An import row on a phone: Notes, the period and the GST each sit on their own full-width line. The row is read
+    from the PDF already in the folder (the read doesn't care that it has an expense) and put into the page."""
+    size = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 900})
+    try:
+        page.goto(UI + f"local/import/{car}", wait_until="domcontentloaded")
+        expect(page.locator("#import-status-text")).to_have_text(re.compile(r"^(Read \d+ PDF|Every PDF)"), timeout=120000)
+        html = page.evaluate("""async ([url, path]) => {
+            const body = new FormData();
+            body.append("n", "0"); body.append("id", path); body.append("url", path);
+            body.append("name", path.split("/").pop()); body.append("folder", "");
+            return await (await fetch(url, {method: "POST", body})).text();
+        }""", [UI + f"local/import/{car}/read", path])
+        page.evaluate("""(html) => {
+            const form = document.getElementById("import-form");
+            form.hidden = false;
+            form.querySelector("tbody").insertAdjacentHTML("beforeend", html);
+        }""", html)
+        row = page.locator("#import-form tbody tr").last
+        row.locator("select[name^=category_id_]").select_option(label="Registration")     # shows the period (and GST)
+        boxes = {}
+        for name in ("notes_", "period_start_", "period_end_", "gst_amount_"):
+            box = row.locator(f"[name^={name}]").first
+            if box.count() and box.is_visible():
+                boxes[name] = box.bounding_box()
+        assert {"notes_", "period_start_", "period_end_"} <= set(boxes), boxes
+        tile = row.bounding_box()
+        for name, rect in boxes.items():
+            assert rect["width"] > tile["width"] * 0.6, (name, rect, tile)           # not squeezed beside another field
+        tops = [round(r["y"]) for r in boxes.values()]
+        assert len(set(tops)) == len(tops), f"fields share a line on a phone: {boxes}"
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        shot(page, "import-row-phone")
+    finally:
+        page.set_viewport_size(size)
 
 
 def remove_expenses(page):
@@ -426,6 +493,7 @@ def test_history_page(page):
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"msg=updated"))
     remove_marked(page)
+    page.get_by_role("button", name="Menu").click()   # on a phone History is in the menu
     page.click("header nav a:has-text('History')")
     expect(page.locator("h1")).to_have_text("Change history")
     first = page.locator("li.change").first
@@ -457,7 +525,166 @@ def test_form(page):
     shot(page, "form-phone")
     expect(page.locator("h1")).to_have_text("Add expense")
     expect(page.locator("select[name=car_id] option")).not_to_have_count(0)
-    assert page.locator("select[name=category_id] option").count() >= 9
+    assert page.locator("select[name=category_id] option").count() >= 7      # the standard categories
+
+
+ACAR_CSV = (
+    '\ufeffMetadata\n"Date Format","Time Format"\n"d/M/yyyy","HH:mm"\n\n\nVehicles\n"Name","Make","Model","Year"\n'
+    '"Example","Example","Hatch","2020"\n\n\nFill-Up Records\n'
+    '"Vehicle","Date","Time","Odometer Reading","Distance Unit","Volume","Volume Unit","Price per Unit","Total Cost",'
+    '"Partial Fill-Up?"\n"Example","1/3/2026","08:00","19,400","km","40.000","L","$2.000","$80.00","Yes"\n\n\nEvent Records\n'
+    '"Vehicle","Date","Time","Odometer Reading","Distance Unit","Type","Sub Types","Total Cost","Payment","Place Name","Notes"\n'
+    '"Example","19/2/2026","14:10","19,281","km","Service","Engine Oil, Inspection","$429.30","","Example Garage",""\n'
+    '"Example","1/6/2026","23:59","20,500","km","Sold","","$2,500.00","","",""\n')
+
+
+def test_wheel_ticks(page):
+    """Which wheels: offered only under a ticked per-wheel item, or for Tyres. Nothing is saved."""
+    page.goto(UI + "new")
+    tyres = page.locator("form [data-wheels-field]")
+    page.select_option("select[name=category_id]", label="Tyres")
+    expect(tyres).to_be_visible()
+    page.select_option("select[name=category_id]", label="Service")
+    expect(tyres).to_be_hidden()
+    item = page.locator("#service-fields .service-item", has_text="Brakes").first
+    ticks = item.locator(".wheels")
+    expect(ticks).to_be_hidden()
+    item.get_by_label("Brakes", exact=True).check()
+    expect(ticks).to_be_visible()
+    ticks.get_by_title("Rear left").click()
+    expect(ticks.get_by_label("Rear left")).to_be_checked()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    shot(page, "wheel-ticks")
+
+
+def test_acar_import_layout(page):
+    """A car with many service items, on a phone that chose Rows for the expense list and on a desktop:
+    the ticks wrap, the form stays inside the screen, and on a phone each cost is a card whose fields
+    are as wide as it is. Nothing is saved."""
+    items = ", ".join(f"Example Part {n}" for n in range(1, 19))
+    csv = ACAR_CSV.replace('"Engine Oil, Inspection"', f'"{items}"')
+
+    def preview(tab):
+        tab.goto(UI + "import/acar")
+        tab.select_option("select[name=car_id]", value="new")
+        tab.set_input_files("input[name=file]", {"name": "aCar-records.csv", "mimeType": "text/csv", "buffer": csv.encode()})
+        tab.click("button[type=submit]")
+        expect(tab.locator("tr#row-0 [data-service-fields]")).to_be_visible()
+
+    def width(tab, selector):
+        return tab.locator(selector).first.bounding_box()["width"]
+
+    page.goto(UI)
+    saved = page.evaluate("localStorage.getItem('expenses-view')")
+    size = page.viewport_size
+    try:
+        page.evaluate("localStorage.setItem('expenses-view', 'rows')")
+        page.set_viewport_size({"width": 360, "height": 780})
+        preview(page)
+        shot(page, "acar-import-phone")
+        # The fill-up's litres, price and partial tick came across, and fit the card.
+        expect(tab_fuel := page.locator("tr#row-1 [data-fuel-fields]")).to_be_visible()
+        assert (page.input_value("input[name=litres_1]"), page.input_value("input[name=unit_price_1]")) == ("40.00", "2.000")
+        expect(page.locator("input[name=partial_1]")).to_be_checked()
+        assert tab_fuel.bounding_box()["width"] <= 360
+        # Another cost shows them only while its category records litres; a figure keeps them in view.
+        other = page.locator("tr#row-0 [data-fuel-fields]")
+        expect(other).to_be_hidden()
+        page.select_option("select[name=category_id_0]", label="Fuel")
+        expect(other).to_be_visible()
+        page.select_option("select[name=category_id_0]", label="Service")
+        expect(other).to_be_hidden()
+        page.select_option("select[name=category_id_1]", label="Tyres")
+        expect(tab_fuel).to_be_visible()
+        table = width(page, "table.import-table")
+        assert table <= 360, f"on a phone the table is {table}px wide"
+        for field in ("select[name=category_id_0]", "input[name=vendor_0]", "input[name=amount_0]", "tr#row-0 .file"):
+            assert width(page, field) <= 360, field
+        for field in ("select[name=category_id_0]", "input[name=vendor_0]", "tr#row-0 .file"):
+            assert width(page, field) >= 260, f"{field} is squeezed to {width(page, field)}px"
+        assert page.evaluate("localStorage.getItem('expenses-view')") == "rows"      # the list's choice is kept
+
+        page.set_viewport_size({"width": 1280, "height": 900})
+        preview(page)
+        shot(page, "acar-import-desktop")
+        table, wrap = width(page, "table.import-table"), width(page, ".import .table-wrap")
+        assert table <= wrap + 1, f"on a desktop the table is {table}px in {wrap}px"
+        assert width(page, "tr#row-0 .file") >= 120, "the What column is squeezed"
+    finally:
+        page.set_viewport_size(size)
+        page.evaluate("(v) => v === null ? localStorage.removeItem('expenses-view') : localStorage.setItem('expenses-view', v)", saved)
+
+
+def test_acar_import_preview(page):
+    """Upload an aCar CSV: the preview shows the costs and the sale, and nothing is saved."""
+    page.goto(UI + "import/acar")
+    page.select_option("select[name=car_id]", index=2)      # after "Choose a car…" and "Create a new car from this file"
+    # The file box works as the Add page's does: its hint appears, and a file dropped on it is the one chosen.
+    expect(page.locator("#acar-drop-hint")).to_have_text("You can also drop the CSV file onto this box.")
+    page.evaluate("""(csv) => {
+        const box = document.getElementById("acar-drop");
+        const data = new DataTransfer();
+        data.items.add(new File([csv], "aCar-records.csv", {type: "text/csv"}));
+        box.dispatchEvent(new DragEvent("drop", {dataTransfer: data, bubbles: true, cancelable: true}));
+    }""", ACAR_CSV)
+    assert page.evaluate("document.querySelector('input[name=file]').files[0].name") == "aCar-records.csv"
+    shot(page, "acar-upload")
+    page.click("button[type=submit]")
+    expect(page.locator("table.import-table tbody tr")).to_have_count(3)
+    assert "Sale of the car" in page.inner_text("table.import-table")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    shot(page, "acar-import")
+    # The service items sit under the category, not beside it, and what doesn't suit the car stays hidden.
+    cell = page.locator("tr#row-0 td[data-label=Category]")
+    under, above = cell.locator("[data-service-fields]").bounding_box(), cell.locator("select[name^=category_id_]").bounding_box()
+    assert under["y"] >= above["y"] + above["height"] and above["height"] < 60, (above, under)
+    assert page.evaluate("""[...document.querySelectorAll('.service-items label[hidden]')]
+        .every((label) => label.offsetParent === null)""")
+
+    # A category made from a row's own list: saved, chosen on that row and offered on the others, nothing lost.
+    # The two requests are answered here: the app can't delete a category, so this test must not make one
+    # (tests/test_acar_import.py covers the real ones).
+    def made(name, ident):
+        return {"id": ident, "name": name, "applies": "all", "period": False, "service": False, "gstfree": False, "purchase": False}
+    page.route("**/api/categories", lambda route: route.fulfill(status=201, json=made(MARKER + " category", 32001)))
+    page.route("**/api/import-lists", lambda route: route.fulfill(json={
+        "categories": [made(MARKER + " elsewhere", 32002)], "service_items": []}))
+    first = page.locator("table.import-table tbody tr").first
+    first.locator("input[name^=vendor_]").fill("Typed before adding")
+    first.locator("select[name^=category_id_]").select_option(value="__new__")
+    expect(page.locator("#category-dialog")).to_be_visible()
+    page.fill("#category-dialog input[name=name]", MARKER + " category")
+    page.click("#category-dialog button[type=submit]")
+    expect(page.locator("#category-dialog")).to_be_hidden()
+    expect(first.locator("select[name^=category_id_] option:checked")).to_have_text(MARKER + " category")
+    assert first.locator("input[name^=vendor_]").input_value() == "Typed before adding"
+    # One made elsewhere turns up when the page comes back into view.
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(first.locator("select[name^=category_id_] option", has_text=MARKER + " elsewhere")).to_have_count(1)
+
+    # A wrong row: the page comes back at the list of errors, whose link goes to the row. Nothing is saved.
+    first.locator("input[name^=include_]").check()
+    first.locator("input[name^=amount_]").fill("abc")
+    page.get_by_role("button", name=re.compile("^Import")).click()
+    expect(page.locator("#error-summary")).to_be_focused()
+    shot(page, "acar-errors")
+    page.locator("#error-summary a").first.click()
+    expect(page.locator("tr#row-0")).to_be_in_viewport()
+
+    page.unroute("**/api/categories")
+    page.unroute("**/api/import-lists")
+
+    page.goto(UI + "import/acar")                     # and again, making the car from the file
+    page.select_option("select[name=car_id]", value="new")
+    page.set_input_files("input[name=file]", {"name": "aCar-records.csv", "mimeType": "text/csv", "buffer": ACAR_CSV.encode()})
+    page.click("button[type=submit]")
+    expect(page.locator("#new-car input[name=car_name]")).to_have_value("Example")
+    expect(page.locator("#new-car input[name=car_make]")).to_have_value("Example")
+    shot(page, "acar-import-new-car")
+    page.goto(UI)
+    assert page.locator("tbody tr", has_text="Example Garage").count() == 0
+    page.goto(UI + "cars")
+    assert page.locator(".car", has_text="Hatch").count() == 0      # previewing made no car
 
 
 def test_odometer_autofills(page):
@@ -526,22 +753,92 @@ def test_phone_layout_has_no_sideways_scroll(page):
     shot(page, "categories-phone")
 
 
-def test_header_stays_tidy_on_a_phone(page):
-    """Every header link is one line, and the links share rows rather than wrapping inside."""
+def test_categories_save_together_and_delete_is_a_small_button(page):
+    """One Save for the whole page, and a service item's x stays on its row, on a phone too."""
+    page.goto(UI + "categories")
+    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(1)
+    name, original = "Browser test item", page.viewport_size
+    page.fill("input[name=name][placeholder='e.g. Spark plugs']", name)
+    page.get_by_role("button", name="Add item").click()
+    try:
+        row = page.locator("li", has=page.locator(f"input[value='{name}']"))
+        delete = row.get_by_role("button", name=f"Delete {name}")
+        for size in ({"width": 360, "height": 740}, {"width": 1200, "height": 800}):
+            page.set_viewport_size(size)
+            field, button = row.locator("input[name^=item_name_]").bounding_box(), delete.bounding_box()
+            assert abs((field["y"] + field["height"] / 2) - (button["y"] + button["height"] / 2)) < 6, (size, field, button)
+            assert button["width"] < 60, button
+        row.locator("input[name^=item_name_]").fill(name + " 2")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator(f"input[value='{name} 2']")).to_have_count(1)
+        page.set_viewport_size({"width": 360, "height": 740})
+        page.locator(f"input[value='{name} 2']").scroll_into_view_if_needed()
+        shot(page, "categories-service-items-phone")
+    finally:
+        page.set_viewport_size(original)
+        page.goto(UI + "categories")
+        for n in ("Browser test item", "Browser test item 2"):     # also sweeps what an aborted earlier run left
+            btn = page.get_by_role("button", name=f"Delete {n}", exact=True)
+            if btn.count():
+                asked = []
+                page.once("dialog", lambda d, asked=asked: (asked.append(d.message), d.accept()))
+                btn.click()
+                page.wait_for_url(re.compile(r"msg=service_deleted"))
+                assert asked and asked[0].startswith(f"Delete {n} "), asked
+                page.wait_for_load_state()
+
+
+def header_rows(page):
+    """The distinct rows (by vertical centre) of the header's visible links, button and title."""
+    return page.evaluate("""() => {
+        const rows = new Set();
+        for (const el of document.querySelectorAll('header .brand, header nav a, header .add, header button')) {
+            const r = el.getBoundingClientRect();
+            if (r.width && r.height) rows.add(Math.round((r.top + r.height / 2) / 10));
+        }
+        return rows.size;
+    }""")
+
+
+# Every page the header must reach, as (link text, path the page ends at).
+HEADER_PAGES = [("All", ""), ("Categories", "categories"), ("Cars", "cars"), ("Reminders", "reminders"),
+                ("History", "history"), ("Settings", "settings"), ("Invoice storage", "storage")]
+
+
+def go_via_header(page, name, path, narrow):
     page.goto(UI)
-    boxes = page.evaluate("""() => [...document.querySelectorAll('header nav a, header .add')].map(a => {
-        const r = a.getBoundingClientRect(); return {text: a.textContent.trim(), h: r.height, top: r.top}})""")
-    assert len(boxes) >= 4, boxes                      # All, Categories, Dashboards, Settings, Add
-    line = page.evaluate("parseFloat(getComputedStyle(document.body).lineHeight)")
-    for b in boxes:
-        assert b["h"] < line * 2.6, f"{b['text']} wraps inside its link: {b}"
-    add = next(b for b in boxes if b["text"] == "+ Add")
-    brand_top = page.evaluate("document.querySelector('.brand').getBoundingClientRect().top")
-    assert abs(add["top"] - brand_top) < 20, f"Add should sit beside the title: {add}, brand at {brand_top}"
+    if narrow:
+        page.get_by_role("button", name="Menu").click()
+    elif name in ("Settings", "Invoice storage"):
+        page.locator("header .drop-toggle").click()
+    page.locator("header").get_by_role("link", name=name, exact=True).first.click()
+    page.wait_for_url(re.compile(re.escape(UI + path) + r"(\?.*)?$"))
+
+
+def test_header_stays_tidy_on_a_phone(page):
+    """A phone shows the title, All, Reminders, Add and the menu button on one row; the rest opens from the
+    button, with Settings and Invoice storage in it, and every page can be reached."""
+    page.goto(UI)
+    assert header_rows(page) == 1, "the closed header should be one row"
+    visible = [a.inner_text().split("\n")[0].strip() for a in page.locator("header nav a:visible").all()]
+    assert visible == ["All", "Reminders"], visible
+    button = page.get_by_role("button", name="Menu")
+    assert button.get_attribute("aria-expanded") == "false"
+    assert button.get_attribute("aria-controls") == "site-menu"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    shot(page, "header-phone")
+    button.click()
+    assert button.get_attribute("aria-expanded") == "true"
+    for name in ("Categories", "Cars", "History", "Settings", "Invoice storage"):
+        expect(page.locator("header").get_by_role("link", name=name, exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    shot(page, "header-phone-open")
+    page.keyboard.press("Escape")
+    assert button.get_attribute("aria-expanded") == "false"
+    for name, path in HEADER_PAGES:
+        go_via_header(page, name, path, narrow=True)
     page.goto(UI + "settings")
     shot(page, "settings-phone")
-    page.goto(UI)
-    shot(page, "header-phone")
 
 
 def test_notifications_settings(page):
@@ -584,12 +881,24 @@ def test_notifications_settings(page):
 
 
 def test_header_on_a_desktop(page):
-    """One row: title then links on the left, Add on the right."""
+    """One row: title then links on the left, Add on the right, Settings a dropdown holding Invoice storage,
+    and every page reachable."""
     page.goto(UI)
-    tops = page.evaluate("""() => [...document.querySelectorAll('header .brand, header nav a, header .add')]
-        .map(a => Math.round(a.getBoundingClientRect().top + a.getBoundingClientRect().height / 2))""")
-    assert max(tops) - min(tops) < 12, tops
+    assert header_rows(page) == 1
+    expect(page.get_by_role("button", name="Menu")).to_be_hidden()
+    expect(page.locator("header").get_by_role("link", name="Invoice storage")).to_be_hidden()
+    toggle = page.locator("header .drop-toggle")
+    assert toggle.get_attribute("aria-expanded") == "false"
+    toggle.click()
+    assert toggle.get_attribute("aria-expanded") == "true"
+    expect(page.locator("header").get_by_role("link", name="Invoice storage")).to_be_visible()
+    shot(page, "header-desktop-settings")
+    page.keyboard.press("Escape")
+    assert toggle.get_attribute("aria-expanded") == "false"
     shot(page, "header-desktop")
+    for name, path in HEADER_PAGES:
+        go_via_header(page, name, path, narrow=False)
+        assert header_rows(page) == 1, name
 
 
 def test_footer_links_to_the_docs_and_names_the_build(page):
@@ -705,7 +1014,8 @@ def test_payment_calculator(page):
     posted = "".join(sent)
     names = set(re.findall(r'name="([^"]+)"', posted))
     assert {"amount", "vendor", "category_id"} <= names, names
-    assert not any(re.search(r"face|part|pay|mode|discount", n) for n in names), names
+    refs = {"card_payment_ref", "bpay_biller_code", "bpay_ref"}      # the payment references are not the calculator's
+    assert not any(re.search(r"face|part|pay|mode|discount", n) for n in names - refs), names
     assert "137.50" in posted and "42.50" not in posted, posted
     expect(page.locator(f"tr:has-text('{MARKER}')")).to_contain_text("$137.50")
     remove_marked(page)
@@ -831,8 +1141,8 @@ def test_desktop_look(page):
 
 def test_rows_on_a_phone_show_whole_values(page):
     """Rows view on a phone: the date, the category and the amount are never cut short at the usual widths."""
-    add_expense(page, "1234.56", "Wheel alignment")
-    add_expense(page, "64990.00", "Cabin air filter")
+    add_expense(page, "1234.56", "Registration")          # the longest standard category names
+    add_expense(page, "64990.00", "Initial purchase")
     page.goto(UI)
     page.click("[data-view-choice=rows]")
     cut = page.evaluate("""marker => [...document.querySelectorAll('tbody tr')].filter(r => r.textContent.includes(marker))
@@ -885,10 +1195,12 @@ def test_onedrive_page(page):
     page.goto(UI + "storage")
     expect(page.locator("h1")).to_have_text("Invoice storage")
     expect(page.locator("#onedrive h2")).to_have_text("OneDrive")
+    expect(page.locator("#microsoft h2")).to_have_text("Microsoft account")   # the registration OneDrive and the mailbox share
+    expect(page.locator("#mail h2")).to_have_text("Invoices by email")
     expect(page.locator("#cars h2")).to_have_text("Folder per car")       # one page for every storage
-    expect(page.locator("code.copy")).to_have_text(re.compile(re.escape(BASE) + r"/onedrive/callback$"))
-    if not page.locator("details[open]").count():
-        page.click("#onedrive summary")
+    expect(page.locator("#microsoft code.copy")).to_have_text(re.compile(re.escape(BASE) + r"/microsoft/callback$"))
+    if not page.locator("#microsoft details[open]").count():
+        page.click("#microsoft summary")
     page.fill("input[name=client_id]", "not-a-client-id")
     page.fill("input[name=client_secret]", "x")
     page.click("details button[type=submit]")
@@ -922,7 +1234,7 @@ def test_settings_lists_the_scheduled_jobs(page):
     assert section.locator("h2").text_content() == "Scheduled jobs", section.locator("h2").text_content()
     assert section.locator("#jobs-where").inner_text().strip(), "it says where the jobs run"
     names = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.job)")
-    assert names == ["dashboard", "notifications", "teslamate"], names
+    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "teslamate"], names
     states = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.state)")
     assert set(states) <= {"never", "ok", "failed", "running"}, states
     assert "every hour" in section.locator('li[data-job="teslamate"]').inner_text()
@@ -964,6 +1276,20 @@ def test_folder_browser(page):
     expect(page.locator("h1")).to_contain_text("Folder for")
     expect(page.locator("form.new-folder input[name=name]")).to_be_visible()
     expect(page.locator("button:has-text('Use ')")).to_be_visible()
+    # Opening a folder and going back swaps the listing in place: a mark left on the window survives. Only the
+    # test folder is opened from the top of the drive; elsewhere, going up.
+    page.evaluate("window.samePage = true")
+    here, start = page.locator("p.here code").inner_text(), page.url
+    links = page.locator("ul.folder-list a")
+    link = links.filter(has_text="Up" if here != "/" else "Expenses test").first
+    expect(link).to_be_visible()
+    link.click()
+    expect(page.locator("p.here code")).not_to_have_text(here)
+    assert page.evaluate("window.samePage"), "opening a folder loaded a new page"
+    assert page.url != start
+    page.go_back()
+    expect(page.locator("p.here code")).to_have_text(here)
+    assert page.evaluate("window.samePage"), "going back loaded a new page"
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     shot(page, "folder-browser-phone")
 
@@ -992,6 +1318,8 @@ def cars_checks(page):
     page.goto(UI + "new")                                         # an odometer reading now comes from an expense
     page.select_option("select[name=car_id]", label=MARKER)
     page.wait_for_load_state("networkidle")                       # the odometer fills itself in on choosing a car
+    expect(page.locator("select[name=category_id] option", has_text="Charging")).to_be_disabled()   # a petrol car doesn't plug in
+    expect(page.locator("select[name=category_id] option", has_text="Fuel")).to_be_enabled()
     page.select_option("select[name=category_id]", label="Tyres")
     page.fill("input[name=amount]", "50")
     page.fill("input[name=vendor]", MARKER)
@@ -1411,19 +1739,31 @@ def fbt_checks(page):
     assert page.get_by_role("link", name=re.compile(r"FBT \d{4}–\d\d →")).count() == 1, "no link on to a year with data"
 
 
-def set_marginal_rate(page, value):
-    """Settings > Marginal tax rate. Blank means not entered."""
+def this_income_year():
+    from datetime import date
+    today = date.today()
+    return today.year if today.month >= 7 else today.year - 1
+
+
+def set_tax_year(page, bracket, medicare="not_exempt"):
+    """Settings > Cost after tax: this income year's bracket (by its first dollar; "" follows the year before) and
+    Medicare levy status. -> what they were before."""
+    year = this_income_year()
     page.goto(UI + "settings")
-    page.fill("input[name=marginal_tax_rate]", value)
+    pick, levy = (page.locator(f"select[name=tax_employee_{year}_{part}]") for part in ("bracket", "medicare"))
+    before = (pick.input_value(), levy.input_value())
+    pick.select_option(bracket)
+    levy.select_option(medicare)
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"msg=settings"))
+    return before
 
 
 def after_tax_dashboard_checks(page):
     """With a rate and a lease the dashboard has both after-tax panels, and they sit below the Kilometre pace row
     without covering it (a tall viewport: Grafana only draws the panels in view)."""
     car_id = re.search(r"/cars/(\d+)/", page.url).group(1)
-    wide = page.context.browser.new_context(viewport={"width": 1280, "height": 3000})
+    wide = page.context.browser.new_context(viewport={"width": 1280, "height": 3600})   # down to the after-tax TCO row
     graf = wide.new_page()
     try:
         for _ in range(12):      # Grafana re-reads the provisioned dashboard every 60 seconds
@@ -1436,32 +1776,34 @@ def after_tax_dashboard_checks(page):
         shot(graf, "after-tax-dashboard")
         expect(graf.get_by_text("Running costs after tax", exact=True).first).to_be_visible(timeout=30000)
         expect(graf.get_by_text("After tax by FBT year", exact=True).first).to_be_visible()
+        for title in ("After-tax cost by income year", "Household cost after tax", "Lease after tax by income year",
+                      "After tax by category and FBT year"):
+            expect(graf.get_by_text(title, exact=True).first).to_be_visible()
     finally:
         wide.close()
 
 
 def test_cost_after_tax(page):
-    """The marginal rate in Settings, "Paid from" on the form, the after-tax figure in the list and the After tax
-    part of the FBT year report. The rate is put back as it was, and the car (and its expense) deleted, at the end."""
-    page.goto(UI + "settings")
-    before = page.input_value("input[name=marginal_tax_rate]")
+    """This income year's tax bracket in Settings, "Paid from" on the form, the after-tax figure in the list and the
+    After tax part of the FBT year report. The year's choice is put back as it was, and the car (and its expense)
+    deleted, at the end."""
+    before = set_tax_year(page, "45001")                 # $45,001 - $135,000 (30%), not exempt: 32%
     try:
-        cost_after_tax_checks(page, before)
+        cost_after_tax_checks(page)
     finally:
         remove_marked(page)
-        set_marginal_rate(page, before)
+        set_tax_year(page, *before)
 
 
-def cost_after_tax_checks(page, before):
+def cost_after_tax_checks(page):
     from datetime import date, timedelta
     today = date.today()
-    set_marginal_rate(page, "34")
-    assert page.input_value("input[name=marginal_tax_rate]").startswith("34"), "the rate wasn't kept"
+    year = this_income_year()
+    assert page.input_value(f"select[name=tax_employee_{year}_bracket]") == "45001", "the bracket wasn't kept"
+    expect(page.locator("#tax-years")).to_contain_text("$45,001 – $135,000 (30%)")
     expect(page.locator("#ev-rates")).to_contain_text("FBT 2026–27")        # the ATO's rates are listed, as data
+    expect(page.locator("#ev-rates input")).to_have_count(0)                # and not edited here
     shot(page, "settings-after-tax")
-    page.fill("input[name=marginal_tax_rate]", "101")
-    page.click("button[type=submit].button")
-    expect(page.locator("#after-tax-settings .error")).to_contain_text("between 0 and 100")
     add_marked_car(page).get_by_role("link", name="Lease").click()
     page.click("#add-lease-top")
     page.locator("#f-financier").fill("Example Finance")
@@ -1485,7 +1827,7 @@ def cost_after_tax_checks(page, before):
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"msg=saved"))
     row = page.locator("tr", has_text=MARKER)
-    expect(row.locator("small.after-tax")).to_contain_text("$681.25 after tax")
+    expect(row.locator("small.after-tax")).to_contain_text("$700.00 after tax")
     expect(page.locator("#after-tax-total")).to_contain_text("after tax")
     shot(page, "list-after-tax")
     row.get_by_role("link", name="Edit").click()                           # paid personally: no after-tax figure
@@ -1501,16 +1843,14 @@ def cost_after_tax_checks(page, before):
     page.locator(".car", has_text=MARKER).get_by_role("link", name="Lease").click()
     page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
     after = page.locator("#fbt-after-tax")
-    expect(after.locator("#fbt-after-tax-lines")).to_contain_text("$681.25")
+    expect(after.locator("#fbt-after-tax-running")).to_contain_text("$700.00")
     expect(after.locator("#fbt-reimbursement")).to_contain_text("Not known")     # no odometer: never counted as nothing
     expect(after.locator("#fbt-after-tax-total")).to_contain_text("unavailable")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "sideways scroll on a phone"
     shot(page, "fbt-after-tax")
     after_tax_dashboard_checks(page)
-    set_marginal_rate(page, "")                                                  # no rate: pages say so, show nothing
-    page.goto(UI)
-    expect(page.locator("#no-tax-rate")).to_be_visible()
-    expect(page.locator("small.after-tax")).to_have_count(0)
+    # (With no year chosen at all the pages say so and show nothing: tests/test_after_tax.py. The dev stack may hold
+    # earlier years' choices, which a later year follows, so it isn't tried here.)
 
 
 def km_pace_checks(page, today, year):
@@ -1543,7 +1883,7 @@ def km_pace_checks(page, today, year):
     expect(page.locator("#lease-km-pace")).to_contain_text("0 km driven so far")
     shot(page, "km-pace-lease-phone")
     car_id = re.search(r"/cars/(\d+)/", report).group(1)
-    wide = page.context.browser.new_context(viewport={"width": 1280, "height": 3000})   # Grafana only draws the panels in view
+    wide = page.context.browser.new_context(viewport={"width": 1280, "height": 3600})   # Grafana only draws the panels in view
     graf = wide.new_page()
     for _ in range(12):      # Grafana re-reads the provisioned dashboard every 60 seconds: wait for the new panel
         graf.goto(GRAFANA + f"d/garagebooks-tco/cost-of-ownership?var-car_id={car_id}")
@@ -1601,7 +1941,9 @@ def reminder_checks(page):
     expect(page.get_by_label("Every (km)")).to_have_value("10000")
     shot(page, "reminders-add-phone")
     page.get_by_label("What is it for?").fill(title)
-    page.get_by_label("Category").select_option(label="Tyre rotation")
+    expect(page.get_by_label("Category")).to_have_value(                             # the standard one chose both
+        page.locator("#f-category_id option", has_text="Service").get_attribute("value"))
+    expect(page.locator("#f-service_item_id option:checked")).to_have_text("Tyre rotation")
     page.get_by_label("At this odometer reading (km)").fill("12800")
     page.get_by_label("Every (km)").fill("10000")
     page.get_by_label("Warn me this many days before").fill("-3")
@@ -1635,13 +1977,14 @@ def reminder_checks(page):
 
     page.goto(UI + "new")                                                             # the job is done: an expense for it
     page.select_option("select[name=car_id]", label=MARKER)
-    page.select_option("select[name=category_id]", label="Tyre rotation")
+    page.select_option("select[name=category_id]", label="Service")
+    page.locator("#service-fields label", has_text="Tyre rotation").locator("input").check()
     page.fill("input[name=amount]", "90")
     page.fill("input[name=vendor]", MARKER)
     page.fill("input[name=odometer_km]", "12,820")
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"/reminders\?msg=saved"))                           # the car has an open reminder: offered
-    expect(page.get_by_label(re.compile(title))).to_be_checked()                      # same category: ticked
+    expect(page.get_by_label(re.compile(title))).to_be_checked()                      # its service item is ticked
     shot(page, "reminders-offer-phone")
     page.get_by_role("button", name="Resolve ticked").click()
     page.wait_for_url(re.compile(r"msg=reminder_resolved_next"))
@@ -1659,6 +2002,79 @@ def reminder_checks(page):
     expect(page.locator(".reminder[data-status=upcoming]", has_text=title)).to_have_count(0)   # the next one went again
     expect(page.locator(".reminder[data-status=overdue]", has_text=title)).to_have_count(1)    # 12,820 is past 12,800
     expect(page.locator("#resolved .reminder", has_text=title)).to_have_count(0)
+
+
+def test_add_form_runs_without_the_teslamate_button(page):
+    """The Fill from TeslaMate button isn't drawn without a car TeslaMate tracks (or while TeslaMate isn't usable).
+    The form's script must carry on past that: reading a chosen PDF and the duplicate warning come after it."""
+    other = page.context.new_page()
+    errors = []
+    other.on("pageerror", lambda e: errors.append(str(e)))
+    other.add_init_script("new MutationObserver(() => { const b = document.getElementById('fill-odometer'); if (b) b.remove(); })"
+                          ".observe(document, {childList: true, subtree: true});")
+    try:
+        other.goto(UI + "new")
+        other.wait_for_load_state("networkidle")
+        expect(other.locator("#fill-odometer")).to_have_count(0)
+        assert not errors, errors
+    finally:
+        other.close()
+
+
+def test_fuel_receipt(page):
+    """A service station receipt fills the Add form, litres and price sit before the odometer, Use my location fills
+    the location (the browser's position is faked: this stack is plain HTTP), and all of it is kept."""
+    receipt = readable_pdf("SHELL PUMP #1 PREMIUM 95) Tj 0 -30 Td (40.00L @ $2.000/L 80.00) Tj 0 -30 Td (TOTAL $77.00) "
+                           "Tj 0 -30 Td (05/03/26 07:45")
+    pdf = [{"name": "receipt.pdf", "mimeType": "application/pdf", "buffer": receipt}]
+    page.goto(UI + "cars")
+    page.fill("#add-car input[name=name]", MARKER)
+    page.select_option("#add-car select[name=kind]", "ICE")
+    page.click("#add-car button[type=submit]")
+    page.wait_for_url(re.compile(r"msg=car_added"))
+    other = page.context.new_page()
+    other.add_init_script(
+        "Object.defineProperty(window, 'isSecureContext', {get: () => true});"
+        "Object.defineProperty(navigator, 'geolocation', {value: {getCurrentPosition: (ok) =>"
+        " ok({coords: {latitude: -30.123456, longitude: 150.654321, accuracy: 8}})}});")
+    try:
+        other.goto(UI + "new")
+        electric = other.locator("select[name=car_id] option[data-kind=BEV]")
+        if electric.count():                      # an electric car doesn't take fuel: the category stays unchosen
+            other.select_option("select[name=car_id]", electric.first.get_attribute("value"))
+            other.set_input_files("#invoice-file", files=pdf)
+            expect(other.locator("#prefill-hint")).to_contain_text("doesn't take fuel")
+            expect(other.locator("select[name=category_id]")).to_have_value("")
+            other.goto(UI + "new")
+        other.select_option("select[name=car_id]", label=MARKER)
+        other.set_input_files("#invoice-file", files=pdf)
+        expect(other.locator("input[name=litres]")).to_have_value("40.00")
+        expect(other.locator("input[name=unit_price]")).to_have_value("2.000")
+        expect(other.locator("input[name=amount]")).to_have_value("77.00")
+        expect(other.locator("input[name=date]")).to_have_value("2026-03-05")
+        expect(other.locator("input[name=time]")).to_have_value("07:45")
+        expect(other.locator("select[name=category_id] option:checked")).to_have_text("Fuel")
+        # This receipt has no address, so nothing is looked up and the current location is offered instead.
+        expect(other.locator("#location-hint")).to_contain_text("Use my location")
+        top = lambda name: other.locator(f"input[name={name}]").bounding_box()["y"]  # noqa: E731 - used twice, right here
+        assert top("litres") < top("odometer_km") < top("location")
+        other.click("#use-location")
+        expect(other.locator("input[name=location]")).to_have_value("-30.123456, 150.654321")
+        other.fill("input[name=odometer_km]", "61000")
+        expect(other.locator("#fuel-summary")).not_to_be_empty()
+        shot(other, "fuel-receipt-form")
+        other.fill("input[name=vendor]", MARKER)
+        other.fill("input[name=invoice_url]", INVOICE)
+        other.locator("input[name=invoice_file]").set_input_files([])
+        other.click("button[type=submit].button")
+        other.wait_for_url(re.compile(r"msg=saved"))
+        other.goto(UI)
+        other.locator(f"tr:has-text('{MARKER}') a:has-text('Edit')").first.click()
+        expect(other.locator("input[name=location]")).to_have_value("-30.123456, 150.654321")
+        expect(other.locator("input[name=unit_price]")).to_have_value("2.000")
+    finally:
+        other.close()
+        remove_marked(page)                       # the expense, then the car added for it
 
 
 def test_dashboard(page):
@@ -1799,11 +2215,97 @@ def test_list_with_a_claim_link_fits_a_phone(page):
         remove_marked(page)
 
 
+def test_real_onedrive_claim(page):
+    """An expense whose invoice is in the real OneDrive (the test folder only) is claimed with that file: the claim
+    page downloads it and previews through the stand-in connector, rather than asking for the file. Nothing is
+    submitted. The car, lease and expenses are removed at the end; the uploaded PDF stays in the test folder."""
+    from datetime import date
+    page.goto(UI + "storage")
+    if not page.locator("button:has-text('Disconnect')").count():
+        raise Skip("dev stack isn't connected to OneDrive (make onedrive-link)")
+    if not in_test_folder(page):
+        raise Skip(f"cars aren't pointed at /{TEST_FOLDER}, so nothing was written")
+    fake_connector(page)
+    try:
+        page.goto(UI + "new")                 # uploaded through a car whose folder is the test folder
+        page.set_input_files("input[name=invoice_file]", {
+            "name": "browser-test-claim.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n"})
+        page.wait_for_load_state("networkidle")
+        page.select_option("select[name=category_id]", label="Tyres")
+        page.fill("input[name=amount]", "371.94")
+        page.fill("input[name=vendor]", MARKER)
+        page.fill("input[name=invoice_url]", "")
+        page.click("button[type=submit].button")
+        page.wait_for_url(re.compile(r"msg=saved"), timeout=60000)
+        page.goto(UI)
+        link = page.locator("tbody tr", has_text=MARKER).locator("a[href^='https://']").first.get_attribute("href")
+        assert "onedrive" in link or "1drv" in link, f"not a OneDrive address: {link[:40]}"
+
+        add_claimable_expense(page, date.today())
+        page.goto(UI)
+        row = page.locator("tbody tr", has_text=MARKER).filter(has_text="$1,200.00")
+        row.locator("a:has-text('Edit')").first.click()
+        page.fill("input[name=invoice_url]", link)
+        page.click("button[type=submit].button")
+        page.wait_for_url(re.compile(r"msg=updated"))
+        page.goto(UI)
+        page.locator("tbody tr", has_text=MARKER).filter(has_text="$1,200.00").locator("a.claim-link").click()
+        expect(page.locator("#claim-preview")).to_contain_text("Claim $1200.00 for Tyres", timeout=60000)
+        body = page.locator("main").inner_text()
+        assert "only a link" not in body and "No invoice is attached" not in body, "the OneDrive invoice wasn't sent"
+        expect(page.get_by_role("button", name="Submit claim")).to_be_visible()
+        shot(page, "claim-preview-onedrive")
+    finally:
+        remove_marked(page)
+
+
 def sync_provider_history(page):
     """Press Sync provider history: it starts in the background, the page shows it running and reloads itself when done."""
     page.get_by_role("button", name="Sync provider history").click()
     page.wait_for_url(re.compile(r"msg=claims_sync_started"))
     expect(page.locator("#sync-running")).to_have_count(0, timeout=40000)
+
+
+def test_claim_renewal(page):
+    """A registration sent as a renewal request through the stand-in connector: the choice of who pays, the notice's
+    figures in view, the payment references following the category on the form, and the declaration to accept."""
+    from datetime import date
+    fake_connector(page)
+    try:
+        add_claimable_expense(page, date.today())
+        page.goto(UI)
+        page.locator("tbody tr", has_text=MARKER).get_by_role("link", name="Edit").click()
+        refs = page.locator("details.payment-refs")
+        expect(refs).to_be_hidden()                                       # tyres have none
+        page.select_option("select[name=category_id]", label="Registration")
+        expect(refs).to_be_visible()
+        refs.locator("summary").click()
+        page.fill("input[name=card_payment_ref]", "1111 2222 33")
+        page.fill("input[name=bpay_biller_code]", "12345")
+        page.fill("input[name=bpay_ref]", "9876 5432")
+        page.click("button[type=submit].button")
+        page.wait_for_url(re.compile(r"msg=updated"))
+        page.goto(UI)
+        page.locator("tbody tr", has_text=MARKER).locator("a.claim-link").click()
+        expect(page.locator("#claim-method")).to_be_visible()
+        page.get_by_role("link", name="Ask the provider to pay it").click()
+        expect(page.get_by_label("BPAY biller code")).to_have_value("12345")
+        expect(page.locator("#claim-declaration")).to_contain_text("Example declaration")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "sideways scroll on a phone"
+        shot(page, "claim-renewal")
+        page.get_by_role("button", name="Check again").click()            # without accepting: only checking
+        expect(page.locator("#claim-declaration")).to_be_visible()
+        page.get_by_label("I accept the declaration above").check()
+        page.get_by_role("button", name="Send renewal request").click()
+        page.wait_for_url(re.compile(r"msg=renewal_requested"))
+        expect(page.locator("tbody tr", has_text=MARKER).locator("a.claim-badge")).to_contain_text("Renewal requested")
+        page.locator("tbody tr", has_text=MARKER).get_by_role("link", name="Edit").click()
+        expect(page.locator("#claim-record")).to_contain_text("Renewal requested from")
+        page.once("dialog", lambda d: d.accept())
+        page.get_by_role("button", name="Remove claim record").click()
+        page.wait_for_url(re.compile(r"msg=claim_forgotten"))
+    finally:
+        remove_marked(page)
 
 
 def test_claims(page):
@@ -1937,15 +2439,21 @@ def main():
 
         step("form renders on a phone", test_form, page)
         step("odometer fills itself in", test_odometer_autofills, page)
+        step("the Add form works without the Fill from TeslaMate button", test_add_form_runs_without_the_teslamate_button, page)
+        step("fuel: a receipt fills the form, and the location is kept", test_fuel_receipt, page)
         step("odometer button uses the chosen date", test_odometer_button_for_past_date, page)
         step("a bad invoice link is explained, input kept", test_bad_link_is_explained, page)
         step("add, list, invoice link, edit, delete", test_add_list_edit_delete, page)
         step("delete can be cancelled", test_delete_can_be_cancelled, page)
         step("amount field works out sums", test_amount_calculator, page)
         step("payment calculator works out the true cost", test_payment_calculator, page)
+        step("aCar import previews without saving", test_acar_import_preview, page)
+        step("aCar import fits a phone and a desktop", test_acar_import_layout, page)
+        step("wheel ticks show only where they apply", test_wheel_ticks, page)
         step("list: tiles or rows, sorting, and back to the same view", test_list_toggle_sort_and_return, page)
         step("rows on a phone show whole dates, categories and amounts", test_rows_on_a_phone_show_whole_values, page)
         step("no sideways scroll on a phone", test_phone_layout_has_no_sideways_scroll, page)
+        step("categories: one Save, and a small delete button", test_categories_save_together_and_delete_is_a_small_button, page)
         step("cars: TeslaMate's are listed, one is added by hand, read and deleted", test_cars_page, page)
         step("cars: a car with no name is listed by make and model, bought and sold details", test_car_without_a_name, page)
         step("lease: add from a statement, see the figures, edit, delete", test_lease_page, page)
@@ -1957,9 +2465,12 @@ def main():
         step("FBT year report: taxable value, costs by pool, year links", test_fbt_report, page)
         step("cost after tax: the rate, Paid from, the list and the FBT year report", test_cost_after_tax, page)
         step("header stays tidy on a phone", test_header_stays_tidy_on_a_phone, page)
+        iphone = browser.new_context(**p.devices["iPhone 13"])
+        step("header menu on an iPhone 13", test_header_stays_tidy_on_a_phone, iphone.new_page())
         step("phone list shows amount, invoice and edit", test_list_shows_key_fields_on_a_phone, page)
         step("a Claim link in the list still fits a phone", test_list_with_a_claim_link_fits_a_phone, page)
         step("claims: preview, needed field, sign-in code, submit, status refresh, remove record", test_claims, page)
+        step("claims: a registration renewal request, its references and declaration", test_claim_renewal, page)
         step("settings: notifications address is kept secret, refused when bad, tested", test_notifications_settings, page)
         step("history page lists an add, an edit and a delete", test_history_page, page)
         step("a likely duplicate is asked about, then saved anyway", test_duplicate_is_asked_about_before_saving, page)
@@ -1972,6 +2483,7 @@ def main():
         step("Connect OneDrive goes to Microsoft", test_connect_reaches_microsoft, page)
         step("folder browser (read-only)", test_folder_browser, page)
         step("real upload to the OneDrive test folder", test_real_upload, page)
+        step("a claim sends an invoice kept in the real OneDrive", test_real_onedrive_claim, page)
         step("OneDrive file picker on the Add form", test_onedrive_picker, page)
         step("import page shows progress", test_import_page_shows_progress, page)
         # The built-in PDF viewer only exists in full Chromium, not the headless shell the rest uses.
@@ -1997,6 +2509,11 @@ def main():
         remove_marked(page)
         browser.close()
     print(f"\n{passed} passed, {len(failed)} failed, {len(skipped)} skipped")
+    if not ONLY:     # a run of one step leaves the list of the last full (or rerun) run as it was
+        with open(FAILED_FILE, "w", encoding="utf-8") as f:
+            f.writelines(f"{name}\n" for name in failed)
+    if failed:
+        print("Run only these again: make test-browser FAILED=1")
     sys.exit(1 if failed else 0)
 
 

@@ -12,7 +12,8 @@ import re
 import shutil
 import subprocess  # nosec B404 - runs poppler and tesseract, list arguments only
 import tempfile
-from datetime import date, datetime
+import calendar
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -79,6 +80,20 @@ def extract_text(pdf):
     log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d", method, len(text.strip()), ocr_pages,
               len(pdf), timer.ms)
     return text
+
+
+def _ocr(pdf, dpi, psm):
+    """One more OCR reading of a scan's first page, at another resolution and page layout. '' when it can't."""
+    if not (shutil.which("pdftoppm") and shutil.which("tesseract")):
+        return ""
+    scratch = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None  # nosec B108 - private TemporaryDirectory in the only writable place
+    with tempfile.TemporaryDirectory(prefix="tmexp-", dir=scratch) as tmp:
+        path = Path(tmp) / "in.pdf"
+        path.write_bytes(pdf)
+        stem = Path(tmp) / "page"
+        _run(["pdftoppm", "-r", str(dpi), "-gray", "-singlefile", "-png", str(path), str(stem)], OCR_TIMEOUT)
+        png = stem.with_suffix(".png")
+        return _run(["tesseract", str(png), "-", "--psm", str(psm)], OCR_TIMEOUT) if png.exists() else ""
 
 
 def _run(cmd, timeout):
@@ -203,6 +218,13 @@ def _option_figures(text):
     return options
 
 
+# A dealer's invoice for the car itself: "Drive away price", "Total payable", "Balance payable" (whole dollars
+# too). The largest wins, so a balance after a deposit never beats the price. A deposit line isn't one.
+PURCHASE_TOTAL = re.compile(
+    r"^\W*(?:total\s+(?:payable|price|vehicle\s+price|amount\s+payable)|drive[\s-]*away(?:\s+price)?|balance\s+(?:payable|due)"
+    r"|amount\s+payable)\b[^\d\n$]*(?:AUD\s*)?\$?\s*([\d,]+(?:\.\d{2})?)\s*$", re.I)
+
+
 def _amount(text, multi="max"):
     options = _option_figures(text)
     if options:      # the Settings choice decides, whatever other totals the document shows
@@ -211,6 +233,12 @@ def _amount(text, multi="max"):
     totals = []
     for line in text.splitlines():
         m = TOTAL_LINE.match(line.strip())
+        if m:
+            try:
+                totals.append(Decimal(m.group(1).replace(",", "")))
+            except InvalidOperation:
+                pass
+        m = PURCHASE_TOTAL.match(line.strip())
         if m:
             try:
                 totals.append(Decimal(m.group(1).replace(",", "")))
@@ -374,9 +402,369 @@ def _by_labels(text, field, labels):
     return ("one", next(iter(values))) if len(values) == 1 else ("many", None)
 
 
-def propose(folder, name, text, categories, learned=None, multi_amount=None):
+def service_items_in(text, names):
+    """The service items (by name, in the order of `names`'s first appearance in the text) the text mentions.
+    Whole words, any case; the longest names are matched first and removed, so 'Cabin air filter' doesn't also
+    tick 'Air filter'."""
+    low = text.lower()
+    found = []
+    for name in sorted(names, key=len, reverse=True):
+        pattern = re.compile(r"\b" + re.escape(name.lower()) + r"\b")
+        m = pattern.search(low)
+        if m:
+            found.append((m.start(), name))
+            low = pattern.sub(lambda hit: " " * len(hit.group(0)), low)
+    return [name for _, name in sorted(found)]
+
+
+# ---- a registration notice: the GST on its CTP part, and how to pay it ---------------------------------------
+
+_GST_AFTER = re.compile(r"\bGST\b([^\n]{0,90})", re.I)
+_EX_GST = re.compile(r"excl|\bex\.?\s+gst|before\s+gst", re.I)
+CARD_REF = re.compile(r"card\s+payment\s+ref(?:erence)?(?:\s+(?:no|number)\.?)?\s*:?\s*(\d+(?: \d+){0,5}|[A-Za-z0-9]{6,30})", re.I)
+BILLER = re.compile(r"biller\s+code\s*:?\s*(\d{3,8})", re.I)
+BPAY_REF = re.compile(r"\bref(?:erence)?(?:\s+(?:no|number)\.?)?\s*:?\s*(\d+(?: \d+){0,5})", re.I)
+
+
+_INCL_GST = re.compile(r"incl(?:uding|udes|usive\s+of)?\.?\s+GST\s+of\s+\$\s*([\d,]+\.\d{2})", re.I)
+
+
+def _gst_stated(text, total, multi):
+    """The GST a notice states (the CTP insurance part's): the figure after a 'GST' label, one per line. Two
+    figures on one line are 6 and 12 month options, chosen as the amount is. Never more than the total.
+    A CTP breakdown prints "Total CTP insurance premium $200.00 incl GST of $10.00 $400.00 incl GST of $20.00":
+    the figures after "incl GST of" are the GST (the premium beside them is not), so they come first."""
+    stated = []
+    for m in _INCL_GST.finditer(text):
+        figure = Decimal(m.group(1).replace(",", ""))
+        if figure not in stated:
+            stated.append(figure)
+    if stated:
+        gst = stated[0] if len(stated) == 1 else {"max": max, "min": min}.get(multi, lambda _: None)(stated)
+        return gst if gst is not None and (total is None or gst <= total) else None
+    for m in _GST_AFTER.finditer(text):
+        if _EX_GST.search(m.group(0)):
+            continue
+        figures = [Decimal(f.replace(",", "")) for f in re.findall(r"\$\s*([\d,]+\.\d{2})", m.group(1))]
+        if not figures:
+            continue
+        gst = figures[0] if len(figures) == 1 else {"max": max, "min": min}[multi](figures) if multi in ("max", "min") else None
+        if gst is not None and (total is None or gst <= total):
+            return gst
+    return None
+
+
+ONLINE_REF = re.compile(r"payment\s+reference\s+number[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*?\bref(?:erence)?\s*:\s*(\d+(?: \d+){0,5})", re.I)
+
+
+def _payment_references(text, multi="max"):
+    """-> (card payment reference, BPAY biller code, BPAY reference), each None when the notice has none. The online
+    payment reference is the "Ref:" under "Enter Payment Reference Number" (or after "card payment reference"). The
+    biller code follows "Biller Code:", and the BPAY reference the "Ref:" under it: one per 6 and 12 month option, chosen
+    as the amount is when they differ."""
+    card = CARD_REF.search(text) or ONLINE_REF.search(text)
+    biller = BILLER.search(text)
+    refs = []
+    if biller:
+        for m in BPAY_REF.finditer(text[biller.end():biller.end() + 200]):
+            if m.group(1) not in refs:
+                refs.append(m.group(1))
+    elif re.search(r"\bBPAY\b", text):
+        bpay = re.search(r"\bBPAY\b", text)
+        m = BPAY_REF.search(text[bpay.end():bpay.end() + 120])
+        refs = [m.group(1)] if m else []
+    ref = None
+    if refs:
+        ref = refs[0] if len(refs) == 1 else {"max": refs[-1], "min": refs[0]}.get(multi, refs[0])
+    return (card.group(1) if card else None, biller.group(1) if biller else None, ref)
+
+
+# ---- the car a purchase invoice describes ------------------------------------------------------------------
+
+_VIN_LABEL = re.compile(r"\b(?:VIN|chassis(?:\s+(?:no|number)\.?)?|vehicle\s+identification\s+number)\s*(?:/\s*chassis(?:\s+no\.?)?)?\s*[:#]?\s*"
+                        r"([A-HJ-NPR-Z0-9]{17})(?![A-Za-z0-9])", re.I)
+_BUILD_YEAR = re.compile(r"(?:year\s+of\s+manufacture|date\s+of\s+manufacture|manufactured|build\s+(?:date|year)|year\s+built)"
+                         r"\s*:?\s*(?:\d{1,2}[/ .-])?(\d{4})\b", re.I)
+_MODEL_YEAR = re.compile(r"\b(?:model\s+year|year)\s*:\s*(\d{4})\b", re.I)
+_BODY = re.compile(r"\bbody\s*(?:type|style)\s*:?\s*([A-Za-z][A-Za-z /-]{1,38}?)(?=\s{2,}|\n|$)", re.I)
+_MAKE = re.compile(r"\bmake\s*:\s*([A-Za-z][A-Za-z-]{1,29})", re.I)
+_MODEL = re.compile(r"\bmodel\s*:\s*(?!year)([A-Za-z0-9][A-Za-z0-9 -]{0,29}?)(?=\s{2,}|\n|$)", re.I)
+
+
+def _car_details(text):
+    """What a purchase invoice says about the car, as far as it says it: VIN, year built, model year, body
+    type, make and model. A plain 'Year' is the model year; manufacture and build dates are the year built."""
+    out = {}
+    for key, pattern, convert in (("vin", _VIN_LABEL, str.upper), ("build_year", _BUILD_YEAR, int), ("model_year", _MODEL_YEAR, int),
+                                  ("body_type", _BODY, str.strip), ("make", _MAKE, str.strip), ("model", _MODEL, str.strip)):
+        m = pattern.search(text)
+        if m:
+            out[key] = convert(m.group(1))
+    return out
+
+
+# ---- what a row can say beyond the basics: skip, notes, the period covered, the issuing authority -------
+
+# Words that make a document an invoice, receipt, notice or policy: without one (and without an amount) it
+# is probably a brochure or a covering letter, so the import row starts skipped.
+INVOICE_WORDS = re.compile(
+    r"\b(?:tax\s+invoice|invoice|receipt|total|amount\s+due|amount\s+payable|balance\s+(?:due|payable)|premium|renewal"
+    r"|notice|policy|certificate\s+of\s+insurance|statement|quote|payable)\b", re.I)
+
+
+def _looks_like_an_invoice(text, name):
+    return bool(INVOICE_WORDS.search(text) or INVOICE_WORDS.search(name))
+
+
+# What an insurer's endorsement or a refund says, as short notes: the first match of each, in this order.
+_NOTE_RULES = (
+    (re.compile(r"change\s+of\s+address", re.I), "Change of address"),
+    (re.compile(r"additional\s+premium", re.I), "Additional premium"),
+    (re.compile(r"(?:refund|return)\s+of\s+premium|premium\s+refund", re.I), "Refund of premium"),
+    (re.compile(r"policy\s+(?:change|amendment)|endorsement", re.I), "Policy change"),
+)
+_MONTHS = re.compile(r"\b(\d{1,2})\s+months?\b", re.I)
+_DATE_ANY = re.compile(_DATE_VALUE)
+
+
+def _find_dates(text, limit=2):
+    """Up to `limit` dates in `text`, in order."""
+    found = []
+    for m in _DATE_ANY.finditer(text):
+        got = (_valid(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m.group(1)
+               else _parse_date(f"{m.group(4)} {m.group(5)} {m.group(6)}"))
+        if got:
+            found.append(got)
+        if len(found) == limit:
+            break
+    return found
+
+
+def _after(text, pattern, span=90):
+    """The text just after the first match of `pattern` (a few words and dates' worth), or ''."""
+    m = re.search(pattern, text, re.I)
+    return text[m.end():m.end() + span] if m else ""
+
+
+def _add_months(day, months):
+    index = day.year * 12 + day.month - 1 + months
+    year, month = divmod(index, 12)
+    return date(year, month + 1, min(day.day, calendar.monthrange(year, month + 1)[1]))
+
+
+def _registration_months(text, multi):
+    """The months a registration notice covers: its 'Registration period' line, or the 6 and 12 month options
+    on the 'Amount due' line (the Settings choice picks one, as it does for the amount)."""
+    for pattern in (r"registration\s+period\b", r"\bamount\s+due\b"):
+        # Every place the label appears: a header's "Amount due" has only the total, with no months.
+        for m in re.finditer(pattern, text, re.I):
+            figures = sorted({int(n) for n in _MONTHS.findall(text[m.end():m.end() + 200].split("\n")[0])})
+            if len(figures) == 1:
+                return figures[0]
+            if len(figures) > 1:
+                return {"max": figures[-1], "min": figures[0]}.get(multi)
+    return None
+
+
+def _period(text, category, multi):
+    """-> (start, end) of the insurance or registration period the document covers; either may be None."""
+    both = _find_dates(_after(text, r"period\s+of\s+insurance\s*:?\s*(?:from)?|(?:registration|policy)\s+period\s*:?\s*(?:from)?"))
+    start = end = None
+    if len(both) >= 2:
+        start, end = both[0], both[1]
+    else:
+        begins = _find_dates(_after(text, r"policy\s+(?:start|effective|commencement)(?:\s+date)?\s*:?", 40), 1)
+        ends = _find_dates(_after(text, r"policy\s+(?:end|expiry|finish)(?:\s+date)?\s*:?", 40), 1)
+        start, end = begins[0] if begins else None, ends[0] if ends else None
+    if end is None:
+        # The first "expiry date" with a date on its line: a notice also uses the words in its instructions.
+        found = (_find_dates(text[m.end():m.end() + 70].split("\n")[0], 2)
+                 for m in re.finditer(r"(?:registration\s+)?expiry\s+date\s*:?\s*", text, re.I))
+        expiries = next((dates for dates in found if dates), [])
+        if len(expiries) == 1:
+            end = expiries[0]
+        elif len(expiries) == 2 and multi in ("max", "min"):
+            end = max(expiries) if multi == "max" else min(expiries)
+    if start is None and end is not None and (category or "").lower() == "registration":
+        months = _registration_months(text, multi)
+        if months:
+            start = _add_months(end, -months) + timedelta(days=1)
+    if start and end and end < start:
+        return None, None
+    return start, end
+
+
+def _notes(text, category, multi):
+    """Short notes a row can fill in: what an insurance endorsement changes, a refund, the months a
+    registration covers. '' when nothing can be read easily."""
+    notes = [label for pattern, label in _NOTE_RULES if pattern.search(text)]
+    if re.search(r"\brefund\b", text, re.I) and not any("efund" in n for n in notes):
+        notes.append("Refund")
+    if (category or "").lower() == "registration":
+        months = _registration_months(text, multi)
+        if months:
+            notes.insert(0, f"{months} months registration")
+    return "; ".join(n if i == 0 else n[:1].lower() + n[1:] for i, n in enumerate(notes))
+
+
+# The authority that issues a registration notice: the vendor is that, not the CTP insurer the notice names.
+_AUTHORITY_WORDS = {"of", "and", "for", "the"}
+AUTHORITY = re.compile(r"\b(Department\s+of\s+[A-Z][\w&']*(?:\s+[\w&']+){0,6}|Transport\s+for\s+[A-Z][\w]*|VicRoads"
+                       r"|Service\s+NSW|Main\s+Roads\s+Western\s+Australia|Registration\s+Services)")
+
+
+def _authority(text):
+    for column in re.split(r"\s{2,}|\n", text):
+        m = AUTHORITY.match(column.strip())
+        if m:
+            words = []
+            for word in m.group(1).split():
+                if word[0].isupper() or word.lower() in _AUTHORITY_WORDS:
+                    words.append(word)
+                else:
+                    break
+            while words and words[-1].lower() in _AUTHORITY_WORDS:
+                words.pop()
+            return " ".join(words)[:100]
+    return None
+
+
+# ---- a fuel receipt ----------------------------------------------------------
+
+FUEL_BRANDS = ("7-Eleven", "Ampol", "BP", "Caltex", "Costco", "Liberty", "Metro Petroleum", "Mobil", "OTR", "Pearl Energy",
+               "Puma", "Reddy Express", "Shell", "Speedway", "United")
+_PUMP = re.compile(r"\bPUMP\b\s*[#:]?\s*\w?\d", re.I)
+_GRADE = re.compile(r"\b(?:unleaded|ulp|diesel|e10|e85|autogas|lpg|[up](?:91|95|98)|premi\w{1,3}\s*9[1-8])\b", re.I)
+# The pump's line, "40.00L @ $2.000/L", as OCR reads it too: a comma for the point, the L as a 1, junk for the @.
+_PUMP_LINE = re.compile(r"(?<![\d.,])(\d{1,3}[.,]\d{2,3})\s?(?:L|l|1(?=\s)|litres?\b)[^\d$\n]{0,8}\$\s?(\d[.,]\s?[\dB]{3})")
+_PUMP_LINE_CENTS = re.compile(r"(?<![\d.,])(\d{1,3}[.,]\d{2,3})\s?(?:L|l|1(?=\s)|litres?\b)[^\d$\n]{0,8}(\d{2,3}[.,]\d)\s?(?:c|¢)\s?/\s?L", re.I)
+_ANY_FIGURE = re.compile(r"(?<![\d.,])(\d{1,4}\.\d{2})(?!\d)")
+_RECEIPT_STAMP = re.compile(r"(?<!\d)(\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}))\s+(\d{1,2})[:\-](\d{2})(?!\d)"
+                            r"|(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?\s+(\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}))(?!\d)")
+# Other ways to read a scan, tried in turn until the pump's line adds up: (dots per inch, tesseract page layout).
+_REREADS = ((350, 6), (200, 4), (400, 6))
+
+
+def fuel_figures(text):
+    """-> (litres, price per litre in dollars) from a pump's line, or None. Only figures that multiply out to
+    an amount printed somewhere in `text` (within 2 cents) are believed: a misread digit gives no answer."""
+    printed = {Decimal(f) for f in _ANY_FIGURE.findall(text.replace(",", "."))}
+    for pattern, scale in ((_PUMP_LINE, 1), (_PUMP_LINE_CENTS, 100)):
+        for m in pattern.finditer(text):
+            litres = Decimal(m.group(1).replace(",", "."))
+            price = Decimal(m.group(2).replace(",", ".").replace(" ", "").replace("B", "8")) / scale
+            cost = litres * price
+            if cost >= 1 and any(abs(cost - figure) <= Decimal("0.02") for figure in printed):
+                return litres.quantize(Decimal("0.01")), price.quantize(Decimal("0.001"))
+    return None
+
+
+def _fuel_brand(text):
+    head = "\n".join([line for line in text.splitlines() if line.strip()][:6])
+    return next((b for b in FUEL_BRANDS if re.search(r"(?<![\w-])" + re.escape(b) + r"(?![\w-])", head, re.I)), None)
+
+
+def _is_fuel_receipt(text):
+    """A service station's receipt: a pump number with a grade or a brand, or a grade from a known brand.
+    A grade or "5.00L" alone isn't one: a service invoice names those too."""
+    brand, grade, pump = _fuel_brand(text), _GRADE.search(text), _PUMP.search(text)
+    return bool((pump and (grade or brand)) or (grade and brand))
+
+
+# A station's street, suburb, state and postcode, as a till's heading or its card slip prints them.
+_STATES = "QLD|OLD|NSW|VIC|SA|WA|TAS|NT|ACT"              # OCR reads QLD as OLD
+_STREET = re.compile(r"(?<![\w/.-])(\d{1,5}[A-Za-z]?(?:[-/]\d{1,5})?[ \t]+(?:[A-Z][A-Za-z'\-]{1,20}[ \t]+){1,4}?"
+                     r"(?:Road|Rd|Street|St|Avenue|Ave|Highway|Hwy|Drive|Dr|Parade|Pde|Terrace|Tce|Boulevard|Blvd|Way|Lane|Court|Ct"
+                     r"|Place|Pl|Crescent|Cres|Esplanade|Circuit|Motorway)\b)", re.I)
+_SUBURB = r"([A-Za-z][A-Za-z']+(?:[ \t][A-Za-z][A-Za-z']+){0,3}?)"
+_SUBURB_STATE = re.compile(rf"^\W*{_SUBURB},?[ \t]+({_STATES})(?:[ \t]+(\d{{4}}))?\W*$", re.M | re.I)
+_SAME_LINE = re.compile(rf"^[ \t]*,[ \t]*{_SUBURB},?[ \t]+({_STATES})\b(?:[ \t]+(\d{{4}}))?", re.I)
+# "10000 Exampleton  PH: 07 0000 0000": a store number, the suburb, then the phone.
+_BEFORE_PHONE = re.compile(rf"^\W*(?:\d{{3,6}}[ \t|]+)?{_SUBURB}[ \t]+(?:PH|Phone|Tel)\b", re.M | re.I)
+_HEADING_LINES = 10
+_NEW_READING = "\x1e"                                     # between one reading of a scan and the next
+_ADDRESS_SIGN = re.compile(r"\bP[Hhi]:")
+
+
+def station_queries(text):
+    """The fuel station's address as lookups to try, best first ("12 Example Road, Suburb, QLD 4000"), from
+    one or more readings of its receipt. Only for a fuel receipt, only a street from its heading, and only with
+    a suburb: a street's name alone could be anywhere. [] otherwise."""
+    if not _is_fuel_receipt(text):
+        return []
+    streets, places = {}, {}                  # value -> [how often read, how it was read: lower is surer]
+
+    def note(found, value, rank):
+        seen = found.setdefault(value.lower(), [0, rank, value])
+        seen[0] += 1
+        seen[1] = min(seen[1], rank)
+
+    # Each reading has its own heading: its first few lines.
+    for line in (line for reading in text.split(_NEW_READING)
+                 for line in [x for x in reading.splitlines() if x.strip()][:_HEADING_LINES]):
+        m = _STREET.search(line)
+        if m:
+            same = _SAME_LINE.match(line[m.end():])
+            street = " ".join(m.group(1).split())
+            note(streets, street, 0)
+            if same:
+                note(places, _place(*same.groups()), 0)
+    for m in _SUBURB_STATE.finditer(text):
+        note(places, _place(*m.groups()), 1)
+    states = [_place("", s, None).strip(", ") for _, s, _ in (m.groups() for m in _SUBURB_STATE.finditer(text))]
+    for m in _BEFORE_PHONE.finditer(text):
+        note(places, ", ".join([_title(m.group(1)), *states[:1]]), 2)
+    best = lambda found: [v[2] for v in sorted(found.values(), key=lambda v: (-v[0], v[1]))]  # noqa: E731 - used twice, right here
+    pairs = sorted(((i + j, i, f"{street}, {place}") for i, street in enumerate(best(streets))
+                    for j, place in enumerate(best(places))))
+    return [query for _, _, query in pairs]
+
+
+def _title(suburb):
+    return " ".join(w.capitalize() for w in suburb.split())
+
+
+def _place(suburb, state, postcode):
+    state = "QLD" if state.upper() == "OLD" else state.upper()
+    return f"{_title(suburb)}, {state}" + (f" {postcode}" if postcode else "")
+
+
+def reread_fuel(pdf, text):
+    """More OCR text for a fuel receipt whose pump line or station address couldn't be made out of `text`:
+    other readings of the scan, until the litres and price add up and there is an address. '' for any other
+    document, and when there is nothing to add. Only fuel_figures and station_queries read it: the amount, date
+    and the rest stay as the first reading had them."""
+    def done(read):
+        # An address is only worth reading again for when the receipt shows signs of having one.
+        sought = _ADDRESS_SIGN.search(read) or _STREET.search(read) or _SUBURB_STATE.search(read)
+        return fuel_figures(read) and (station_queries(read) or not sought)
+
+    if not _is_fuel_receipt(text) or done(text):
+        return ""
+    extra = ""
+    for dpi, psm in _REREADS:
+        extra += _NEW_READING + _ocr(pdf, dpi, psm)
+        if done(text + extra):
+            break
+    return extra
+
+
+def _receipt_stamp(text):
+    """-> (date, "HH:MM") of the first date printed beside a time, as a till prints them; (None, None)."""
+    for m in _RECEIPT_STAMP.finditer(text):
+        day, hour, minute = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(6), m.group(4), m.group(5))
+        when = _parse_date(day)
+        # "05/03/26" also parses as the year 26 with %Y, so a year this century is asked for.
+        if when and when.year >= 2000 and int(hour) < 24 and int(minute) < 60:
+            return when, f"{int(hour):02d}:{minute}"
+    return None, None
+
+
+def propose(folder, name, text, categories, learned=None, multi_amount=None, fuel_category=None, fuel_text=""):
     """-> {date, category, vendor, amount, odometer_km, missing}. `missing` names the
-    required fields (date, category, amount) that couldn't be worked out. `learned` is
+    required fields (date, category, amount) that couldn't be worked out. A fuel receipt also gives time,
+    litres and unit_price, and is put in `fuel_category` (the category that records litres); `fuel_text` is
+    reread_fuel's extra readings of it. `learned` is
     {"labels": {field: {label}}, "vendors": {vendor lower-case: category}}: what the
     owner's earlier corrections taught (see db.learned)."""
     labels = (learned or {}).get("labels", {})
@@ -387,11 +775,15 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None):
 
     # The PDF is trusted over its file name (which is often arbitrary); the name is the fallback.
     # Date: a label the owner taught, then the built-in text rules, then the file name.
+    fuel_receipt = _is_fuel_receipt(text)
+    stamp, at = _receipt_stamp(text) if fuel_receipt else (None, None)
+    figures = fuel_figures(text + "\n" + fuel_text) if fuel_receipt else None
+
     kind, value = learned_value("date")
     if kind != "none":
         when = value                       # a learned label that finds several dates leaves it blank
     else:
-        when = _date_from_text(text) or _date_from_filename(name)
+        when = stamp or _date_from_text(text) or _date_from_filename(name)
 
     kind, amount = learned_value("amount")
     if kind == "none":
@@ -406,17 +798,68 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None):
 
     # Vendor: the PDF's trading name or company; the file name's "Category - Vendor" only as a fallback.
     named = _category_in(name, categories)
-    vendor = _vendor_from_text(text)
+    # A service station is known by its brand, not the company that runs it.
+    vendor = (_fuel_brand(text) if fuel_receipt else None) or _vendor_from_text(text)
     # Category: the vendor the owner has taught, then the folder they filed it in, then what the PDF
     # keeps naming, and only then the file name.
     category = vendors.get(vendor.lower()) if vendor else None
     if category not in categories:
         category = None
-    category = (category or _category_in(folder, categories) or _category_from_text(text, categories) or named)
+    category = (category or (fuel_category if fuel_receipt and fuel_category in categories else None)
+                or _category_in(folder, categories) or _category_from_text(text, categories) or named)
     # The file name's vendor is a last resort, and only while the file name isn't contradicted by the PDF.
     if vendor is None and named and category == named:
         vendor = _filename_vendor(name, named)
 
-    out = {"date": when, "category": category, "vendor": vendor, "amount": amount, "odometer_km": odometer}
+    registration = (category or "").lower() == "registration"
+    if registration:
+        vendor = _authority(text) or vendor
+    start, end = _period(text, category, multi_amount or "max")
+    gst = _gst_stated(text, amount, multi_amount or "max") if registration else None
+    card_ref, biller, bpay_ref = _payment_references(text, multi_amount or "max") if registration else (None, None, None)
+    out = {"time": at if when == stamp else None,
+           "litres": figures[0] if figures else None, "unit_price": figures[1] if figures else None,
+           "date": when, "category": category, "vendor": vendor, "amount": amount, "odometer_km": odometer,
+           "car_details": _car_details(text),
+           "gst_amount": gst, "card_payment_ref": card_ref, "bpay_biller_code": biller, "bpay_ref": bpay_ref,
+           "period_start": start, "period_end": end, "notes": _notes(text, category, multi_amount or "max"),
+           # Readable, yet no amount and nothing that reads as an invoice: a brochure, say. A scan with no text
+           # at all is not suggested for skipping: nobody can tell what it is.
+           "suggest_skip": bool(text.strip()) and amount is None and not _looks_like_an_invoice(text, name)}
     out["missing"] = [f for f in ("date", "category", "amount") if out[f] is None]
     return out
+
+
+# ---- refunds (an email or credit note that gives money back) ---------------------
+
+# In a subject line: the email is about money coming back. "refund policy" is about something else.
+_REFUND_SUBJECT = re.compile(r"\b(?:refund(?:ed|s)?(?!\s+polic)|credit\s+(?:note|memo)|reversal|reimburse(?:d|ment)?)\b", re.I)
+# In the text: words that only a refund says, not the small print of an invoice ("our refund policy").
+_REFUND_TEXT = re.compile(
+    r"\bwe(?:'ve|\s+have)\s+(?:issued\s+a\s+)?refund(?:ed)?\b|\b(?:has|have)\s+been\s+refunded\b|\byour\s+refund\b"
+    r"|\brefund\s+(?:amount|total|of)\b|\btotal\s+refunded\b|^\W*credit\s+(?:note|memo)\b", re.I | re.M)
+REFUND_AMOUNT = re.compile(
+    r"\b(?:refund(?:ed)?|credit(?:ed)?)(?:\s+(?:amount|total|of))?\b[^\n$\d]{0,40}?\$\s*([\d,]+\.\d{2})", re.I)
+
+
+def is_refund(subject, text):
+    """Does this email (its subject and text) or document give money back rather than ask for it?"""
+    return bool(_REFUND_SUBJECT.search(subject or "") or _REFUND_TEXT.search(text or ""))
+
+
+# The figure on a line of its own with the word on the next ("$1,234.50" then "Refunded 12 Feb 2026"), as an
+# insurer's refund email lays it out. A blank line may come between them.
+REFUND_FIGURE_ABOVE = re.compile(r"\$\s*([\d,]+\.\d{2})[ \t]*\n(?:[ \t]*\n)?[ \t]*(?:refunded|refund\s+amount)\b", re.I)
+
+
+def refund_amount(text):
+    """The figure beside "refunded", "refund amount", "credited" and the like, or on the line above
+    "Refunded". -> Decimal or None."""
+    text = (text or "").replace("\r\n", "\n")
+    found = [m for pattern in (REFUND_AMOUNT, REFUND_FIGURE_ABOVE) for m in pattern.finditer(text)]
+    for m in sorted(found, key=lambda m: m.start()):
+        try:
+            return Decimal(m.group(1).replace(",", ""))
+        except InvalidOperation:
+            continue
+    return None

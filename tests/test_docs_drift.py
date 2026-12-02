@@ -30,4 +30,6 @@ def test_every_dev_command_is_documented():
     commands = set(re.findall(r"^\s{4}([a-z][a-z-]+)\)", case, re.M))
     assert commands, "dev.sh's command list moved; update this test"
     documented = (DOCS / "development.md").read_text() + (ROOT / "CLAUDE.md").read_text()
-    assert [c for c in sorted(commands) if f"dev.sh {c}" not in documented] == []
+    # `screenshots` is `make demo-screenshots`; `auto-prune` has an -on and an -off target.
+    targets = {"screenshots": "demo-screenshots"}
+    assert [c for c in sorted(commands) if f"make {targets.get(c, c)}" not in documented] == []

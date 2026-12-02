@@ -21,7 +21,7 @@ import pytest
 from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, onedrive
+from garagebooks import create_app, drivestore, onedrive
 from tests.test_app import ORIGIN, form, rows
 from tests.test_validation import PDF
 
@@ -29,8 +29,10 @@ KEY = Fernet.generate_key().decode()
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 SECRET = "s3cret~value"
 WEB_URL = "https://onedrive.live.com/?id=FILE1"
-CALLBACK = "http://localhost/onedrive/callback"
+CALLBACK = "http://localhost/microsoft/callback"
 FILE_DOWNLOAD = "https://cdn.example.com/F1"
+SHARED_LINK = "https://1drv.ms/b/s!SHARED"        # a sharing link to F1, which Graph's shares lookup finds
+F1_META = {"id": "F1", "name": "receipt.pdf", "size": len(PDF), "file": {}, "@microsoft.graph.downloadUrl": FILE_DOWNLOAD}
 
 # A small drive: root -> Cars -> Test car -> Invoices
 FOLDERS = {
@@ -57,6 +59,15 @@ def with_children(key):
     return {**item(key), "children": [item(k) for k in CHILDREN[key]] + files}
 
 
+def drive_delta(query):
+    """The whole drive as delta gives it; with its delta link, everything again (re-applying changes nothing)."""
+    everything = [{**item(k), "parentReference": {"id": FOLDERS[k]["parent"]}} for k in FOLDERS]
+    everything[0] = {"id": "ROOT", "name": "root", "folder": {}, "root": {}}
+    everything.append({"id": "F1", "name": "receipt.pdf", "file": {}, "size": 10,
+                       "webUrl": "https://onedrive.live.com/?id=F1", "parentReference": {"id": "TESTCAR"}})
+    return {"value": everything, "@odata.deltaLink": f"{onedrive.GRAPH}/me/drive/root/delta?token=since"}
+
+
 class FakeMicrosoft:
     """Just enough of the Microsoft identity platform and Graph for the app."""
 
@@ -68,6 +79,7 @@ class FakeMicrosoft:
         self.expires_in = 3600
         self.challenge = None
         self.created = []
+        self.callback = CALLBACK      # the redirect URI the sign-in must come back to
 
     def __call__(self, method, url, data=None, headers=None, raw=False):
         headers = headers or {}
@@ -80,7 +92,7 @@ class FakeMicrosoft:
             if grant == "authorization_code":
                 if form["code"] != ["AUTH-CODE"]:
                     return 400, {"error": "invalid_grant", "error_description": "bad code"}
-                assert form["redirect_uri"] == [CALLBACK]
+                assert form["redirect_uri"] == [self.callback]
                 verifier = form["code_verifier"][0].encode()
                 expected = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
                 assert expected == self.challenge, "PKCE verifier doesn't match the challenge"
@@ -94,6 +106,8 @@ class FakeMicrosoft:
         if url == FILE_DOWNLOAD:                      # the CDN address: no bearer token goes with it
             return 200, PDF
         assert headers["Authorization"].startswith("Bearer AT-")
+        if method == "GET" and path.endswith("/me/drive/root/delta"):
+            return 200, drive_delta(urlparse(url).query)
         if method == "GET" and path.endswith("/me/drive"):
             return 200, {"owner": {"user": {"displayName": "Test Owner"}}}
         if method == "GET" and path.endswith("/children"):
@@ -105,7 +119,11 @@ class FakeMicrosoft:
         if method == "GET" and path.endswith("/me/drive/root"):
             return 200, with_children("ROOT") if expand else item("ROOT")
         if method == "GET" and path.endswith("/me/drive/items/F1"):
-            return 200, {"id": "F1", "size": len(PDF), "@microsoft.graph.downloadUrl": FILE_DOWNLOAD}
+            return 200, F1_META
+        if method == "GET" and path.startswith("/v1.0/shares/u!") and path.endswith("/driveItem"):
+            shared = path.split("/shares/u!")[1].split("/")[0]
+            url = base64.urlsafe_b64decode(shared + "=" * (-len(shared) % 4)).decode()
+            return (200, F1_META) if url == SHARED_LINK else (404, {"error": {"code": "itemNotFound"}})
         if method == "GET" and "/me/drive/items/" in path:
             key = path.rsplit("/", 1)[1]
             if key not in FOLDERS:
@@ -149,6 +167,7 @@ def ms():
 def app_for(pg, admin, monkeypatch):
     monkeypatch.delenv("BASE_PATH", raising=False)
     monkeypatch.setenv("APP_TZ", "Australia/Brisbane")
+    monkeypatch.setattr(drivestore, "in_background", lambda work: work())
 
     def make(transport, key=KEY, icon_fetch=None):
         if key is None:
@@ -190,7 +209,7 @@ def start_sign_in(client, ms):
 def sign_in(client, ms):
     save_credentials(client)
     q = start_sign_in(client, ms)
-    resp = client.get(f"/onedrive/callback?code=AUTH-CODE&state={q['state']}")
+    resp = client.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}")
     assert resp.status_code == 303 and "msg=connected" in resp.headers["Location"]
 
 
@@ -210,6 +229,49 @@ def with_pdf(data, content=PDF, name="invoice.pdf"):
 
 def account(admin):
     return admin.execute("SELECT * FROM garagebooks.onedrive_account").fetchone()
+
+
+# ---- the Microsoft account: one registration for OneDrive and the mailbox ----------
+
+OLD_CALLBACK = "http://localhost/onedrive/callback"
+
+
+def test_the_registration_is_a_microsoft_account_card(client):
+    page = client.get("/storage").data.decode()
+    card = page.split('id="microsoft"', 1)[1].split("</section>", 1)[0]
+    assert "<h2>Microsoft account</h2>" in card or "Microsoft account</h2>" in card
+    assert 'name="client_secret"' in card and CALLBACK in card
+    assert "OneDrive and the Outlook mailbox" in card
+
+
+def test_new_registration_signs_in_at_the_microsoft_address(client, ms, admin):
+    save_credentials(client)
+    assert account(admin)["callback"] == "microsoft"
+    q = start_sign_in(client, ms)
+    assert q["redirect_uri"] == CALLBACK
+    resp = client.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}")
+    assert resp.status_code == 303 and "msg=connected" in resp.headers["Location"]
+
+
+def test_registration_saved_before_keeps_the_onedrive_address(client, ms, admin):
+    """An installation registered before the address moved keeps working without touching Microsoft."""
+    save_credentials(client)
+    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
+    page = client.get("/storage").data.decode()
+    assert OLD_CALLBACK in page and CALLBACK in page        # the one in use, and the one to move to
+    ms.callback = OLD_CALLBACK
+    q = start_sign_in(client, ms)
+    assert q["redirect_uri"] == OLD_CALLBACK
+    resp = client.get(f"/onedrive/callback?code=AUTH-CODE&state={q['state']}")
+    assert resp.status_code == 303 and "msg=connected" in resp.headers["Location"]
+
+
+def test_saving_the_registration_again_moves_to_the_new_address(client, ms, admin):
+    save_credentials(client)
+    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
+    save_credentials(client)
+    assert account(admin)["callback"] == "microsoft"
+    assert OLD_CALLBACK not in client.get("/storage").data.decode()
 
 
 # ---- not configured -------------------------------------------------------------
@@ -244,7 +306,7 @@ def test_redirect_uri_follows_the_proxy(app_for, ms, monkeypatch):
     c = app_for(ms)
     page = c.get("/expenses/storage", headers={"X-Forwarded-Proto": "https",
                                                 "X-Forwarded-Host": "cars.example.org"}).data.decode()
-    assert "https://cars.example.org/expenses/onedrive/callback" in page
+    assert "https://cars.example.org/expenses/microsoft/callback" in page
 
 
 def test_credentials_are_validated_and_secret_encrypted(client, admin):
@@ -284,7 +346,7 @@ def test_web_sign_in(client, ms, admin):
     assert q["response_type"] == "code" and q["code_challenge_method"] == "S256"
     assert "offline_access" in q["scope"] and "Files.ReadWrite" in q["scope"]
     assert len(q["state"]) >= 32
-    resp = client.get(f"/onedrive/callback?code=AUTH-CODE&state={q['state']}", follow_redirects=True)
+    resp = client.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}", follow_redirects=True)
     assert b"Connected as <strong>Test Owner</strong>" in resp.data
     row = account(admin)
     assert row["account"] == "Test Owner" and row["auth_state"] is None
@@ -295,7 +357,7 @@ def test_web_sign_in(client, ms, admin):
 def test_callback_with_wrong_state_is_refused(client, ms, admin):
     save_credentials(client)
     start_sign_in(client, ms)
-    resp = client.get("/onedrive/callback?code=AUTH-CODE&state=forged")
+    resp = client.get("/microsoft/callback?code=AUTH-CODE&state=forged")
     assert resp.status_code == 400 and account(admin)["refresh_token"] is None
 
 
@@ -305,19 +367,19 @@ def test_callback_from_another_browser_is_refused(client, app_for, ms, admin):
     save_credentials(client)
     q = start_sign_in(client, ms)
     other = app_for(ms)
-    resp = other.get(f"/onedrive/callback?code=AUTH-CODE&state={q['state']}")
+    resp = other.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}")
     assert resp.status_code == 400 and account(admin)["refresh_token"] is None
 
 
 def test_callback_without_starting_is_refused(client, ms):
     save_credentials(client)
-    assert client.get("/onedrive/callback?code=AUTH-CODE&state=x").status_code == 400
+    assert client.get("/microsoft/callback?code=AUTH-CODE&state=x").status_code == 400
 
 
 def test_sign_in_cancelled_at_microsoft(client, ms, admin):
     save_credentials(client)
     q = start_sign_in(client, ms)
-    resp = client.get(f"/onedrive/callback?error=access_denied&error_description=User+cancelled&state={q['state']}")
+    resp = client.get(f"/microsoft/callback?error=access_denied&error_description=User+cancelled&state={q['state']}")
     assert resp.status_code == 400 and b"User cancelled" in resp.data
     assert account(admin)["refresh_token"] is None
 
@@ -350,6 +412,22 @@ def test_browse_and_choose_folder(client, ms, admin):
     assert admin.execute("SELECT car_id, folder_id, folder_path FROM garagebooks.car_folder").fetchall() == [
         {"car_id": 1, "folder_id": "INV", "folder_path": "/Cars/Test car/Invoices"}]
     assert "/Cars/Test car/Invoices" in client.get("/storage").data.decode()
+
+
+def test_the_folder_chooser_can_be_swapped_in_place(client, ms):
+    """app.js replaces this element with the same one from the folder's page, so both must hold the whole chooser."""
+    sign_in(client, ms)
+    page = client.get("/onedrive/browse/1?folder=TESTCAR").data.decode()
+    inside = page.split("<div data-folder-browser>")[1]
+    assert 'class="plain folder-list"' in inside and 'name="folder_id"' in inside
+
+
+def test_disconnecting_clears_the_stored_listing(client, ms, admin):
+    sign_in(client, ms)
+    client.get("/onedrive/browse/1")                # the first browse starts the listing
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.drive_item").fetchone()["n"] > 0
+    client.post("/onedrive/disconnect", headers=ORIGIN)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.drive_item").fetchone()["n"] == 0
 
 
 def test_browse_needs_sign_in_and_a_real_car(client, ms):
@@ -665,10 +743,23 @@ def test_folder_listing_follows_every_page():
 
 def test_pdf_listing_follows_every_page():
     pdf = {"file": {}, "webUrl": "https://onedrive.live.com/f", "size": 1}
-    drive, _ = graph_of(
+    here = {"parentReference": {"id": "X"}}
+    drive, asked = graph_of(
+        (200, {"value": [{"id": "1", "name": "a.pdf", **pdf, **here}], "@odata.nextLink": NEXT}),
+        (200, {"value": [{"id": "2", "name": "b.pdf", **pdf, **here}]}))
+    assert [f["name"] for f in drive.pdfs("AT-1", "X")] == ["a.pdf", "b.pdf"]
+    assert "/items/X/delta?" in asked[0] and asked[1] == NEXT
+
+
+def test_pdf_listing_by_folders_follows_every_page():
+    """The fallback when Graph won't answer a delta query: `/children`, folder by folder and page by page."""
+    pdf = {"file": {}, "webUrl": "https://onedrive.live.com/f", "size": 1}
+    drive, asked = graph_of(
+        (400, {"error": {"code": "invalidRequest"}}),
         (200, {"value": [{"id": "1", "name": "a.pdf", **pdf}], "@odata.nextLink": NEXT}),
         (200, {"value": [{"id": "2", "name": "b.pdf", **pdf}]}))
     assert [f["name"] for f in drive.pdfs("AT-1", "X")] == ["a.pdf", "b.pdf"]
+    assert "/delta" in asked[0] and "/children" in asked[1] and asked[2] == NEXT
 
 
 def test_a_next_page_off_graph_is_not_followed():
@@ -769,13 +860,37 @@ def refreshes(ms):
     return [c for c in ms.calls if c[1].endswith("/token") and b"grant_type=refresh_token" in c[2]]
 
 
-def test_a_folder_is_one_graph_call(client, ms):
+def test_clicking_through_folders_asks_graph_nothing_once_browsing_has_started(client, ms):
     sign_in(client, ms)
     choose_folder(client, "TESTCAR")
-    pick(client)                                  # warm up: the token refresh isn't a Graph call
+    assert pick(client).status_code == 200
+    before = len(graph_gets(ms))
+    for folder in ("CARS", "root", "TESTCAR", "INV"):
+        assert pick(client, f"?folder={folder}").status_code == 200
+    assert client.get("/onedrive/browse/1?folder=CARS").status_code == 200
+    assert len(graph_gets(ms)) == before
+
+
+def test_starting_to_browse_again_asks_only_what_changed(client, ms, admin):
+    sign_in(client, ms)
+    choose_folder(client, "TESTCAR")
+    pick(client)
+    admin.execute("UPDATE garagebooks.drive_sync SET synced_at = synced_at - interval '1 minute'")
+    before = len(graph_gets(ms))
+    pick(client)
+    assert [c[1] for c in graph_gets(ms)[before:]] == [f"{onedrive.GRAPH}/me/drive/root/delta?token=since"]
+
+
+def test_signing_in_again_lists_the_drive_again(client, ms):
+    sign_in(client, ms)
+    choose_folder(client, "TESTCAR")
+    pick(client)
+    sign_in(client, ms)
+    choose_folder(client, "TESTCAR")
     before = len(graph_gets(ms))
     assert pick(client, "?folder=CARS").status_code == 200
-    assert len(graph_gets(ms)) - before == 1
+    deltas = [c[1] for c in graph_gets(ms)[before:] if "/delta" in c[1]]
+    assert deltas and "token=since" not in deltas[0]
 
 
 def test_the_access_token_is_reused_until_it_nears_expiry(client, ms):
@@ -791,6 +906,7 @@ def test_an_access_token_about_to_expire_is_not_reused(client, ms):
     ms.expires_in = 30            # inside the safety margin: not worth keeping
     sign_in(client, ms)
     choose_folder(client, "TESTCAR")
+    pick(client)                    # the first one also lists the drive, which asks for tokens of its own
     before = len(refreshes(ms))
     pick(client); pick(client)
     assert len(refreshes(ms)) - before == 2
@@ -811,7 +927,7 @@ def test_signing_in_again_does_not_reuse_the_old_access_token(client, ms):
     pick(client)
     client.post("/onedrive/disconnect", headers=ORIGIN)
     q = start_sign_in(client, ms)
-    client.get(f"/onedrive/callback?code=AUTH-CODE&state={q['state']}")
+    client.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}")
     before = len(refreshes(ms))
     assert pick(client).status_code == 200
     assert len(refreshes(ms)) - before == 1     # the new sign-in's refresh token has no kept access token
@@ -932,7 +1048,51 @@ def test_no_credit_without_the_logo(app_for, ms):
 def test_the_header_has_one_link_for_every_storage_and_old_links_still_arrive(client, ms):
     """One Invoice storage page for OneDrive and whatever else is set up, not a header link each."""
     sign_in(client, ms)
-    nav = re.search(r"<nav>.*?</nav>", client.get("/").data.decode(), re.S).group(0)
+    nav = re.search(r"<nav[^>]*>.*?</nav>", client.get("/").data.decode(), re.S).group(0)
     assert '<a href="/storage">Invoice storage</a>' in nav and "OneDrive" not in nav
     old = client.get("/onedrive")
     assert old.status_code == 302 and old.headers["Location"].endswith("/storage")
+
+
+# ---- a file by the address an expense keeps for it (claims send the invoice from here) --------------------
+
+@pytest.mark.parametrize("url, item_id", [
+    ("https://onedrive.live.com?cid=ABC&id=ABC!s0123", "ABC!s0123"),
+    ("https://onedrive.live.com/?id=FILE1", "FILE1"),
+    ("https://onedrive.live.com/redir?resid=ABC!123&authkey=x", "ABC!123"),
+    ("https://1drv.ms/b/s!SHARED", None),
+    ("https://example.com/?id=F1", None),
+    ("http://onedrive.live.com/?id=F1", None),
+])
+def test_the_item_id_is_read_from_a_personal_drive_address(url, item_id):
+    assert onedrive.item_id_from_url(url) == item_id
+
+
+@pytest.mark.parametrize("url, ours", [
+    ("https://onedrive.live.com?cid=ABC&id=ABC!1", True), ("https://1drv.ms/b/s!x", True),
+    ("https://outlook.live.com/owa/?ItemID=x", False), ("https://onedrive.live.com.example.com/?id=1", False),
+    ("", False), (None, False),
+])
+def test_only_onedrive_addresses_are_fetched_from_onedrive(url, ours):
+    assert onedrive.is_drive_url(url) is ours
+
+
+def test_a_file_is_fetched_by_its_address(ms):
+    drive = onedrive.OneDrive(KEY, ms)
+    assert drive.fetch("AT-1", "https://onedrive.live.com?cid=ABC&id=F1") == ("receipt.pdf", PDF)
+    assert drive.fetch("AT-1", SHARED_LINK) == ("receipt.pdf", PDF)
+
+
+def test_a_file_over_the_limit_is_refused_before_its_bytes_are_fetched(ms):
+    drive = onedrive.OneDrive(KEY, ms)
+    with pytest.raises(onedrive.TooLarge):
+        drive.fetch("AT-1", "https://onedrive.live.com/?id=F1", max_bytes=len(PDF) - 1)
+    assert not [c for c in ms.calls if c[1] == FILE_DOWNLOAD]
+
+
+def test_a_file_that_has_gone_is_not_found(ms):
+    drive = onedrive.OneDrive(KEY, ms)
+    with pytest.raises(onedrive.NotFound, match="isn't in OneDrive any more"):
+        drive.fetch("AT-1", "https://onedrive.live.com/?id=GONE")
+    with pytest.raises(onedrive.NotFound):
+        drive.fetch("AT-1", "https://1drv.ms/b/s!OTHER")

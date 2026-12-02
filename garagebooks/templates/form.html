@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_provider.html" import mark with context %}
+{% import "_category_choice.html" as choice with context %}
 {% block title %}{{ 'Edit expense' if expense_id else 'Add expense' }}{% endblock %}
 {% macro err(field) %}{% if errors.get(field) %}<span class="error">{{ errors[field] }}</span>{% endif %}{% endmacro %}
 {% block main_attrs %} class="narrow"{% endblock %}
@@ -10,7 +11,7 @@
 {% if claim.claim %}
 <section class="card stack" id="claim-record">
   <h2 class="card-title">Claim</h2>
-  <p>Claimed from {{ claim.claim.claim_provider or 'the provider' }}: reference <strong>{{ claim.claim.claim_reference or 'not known' }}</strong>{% if claim.claim.claim_status %}, status <strong>{{ claim.claim.claim_status }}</strong>{% endif %}{% if claim.claim.claim_paid_date %}, paid {{ claim.claim.claim_paid_date.strftime('%d %b %Y') }}{% endif %}{% if claim.claim.claim_approved is not none %}, approved {{ claim.claim.claim_approved|money }}{% endif %}.</p>
+  <p>{{ 'Renewal requested from' if claim.claim.claim_method == 'renewal' else 'Claimed from' }} {{ claim.claim.claim_provider or 'the provider' }}: reference <strong>{{ claim.claim.claim_reference or 'not known' }}</strong>{% if claim.claim.claim_status %}, status <strong>{{ claim.claim.claim_status }}</strong>{% endif %}{% if claim.claim.claim_paid_date %}, paid {{ claim.claim.claim_paid_date.strftime('%d %b %Y') }}{% endif %}{% if claim.claim.claim_approved is not none %}, approved {{ claim.claim.claim_approved|money }}{% endif %}.</p>
   <form method="post" action="{{ url_for('claim_forget', expense_id=expense_id) }}" data-confirm="Remove the claim record? The provider keeps the claim, and this expense could be claimed again.">
     {% for name, value in view.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <button type="submit" class="secondary">Remove claim record</button>
@@ -40,7 +41,7 @@
   <label>Car
     <select name="car_id" required>
       {% if cars|length != 1 %}<option value="">Choose…</option>{% endif %}
-      {% for c in cars %}<option value="{{ c.id }}" data-storage="{{ car_storage.get(c.id, '') }}"{{ ' data-leased="1"' if c.id in leased_cars }} {{ 'selected' if values.car_id|string == c.id|string }}>{{ c.name or ('Car ' ~ c.id) }}{{ ' (sold)' if c.sold_at }}</option>{% endfor %}
+      {% for c in cars %}<option value="{{ c.id }}" data-storage="{{ car_storage.get(c.id, '') }}" data-kind="{{ c.kind }}"{{ ' data-leased="1"' if c.id in leased_cars }}{% if c.id in teslamate_cars %} data-teslamate="1"{% endif %} {{ 'selected' if values.car_id|string == c.id|string }}>{{ c.name or ('Car ' ~ c.id) }}{{ ' (sold)' if c.sold_at }}</option>{% endfor %}
     </select>{{ err('car_id') }}
   </label>
 {% endmacro %}
@@ -60,14 +61,14 @@
   {{ car_field() }}
   <div class="field">
     <label for="invoice-file">Invoice PDF</label>
-    <div class="drop" id="invoice-drop">
+    <div class="drop" id="invoice-drop" data-drop-ext=".pdf">
       <input type="file" id="invoice-file" name="invoice_file" accept="application/pdf,.pdf">
       <span class="or-pick"><span>or</span>
         <button type="button" id="onedrive-pick" class="secondary">
           {% if onedrive_enabled %}<span data-storage-label="onedrive"{{ ' hidden' if picked != 'onedrive' }}>{{ mark() }} Choose from {{ storage.name }}</span>{% endif %}
           {% if local_enabled %}<span data-storage-label="local"{{ ' hidden' if picked != 'local' }}>Choose from the invoice folder</span>{% endif %}
         </button></span>
-      <small id="invoice-drop-hint" hidden>You can also drop the PDF onto this box.</small>
+      <small class="drop-hint" id="invoice-drop-hint" hidden>You can also drop the PDF onto this box.</small>
     </div>
     {{ err('invoice_file') }}
     <small id="onedrive-pick-hint">Already in {{ 'the car\'s folder' if local_enabled else storage.name }}? Pick it there instead of uploading it again.</small>
@@ -89,10 +90,29 @@
   <label>Category
     <select name="category_id" required>
       <option value="">Choose…</option>
-      {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if values.category_id|string == c.id|string }}>{{ c.name }}</option>{% endfor %}
+      {% set car_kind = cars|selectattr('id', 'equalto', values.get('car_id', 0)|int(0))|map(attribute='kind')|first %}
+      {{ choice.category_options(categories, values.category_id, car_kind) }}
     </select>{{ err('category_id') }}
     <small><a href="{{ url_for('categories') }}">Need another category?</a></small>
   </label>
+
+  {% set gst_on = (categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('gst_free')|list) or values.gst_amount or errors.get('gst_amount') %}
+  <label id="gst-field" {{ '' if gst_on else 'hidden' }}>GST in the amount <small>(optional, as the document states it)</small>
+    <span class="affix"><span>$</span>
+      <input name="gst_amount" inputmode="decimal" autocomplete="off" value="{{ values.gst_amount }}"></span>{{ err('gst_amount') }}
+    <small>This category's GST only partly applies (a registration's is only on its CTP insurance part), so it isn't taken to be 1/11 of the amount: enter the GST the notice states. With none entered, no GST is counted.</small>
+  </label>
+
+  {# What a service covered: shown by app.js while the category is Service. Items are edited on the Categories page. #}
+  {% set service_on = (categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('name', 'equalto', 'Service')|list) %}
+  {% set asks_wheels = categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('per_wheel')|list %}
+  {{ choice.category_wheels('wheels', values.get('wheels', []), not asks_wheels) }}
+  <fieldset class="service-items" id="service-fields" {{ '' if service_on else 'hidden' }}>
+    <legend>Service items</legend>
+    {% for i in service_items() %}{{ choice.service_item_box(i, 'service_item', i.id|string in values.get('service_item', []), car_kind, item_wheels=values.get('item_wheels')) }}
+    {% endfor %}{{ err('service_item') }}
+    <small><a href="{{ url_for('categories') }}">Add or rename items</a></small>
+  </fieldset>
 
   <div class="row">
     <label>Date <input type="date" name="date" value="{{ values.date }}" required>{{ err('date') }}</label>
@@ -161,15 +181,55 @@
   </label>
   {% endif %}
 
+  {# Fuel: litres and price before the odometer, what they say (and where it was) after it. app.js shows both for
+     a category that records litres, and asks /api/fuel for the distance since the last fuel-up and L/100 km. #}
+  {% set litres_on = (categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('has_litres')|list) or values.litres or values.unit_price or values.location or errors.get('litres') or errors.get('unit_price') or errors.get('location') %}
+  <div class="stack" id="litres-fields" data-fuel-url="{{ url_for('api_fuel') }}" {{ '' if litres_on else 'hidden' }}>
+    <div class="row">
+      <label>Litres
+        <span class="affix">
+          <input name="litres" inputmode="decimal" autocomplete="off" value="{{ values.litres }}">
+          <span>L</span></span>{{ err('litres') }}
+      </label>
+      <label><span>$/L <small>(optional)</small></span>
+        <span class="affix"><span>$</span>
+          <input name="unit_price" inputmode="decimal" autocomplete="off" value="{{ values.unit_price }}">
+          <span>/L</span></span>{{ err('unit_price') }}
+      </label>
+    </div>
+    <small>The price is the pump's, before any discount. Leave the litres blank to work them out from the amount and the price.</small>
+    <label class="inline"><input type="checkbox" name="partial" value="1" {{ 'checked' if values.partial }}>
+      <span>Partial fill <small>(the tank wasn't filled up)</small></span></label>
+    <label class="inline"><input type="checkbox" name="missed" value="1" {{ 'checked' if values.missed }}>
+      <span>I missed recording a fuel-up since the last one <small>(the distance is still shown, but not L/100 km)</small></span></label>
+  </div>
+
   <label>Odometer
     <span class="affix">
       <input name="odometer_km" inputmode="decimal" autocomplete="off" value="{{ values.odometer_km }}">
       <span>km</span></span>{{ err('odometer_km') }}
-    <small><button type="button" id="fill-odometer" class="linklike">Fill from TeslaMate</button>
-      <span id="odometer-hint"></span></small>
+    <small>{% if teslamate_cars %}<button type="button" id="fill-odometer" class="linklike"{{ '' if values.get('car_id', 0)|int(0) in teslamate_cars else ' hidden' }}>Fill from TeslaMate</button>
+      {% endif %}<span id="odometer-hint"></span></small>
   </label>
 
+  <div class="stack" id="fuel-after" {{ '' if litres_on else 'hidden' }}>
+    <p id="fuel-summary" class="fuel-summary" role="status"></p>
+    <label>Fuel station location <small>(optional)</small>
+      <input name="location" autocomplete="off" placeholder="latitude, longitude" value="{{ values.location }}">{{ err('location') }}
+      <small><button type="button" id="use-location" class="linklike" hidden>Use my location</button>
+        <span id="location-hint" role="status"></span>
+        A receipt's address is looked up for you. Otherwise use your location at the pump, or paste coordinates from a map app. It's drawn on the Fuel dashboard's heat map.</small>
+    </label>
+  </div>
+
   <label>Vendor / shop <input name="vendor" maxlength="500" value="{{ values.vendor }}">{{ err('vendor') }}</label>
+
+  {# Insurance and registration cover a stretch of time; app.js shows these for a category that has one. #}
+  {% set period_on = (categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('has_period')|list) or values.period_start or values.period_end or errors.get('period_end') %}
+  <div class="row" id="period-fields" {{ '' if period_on else 'hidden' }}>
+    <label>Period from <input type="date" name="period_start" value="{{ values.period_start }}">{{ err('period_start') }}</label>
+    <label>to <input type="date" name="period_end" value="{{ values.period_end }}">{{ err('period_end') }}</label>
+  </div>
   </section>
 
   <section class="card stack">
@@ -195,6 +255,17 @@
   {% endif %}
 
   <label>Notes <textarea name="notes" rows="3" maxlength="2000">{{ values.notes }}</textarea>{{ err('notes') }}</label>
+
+  {# How a notice says to pay it: kept, never listed or charted, and closed until asked for. #}
+  {% set refs_on = categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('budget_pool', 'equalto', 'registration')|list %}
+  <details class="payment-refs" {{ '' if refs_on else 'hidden' }}{{ ' open' if errors.get('card_payment_ref') or errors.get('bpay_biller_code') or errors.get('bpay_ref') }}>
+    <summary>Payment references</summary>
+    <label>Card payment reference <input name="card_payment_ref" maxlength="60" autocomplete="off" value="{{ values.card_payment_ref }}">{{ err('card_payment_ref') }}</label>
+    <div class="row">
+      <label>BPAY biller code <input name="bpay_biller_code" maxlength="60" autocomplete="off" value="{{ values.bpay_biller_code }}">{{ err('bpay_biller_code') }}</label>
+      <label>BPAY reference <input name="bpay_ref" maxlength="60" autocomplete="off" value="{{ values.bpay_ref }}">{{ err('bpay_ref') }}</label>
+    </div>
+  </details>
   </section>
 
   <div class="row">
@@ -203,6 +274,20 @@
   </div>
 </form>
 
+{% if expense_id and documents %}
+<section class="card stack" id="documents">
+  <h2 class="card-title">Attached documents</h2>
+  <ul class="plain">
+    {% for d in documents %}
+    <li><a href="{{ d.invoice_url if d.invoice_url else url_for('document', document_id=d.id) }}" target="_blank" rel="noopener noreferrer">{{ d.name }} ↗</a>
+      <form method="post" action="{{ url_for('document_remove', expense_id=expense_id, document_id=d.id, **view) }}" class="inline"
+            data-confirm="Remove this document from the expense? The file stays where it is and is offered for import again.">
+        <button type="submit" class="linklike">Remove</button></form></li>
+    {% endfor %}
+  </ul>
+  <small>PDFs merged into this expense when it was imported. Removing one only forgets it here; the file stays where it is.</small>
+</section>
+{% endif %}
 {% if expense_id %}
 <form method="post" action="{{ url_for('delete', expense_id=expense_id) }}" data-confirm="Delete this expense?">
   {% for name, value in view.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}

@@ -14,6 +14,7 @@ from . import leaseform
 
 MAX_AMOUNT = Decimal("9999999999.99")  # numeric(12,2)
 MAX_ODOMETER = 9_999_999.9  # numeric(9,1)
+MAX_LITRES = Decimal("99999.99")  # numeric(7,2)
 MAX_URL_LEN = 2048
 MAX_TEXT_LEN = 500
 MAX_NOTES_LEN = 2000
@@ -60,6 +61,27 @@ def parse_odometer(raw):
     if value < 0 or value > MAX_ODOMETER:
         raise ValueError("Odometer is out of range.")
     return round(value, 1)
+
+
+def parse_litres(raw):
+    """Optional. '42.5 L' -> Decimal('42.50'); blank -> None. Litres put in the tank: more than none."""
+    cleaned = (raw or "").replace(",", "").replace("litres", "").replace("L", "").replace("l", "").strip()
+    if not cleaned:
+        return None
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        raise ValueError("Litres must be a number, e.g. 42.5.") from None
+    if not value.is_finite():
+        raise ValueError("Litres must be a number, e.g. 42.5.")
+    if value <= 0:
+        raise ValueError("Litres must be more than 0.")
+    if value > MAX_LITRES:
+        raise ValueError("Litres is too large.")
+    value = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if value <= 0:
+        raise ValueError("Litres must be more than 0.")
+    return value
 
 
 def parse_invoice_url(raw):
@@ -296,8 +318,73 @@ def parse_category_name(raw):
     return name
 
 
+MAX_SERVICE_ITEM_LEN = 60
+
+
+def parse_service_item_name(raw):
+    name = " ".join((raw or "").split())
+    if not name:
+        raise ValueError("Enter a name for the item.")
+    if "\x00" in name:
+        raise ValueError("The name can't contain that character.")
+    if len(name) > MAX_SERVICE_ITEM_LEN:
+        raise ValueError(f"The name is too long (max {MAX_SERVICE_ITEM_LEN} characters).")
+    return name
+
+
+WHEELS = {"FL": "Front left", "FR": "Front right", "RL": "Rear left", "RR": "Rear right"}
+
+
+def parse_wheels(raw):
+    """The wheels ticked, in the order above, once each; None for none. Anything else is ignored (a stale page)."""
+    ticked = set(raw or [])
+    return [w for w in WHEELS if w in ticked] or None
+
+
+def parse_service_ids(raw_ids, valid_ids):
+    """Item ids ticked on a form: those that are real items, once each. Anything else is ignored (a stale page)."""
+    got = []
+    for raw in raw_ids:
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if number in valid_ids and number not in got:
+            got.append(number)
+    return got
+
+
 MAX_CAR_NAME_LEN = 100
 MAX_CAR_TEXT_LEN = 60
+
+
+_VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
+MAX_BODY_TYPE_LEN = 40
+
+
+def parse_car_extras(get):
+    """A car's VIN, build year, model year and body type, from `get(field)` (raw text or None) -> (values, errors).
+    All optional: blank is None. The VIN is upper case without spaces."""
+    values, errors = {}, {}
+    vin = re.sub(r"\s+", "", get("vin") or "").upper()
+    if vin and not _VIN.fullmatch(vin):
+        errors["vin"] = "A VIN is 17 letters and digits (no I, O or Q)."
+    values["vin"] = vin or None
+    for field, label in (("build_year", "The year built"), ("model_year", "The model year")):
+        raw = (get(field) or "").strip()
+        try:
+            year = int(raw) if raw else None
+            if year is not None and not 1900 <= year <= 2100:
+                raise ValueError
+        except ValueError:
+            errors[field] = f"{label} is a year such as 2025."
+            year = None
+        values[field] = year
+    body = " ".join((get("body_type") or "").split())
+    if len(body) > MAX_BODY_TYPE_LEN:
+        errors["body_type"] = f"The body type is too long (max {MAX_BODY_TYPE_LEN} characters)."
+    values["body_type"] = body or None
+    return values, errors
 
 
 def parse_car_form(form, kinds):
@@ -318,7 +405,8 @@ def parse_car_form(form, kinds):
     values["name"] = name or car_name(values["make"], values["model"])
     if not values["name"]:
         errors["name"] = "Enter the make and model, or a name for the car."
-    return values, errors
+    extras, more = parse_car_extras(form.get)
+    return {**values, **extras}, {**errors, **more}
 
 
 def car_name(make, model):
@@ -403,40 +491,6 @@ def parse_url_setting(raw):
     return url
 
 
-def parse_marginal_rate(raw):
-    """The owner's marginal tax rate (Medicare levy included) as a percentage from 0 to 100: '34', '34.5 %'.
-    Blank -> None (not entered). It is only ever a rate, never a salary."""
-    return _percent(raw, "The marginal tax rate", 2)
-
-
-MAX_CENTS_PER_KM = Decimal("9999.99")  # numeric(6,2)
-
-
-def parse_cents_per_km(raw):
-    """The ATO's home charging rate: '4.2', '5.47c' -> Decimal cents per km, never negative."""
-    cleaned = (raw or "").lower().replace("cents", "").replace("c", "").replace(",", "").strip()
-    if not cleaned:
-        raise ValueError("Enter the rate in cents per km, e.g. 4.20.")
-    try:
-        value = Decimal(cleaned)
-    except InvalidOperation:
-        raise ValueError("The rate in cents per km must be a number, e.g. 4.20.") from None
-    if not value.is_finite() or value < 0 or value > MAX_CENTS_PER_KM:
-        raise ValueError("The rate in cents per km must be between 0 and 9,999.99.")
-    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-
-def parse_rate_year(raw):
-    """The FBT year a charging rate is for, as the year it starts in: 2026 is FBT 2026-27."""
-    try:
-        year = int((raw or "").strip())
-    except ValueError:
-        raise ValueError("Enter the FBT year as the year it starts in, e.g. 2026.") from None
-    if not 1990 <= year <= 2200:
-        raise ValueError("Enter the FBT year as the year it starts in, e.g. 2026.")
-    return year
-
-
 PAID_FROM = {"auto": None, "package": True, "personal": False}
 
 
@@ -479,8 +533,65 @@ def parse_notify_format(raw):
     return choice
 
 
-def parse_expense_form(form, tz, valid_car_ids, valid_category_ids):
-    """-> (values, errors). `values` is only meaningful when `errors` is empty."""
+MAX_PAYMENT_REF_LEN = 60
+_PAYMENT_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .\-/]*")
+
+
+def parse_payment_ref(raw, label):
+    """A card payment reference or BPAY code as printed: letters, digits and a few separators. Blank -> None."""
+    text = " ".join((raw or "").split())
+    if not text:
+        return None
+    if len(text) > MAX_PAYMENT_REF_LEN:
+        raise ValueError(f"{label} is too long (max {MAX_PAYMENT_REF_LEN} characters).")
+    if not _PAYMENT_REF.fullmatch(text):
+        raise ValueError(f"{label} can only hold letters, digits, spaces and . - /")
+    return text
+
+
+def parse_gst_amount(raw, amount):
+    """The GST the document states: blank -> None. Money between nothing and the amount (the amount's own sign)."""
+    if not (raw or "").strip():
+        return None
+    gst = parse_amount(raw)
+    if amount is not None and not (min(Decimal(0), amount) <= gst <= max(Decimal(0), amount)):
+        raise ValueError("GST must be between nothing and the amount.")
+    return gst
+
+
+def parse_unit_price(raw):
+    """The pump's price per litre, in dollars ('2.099', '$2.099/L'). Blank -> None."""
+    cleaned = (raw or "").lower().replace("/l", "").replace("$", "").replace(",", "").strip()
+    if not cleaned:
+        return None
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        raise ValueError("The price per litre must be a number, e.g. 1.899.") from None
+    if not value.is_finite() or not Decimal("0.001") <= value < 10000:
+        raise ValueError("The price per litre must be more than nothing, e.g. 1.899.")
+    return value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+
+def parse_location(raw):
+    """'latitude, longitude' as a map app copies it ('-30.123456, 150.654321'). -> (lat, lon), both None
+    when blank."""
+    cleaned = (raw or "").strip().strip("()")
+    if not cleaned:
+        return None, None
+    message = "Enter the location as latitude, longitude, e.g. -30.123456, 150.654321."
+    try:
+        lat, lon = (Decimal(part) for part in cleaned.replace(",", " ").split())
+    except (InvalidOperation, ValueError):
+        raise ValueError(message) from None
+    if not (lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
+        raise ValueError(message)
+    return tuple(v.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP) for v in (lat, lon))
+
+
+def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category_ids=None):
+    """-> (values, errors). `values` is only meaningful when `errors` is empty. Payment references are only kept
+    for the categories in `ref_category_ids` (registrations; None: any): for another they are neither checked nor saved."""
     values, errors = {}, {}
 
     def attempt(field, fn, *args):
@@ -503,11 +614,37 @@ def parse_expense_form(form, tz, valid_car_ids, valid_category_ids):
     pick("category_id", form.get("category_id"), valid_category_ids, "Choose a category.")
     attempt("amount", parse_amount, form.get("amount"))
     attempt("odometer_km", parse_odometer, form.get("odometer_km"))
+    attempt("litres", parse_litres, form.get("litres"))
+    attempt("unit_price", parse_unit_price, form.get("unit_price"))
+    # With the price per litre and no litres, the litres are the amount's worth.
+    values["litres_worked_out"] = False
+    price, paid = values.get("unit_price"), values.get("amount")
+    if "litres" in values and values["litres"] is None and price and paid and paid > 0:
+        attempt("litres", parse_litres, str((paid / price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)))
+        values["litres_worked_out"] = values.get("litres") is not None
+    try:
+        values["latitude"], values["longitude"] = parse_location(form.get("location"))
+    except ValueError as exc:
+        errors["location"] = str(exc)
+    # Whether a fill-up was partial, or follows one that wasn't recorded, only means something with litres.
+    has_litres = values.get("litres") is not None
+    values["full_tank"] = not (has_litres and form.get("partial") == "1")
+    values["missed_fill"] = bool(has_litres and form.get("missed") == "1")
     attempt("invoice_url", parse_invoice_url, form.get("invoice_url"))
     attempt("invoice_path", parse_invoice_path, form.get("invoice_path"))
     attempt("vendor", _text, form.get("vendor"), MAX_TEXT_LEN, "Vendor")
     attempt("notes", _text, form.get("notes"), MAX_NOTES_LEN, "Notes")
     attempt("packaged", parse_paid_from, form.get("packaged"))
+    attempt("period_start", parse_optional_date, form.get("period_start"))
+    attempt("period_end", parse_optional_date, form.get("period_end"))
+    attempt("gst_amount", parse_gst_amount, form.get("gst_amount"), values.get("amount"))
+    for field, label in (("card_payment_ref", "Card payment reference"), ("bpay_biller_code", "BPAY biller code"),
+                         ("bpay_ref", "BPAY reference")):
+        referenced = ref_category_ids is None or values.get("category_id") in ref_category_ids
+        attempt(field, parse_payment_ref, form.get(field) if referenced else "", label)
+    start, end = values.get("period_start"), values.get("period_end")
+    if start and end and end < start:
+        errors["period_end"] = "The period's end can't be before its start."
 
     try:
         values["occurred_at"] = parse_local_datetime(form.get("date"), form.get("time"), tz)
@@ -629,6 +766,10 @@ def parse_lease_form(form, pools, frequencies, fbt_methods, tax_treatments, budg
         errors["pretax_payment"] = "Enter the payment, pre-tax or post-tax."
 
     money("car_cost", "the car's cost")
+    money("depreciation_value", "the value for depreciation")
+    if not associate:    # only the associate's depreciation uses it
+        values["depreciation_value"] = None
+        errors.pop("depreciation_value", None)
     money("residual_amount", "the residual amount")
     attempt("residual_percent", _percent, form.get("residual_percent"), "The residual percentage", 3)
     if associate:        # no balloon on an associate lease: whatever was in the hidden boxes is dropped
@@ -712,7 +853,7 @@ def _km_figure(raw, message):
         raise ValueError(message) from None
 
 
-def parse_reminder_form(form, car_ids, category_ids, car_id=None):
+def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_ids=frozenset()):
     """A reminder as typed: a title, a due date and/or odometer reading, lead times, and how often it
     repeats. `car_id` fixes the car (editing); otherwise the form's own must be one of `car_ids`.
     -> (values, errors); `values` has every column of the reminder, blank lead times at their defaults."""
@@ -741,6 +882,10 @@ def parse_reminder_form(form, car_ids, category_ids, car_id=None):
     if raw and not (raw.isdigit() and int(raw) in category_ids):
         errors["category_id"] = "Choose a category from the list."
     values["category_id"] = int(raw) if raw.isdigit() and int(raw) in category_ids else None
+    raw = (form.get("service_item_id") or "").strip()
+    if raw and not (raw.isdigit() and int(raw) in service_item_ids):
+        errors["service_item_id"] = "Choose a service item from the list."
+    values["service_item_id"] = int(raw) if raw.isdigit() and int(raw) in service_item_ids else None
     attempt("due_date", parse_optional_date, form.get("due_date"))
     attempt("due_km", parse_odometer, form.get("due_km"))
     if "due_date" not in errors and "due_km" not in errors and values["due_date"] is None and values["due_km"] is None:

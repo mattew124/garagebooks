@@ -61,6 +61,17 @@ def no_background_jobs(monkeypatch):
     monkeypatch.setenv("SCHEDULER", "off")
 
 
+@pytest.fixture(autouse=True)
+def no_ato_network(monkeypatch):
+    """The ato_rates job must never read the ATO's real pages in a test: it ran slow and made CI flaky. A test
+    that wants pages passes its own fetch (create_app(ato_fetch=...)) or saved copies; test_no_network.py."""
+    from garagebooks import ato
+
+    def refuse(url):
+        raise ato.RatesError(f"no network in tests ({url})")
+    monkeypatch.setattr(ato, "get", refuse)
+
+
 def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("teslamate") and not TESLAMATE:
@@ -148,9 +159,9 @@ def admin(pg):
     with pg.admin() as conn:
         # One round trip, not a dozen: this runs before every test. (No parameters, so psycopg sends it as one script.)
         script = [
-            "TRUNCATE garagebooks.expense, garagebooks.car_folder, garagebooks.onedrive_account,"
+            "TRUNCATE garagebooks.expense, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
             " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip,"
-            " garagebooks.odometer_reading, garagebooks.reminder RESTART IDENTITY CASCADE",
+            " garagebooks.odometer_reading, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync RESTART IDENTITY CASCADE",
         ]
         if TESLAMATE:
             # CASCADE: real TeslaMate tables (drives...) reference them
@@ -164,9 +175,13 @@ def admin(pg):
         if not TESLAMATE:
             script.append(OWN_CAR)       # a test may have deleted it
         script += [
-            f"UPDATE garagebooks.car SET name = 'Test car', kind = 'BEV', name_from_teslamate = {'true' if TESLAMATE else 'false'} WHERE id = 1",
+            f"UPDATE garagebooks.car SET name = 'Test car', kind = 'BEV', name_from_teslamate = {'true' if TESLAMATE else 'false'},"
+            " vin = NULL, build_year = NULL, model_year = NULL, body_type = NULL WHERE id = 1",
             "SELECT garagebooks.build_ownership(true)",
             "DELETE FROM garagebooks.category WHERE sort_order = 100",
+            "DELETE FROM garagebooks.service_item WHERE sort_order = 100",       # items a test added
+            "UPDATE garagebooks.service_item SET per_wheel = (lower(name) = 'brakes')",   # which ask for wheels, as seeded
+            "UPDATE garagebooks.category SET per_wheel = (name = 'Tyres')",
             # The history is append-only, even for us: lift the guard just to start each test empty.
             "ALTER TABLE garagebooks.change_log DISABLE TRIGGER USER",
             "TRUNCATE garagebooks.change_log RESTART IDENTITY",
@@ -174,6 +189,7 @@ def admin(pg):
             "UPDATE garagebooks.setting SET invoice_date_format = NULL, invoice_name_format = NULL, multi_amount = NULL,"
             " lease_budgets = false, marginal_tax_rate = NULL, notify_url = NULL, notify_format = NULL",
             "TRUNCATE garagebooks.notification",
+            "TRUNCATE garagebooks.tax_choice",                                    # a test's tax brackets by income year
         ]
         conn.execute(";\n".join(s.rstrip().rstrip(";") for s in script))
         yield conn

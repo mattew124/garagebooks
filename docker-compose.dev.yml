@@ -1,8 +1,8 @@
 # Dev stack: the UI and Grafana on their OWN test database, and never on the
 # TeslaMate network, so nothing here can touch live data. Drive it with
-# scripts/dev.sh, which generates the --env-file. Published on loopback only;
+# make, which generates the --env-file. Published on loopback only;
 # docker-compose.dev.traefik.yml replaces that with the reverse proxy.
-# scripts/dev.sh sets the project name, path and ports per checkout (worktree).
+# make sets the project name, path and ports per checkout (worktree).
 name: garagebooks-dev
 
 # What the app and the optional worker share: the same image, hardening, settings and folders.
@@ -15,16 +15,19 @@ x-dev-app: &dev-app
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   tmpfs: ["/dev/shm"]
-  # As you (scripts/dev.sh sets these), so what the app writes into the invoice folder below is yours
+  # As you (make sets these), so what the app writes into the invoice folder below is yours
   # to look at and delete.
   user: "${DEV_UID:-10001}:${DEV_GID:-10001}"
+  # And in the claims key file's group (make sets it): a real connector's key is often 0640 for a group
+  # you are in, which the container would not be with the uid alone.
+  group_add: ["${DEV_CLAIMS_KEY_GID:-${DEV_GID:-10001}}"]
   volumes:
     - dev-dashboards:/dashboards
     - type: bind
       source: ${DEV_INVOICES_DIR:-./.dev/invoices}
       target: /invoices
       bind:
-        create_host_path: false   # as in production: scripts/dev.sh makes it, Docker never does
+        create_host_path: false   # as in production: make makes it, Docker never does
     - type: bind
       source: ${DEV_CLAIMS_KEY_SOURCE:-./.dev/claims/stand-in.key}
       target: /run/claims/connector.key
@@ -62,7 +65,7 @@ x-dev-environment: &dev-environment
   # Claiming is on in dev, against a stand-in connector with invented answers (tests/fake_connector.py,
   # below); DEV_CLAIMS_CONNECTOR_URL in dev.env points it at a connector of your own instead.
   CLAIMS_CONNECTOR_URL: ${DEV_CLAIMS_CONNECTOR_URL:-http://dev-claims-connector:8765}
-  # Every request is signed with this private key (scripts/dev.sh makes a new pair for the stand-in at each
+  # Every request is signed with this private key (make makes a new pair for the stand-in at each
   # start; DEV_CLAIMS_CONNECTOR_KEY_FILE in dev.env supplies your own for a real connector).
   CLAIMS_CONNECTOR_KEY_FILE: /run/claims/connector.key
 
@@ -71,7 +74,7 @@ services:
     <<: *dev-app
     environment:
       <<: *dev-environment
-      # app (the default), worker or off. scripts/dev.sh starts the worker below when dev.env says
+      # app (the default), worker or off. make starts the worker below when dev.env says
       # SCHEDULER=worker.
       SCHEDULER: ${SCHEDULER:-app}
     healthcheck:
@@ -84,7 +87,7 @@ services:
       - "127.0.0.1:${DEV_UI_PORT:-8089}:8080"
 
   # The scheduled jobs in a container of their own, as the worker service in docker-compose.yml. Only
-  # with the profile, which scripts/dev.sh turns on for SCHEDULER=worker.
+  # with the profile, which make turns on for SCHEDULER=worker.
   dev-worker:
     <<: *dev-app
     profiles: ["worker"]

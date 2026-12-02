@@ -16,21 +16,23 @@ describing the problem is welcome before a large pull request.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-scripts/dev.sh up          # a dev stack with its own test database
+make up          # a dev stack with its own test database
 ```
 
-`scripts/dev.sh` only ever reads from TeslaMate, and blanks latitude, longitude and
+`make` (`scripts/dev.sh`) only ever reads from TeslaMate, and blanks latitude, longitude and
 elevation when it copies positions. Don't copy more than that.
 
 ## Making a change
 
 1. One feature or fix per pull request.
 2. Write the failing test first, then the fix.
-3. Run both test suites before you open the pull request:
+3. Run the tests your change touches, and the browser tests once, before you open the pull request.
+   CI runs the whole pytest suite on every push, so you don't need to run all of it yourself:
 
    ```bash
-   .venv/bin/python -m pytest -q    # needs docker; starts a throwaway Postgres
-   scripts/dev.sh test-browser      # Playwright, real Chromium
+   make test FILES=tests/test_x.py   # needs docker; starts a throwaway Postgres
+   make test-browser      # Playwright, real Chromium
+   make test-browser FAILED=1   # after a fix: only the steps that failed
    ```
 
 4. After a UI or dashboard change, look at the screenshots in `.dev/screenshots`.
@@ -53,7 +55,7 @@ elevation when it copies positions. Don't copy more than that.
 ## OneDrive changes
 
 Anything touching OneDrive needs a run against a real account before it's done:
-`scripts/dev.sh onedrive-link`, then `scripts/dev.sh test-browser --onedrive`. Use a test
+`make onedrive-link`, then `make test-browser ONEDRIVE=1`. Use a test
 folder, never one holding real invoices, and never commit the saved sign-in file.
 
 ## Releases

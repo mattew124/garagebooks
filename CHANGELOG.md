@@ -9,11 +9,265 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 - **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
   containers made, keeping the dev stack's test database.
+- **Development:** a `Makefile` is now the one way in to the developer tooling: `make help` lists every target
+  (`make up`, `make test-browser FAILED=1`, `make demo-screenshots`, `make prune DRY_RUN=1`, and so on), and also
+  runs pytest, CodeQL and the docs preview. Every `scripts/dev.sh` command has a target, options are variables
+  (`make up IMAGE=<ref>`), and the documentation uses `make` throughout. `scripts/dev.sh` stays as the engine behind
+  the stack targets. Nothing for installers to do.
+- **Development:** `scripts/sweep.sh` reports, and with `--apply` removes, the worktrees, branches and dangling
+  anonymous Docker volumes that merged work leaves behind. It is a dry run unless `--apply` is given. Nothing for
+  installers to do.
 
+- **aCar fill-ups import their litres and price per litre.** Each fill-up's litres, **$/L**, partial fill and missed
+  fuel-up come across, so the list and the **Fuel** dashboard show L/100 km for your history. The preview shows them
+  to check. US and UK gallons are converted to litres. Merging into a fuel expense you already have fills in the litres
+  and price where blank. Where amounts repeat (two $50 fill-ups), the litres and odometer tell them apart, and two
+  rows can't merge into one expense. Nothing to do on upgrade.
+- **The import previews fit a phone.** On a phone both import pages are always cards, even if you chose **Rows**
+  for the expense list, with each field labelled above and as wide as the card. In rows, a service's item ticks now
+  wrap instead of stretching the table far past the screen. Nothing changes for installers.
+- **Which wheels.** A tyre expense, and a per-wheel service item such as brakes, can record front left, front right,
+  rear left and rear right. The ticks appear only where they apply, the expense list shows them, and **Per wheel** on
+  the Categories page sets which items ask. Upgrade: pull the new image (the schema gains `wheels` and `per_wheel`
+  columns; on the restricted database role re-run `scripts/provision-db.sh` first).
+- **Importing an invoice attaches it to an expense you already have.** When an invoice in the import preview matches an
+  expense with no invoice yet (same car and amount within 14 days, typically one made from an aCar import), the row now
+  offers **Attach this invoice to** it, selected by default, rather than creating a second expense. The invoice goes on
+  that expense, a blank odometer and vendor are filled, and nothing else on it changes. A match that already has an
+  invoice is flagged and left unticked, as before.
+- **aCar import: every cost gets a category, and services get their items.** Costs that match no category go to your
+  catch-all (*Expenses*, *Other* and the like; **Expenses** is made if you have none). Services tick a service item for
+  each thing done, making missing ones and naming them afterwards. Both import pages can add a category from a row,
+  pick up ones made in another tab, and list errors at the top with a link to each row. Every file box takes a dropped
+  file, the lease documents included.
+- **Import from aCar.** **Cars → Import costs from aCar** reads the CSV that the aCar app exports (its Records file):
+  services, expenses, purchases and, if you like, fill-ups, into a car you have or into a new one made from the
+  vehicle's details in the file (name, type, make, model, year, body type and VIN, all editable first). A preview lists every cost to check, categorise and untick,
+  flags likely duplicates, and saves nothing until you confirm. Notes and records with no cost come across at $0.00 and
+  the sale is recorded on the car; only trips are left out. A cost that matches an existing expense (an invoice you imported
+  from a PDF, say) can be merged into it: its odometer reading is added and nothing else on it changes. Nothing for
+  installers to do: pull the new image.
+- **A fuel receipt's address fills in the location.** The station's street and suburb are read off the receipt and
+  looked up on OpenStreetMap, for the fuel heat map; **Use my location** is the fallback. Only that address is sent,
+  only for fuel receipts. Set `ADDRESS_LOOKUP=0` to switch it off.
+
+- **A fuel receipt fills in the expense.** Choosing a scan or PDF of a service station receipt on the Add page
+  fills in the date, time, fuel category, brand, amount, litres and price per litre (a scan's litres and price
+  only when they multiply out). Litres now come before the odometer, with an optional **$/L** that can
+  also work the litres out. A fill-up can record **where** it was bought (**Use my location**, or pasted
+  coordinates), and the Fuel dashboard has a heat map of those places. Nothing to do on upgrade.
+- **Fuel records litres, shows the distance since the last fuel-up, and has a dashboard of its own.** A category that
+  **Records litres** (Fuel to begin with, a tick on the Categories page) asks for the litres on the expense form, with
+  **Partial fill** and **I missed recording a fuel-up** ticks. The form shows the distance since the last fuel-up as
+  soon as the odometer is in, whether that was a partial fill or one was missed, then L/100 km of the tank once the
+  litres are in; the expense list shows the same. The new **Fuel** Grafana dashboard (stats, L/100 km and price per
+  litre over time, per-period cost and litres, and a table of fill-ups) is written once a car runs on fuel or has a
+  fill-up. On the Cost of Ownership dashboard, the energy tile is named for what the car uses, and the **Category**
+  box lists only the car's own categories, so a petrol car no longer offers Charging. Upgrade: pull the new image;
+  fuel entered before keeps counting, and its litres can be added by editing it (installers on the restricted
+  database role re-run `scripts/provision-db.sh`).
+
+- **Browsing OneDrive no longer waits for Microsoft.** The app keeps a listing of your drive's folders and PDFs in
+  its database, made in the background with one `delta` query, so the folder chooser and the file picker open
+  folders from it, and changes are fetched afterwards (also hourly, by the new `onedrive_folders` scheduled job).
+  Until the first listing is complete, each folder is fetched as you open it. The listing holds the names of all
+  your folders and PDFs, so database backups do too; **Disconnect** deletes it. Upgrade: pull the new image. On the
+  restricted database role, re-run `scripts/provision-db.sh` first.
+- **The folder chooser stays on the page.** Opening a folder or going up replaces the list instead of loading a new
+  page; Back still works.
+- **A silent Microsoft address no longer stalls a request for a minute.** The app now gives up connecting to an
+  address after 5 seconds and tries the next.
+- **Development: the browser tests can't reach a real claims connector.** `scripts/dev.sh onedrive-link` could
+  restart a stack started with `STAND_IN=1` on the connector `dev.env` names, and `test-browser`, which submits
+  claims, only checked its own settings. It now refuses unless the running app is on the stand-in, and
+  `onedrive-link` keeps a stack on it. Nothing changes for installers.
+- **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
+  containers made, keeping the dev stack's test database. The test databases are on disk again, not in RAM.
+- **Ask the provider to pay a registration.** Claiming a Registration expense now offers a **registration renewal
+  request** as well as a claim for one already paid, with the notice's payment references filled in and the
+  provider's declaration to accept. The lease's **The provider renews it** tick picks which the page starts on. It
+  needs a claims connector with the new renewal calls (docs: claims connector). Nothing changes for other installers.
+- **Payment references are for registrations only.** Other categories no longer show the section or keep
+  references.
+- **No period fields on categories without one.** An import row showed **Period from** and **to** whenever the PDF
+  named a period or expiry date, whatever the category. The fields now follow the category's **Has a period** tick,
+  and a period in another category isn't saved. Reading an invoice on the Add form no longer fills one in either.
+  An expense already saved with a period keeps it. Nothing changes for installers.
+- **Claiming an insurance or registration expense fills in its period.** The Claim page starts with the period
+  stored on the expense, so the provider no longer asks for dates you already entered. Reading a registration
+  notice also finds the period when the words "expiry date" or "Amount due" appear earlier without a figure, and
+  no longer drops the 12-month column of a widely spaced notice. Nothing changes for installers.
+- **Browser tests rerun only what failed.** `scripts/dev.sh test-browser --failed` reruns just the steps the last
+  run failed, and `--only TEXT` the steps whose name contains TEXT: seconds instead of the whole suite. The
+  contributing rules now leave the full pytest run to CI. Nothing changes for installers.
+- **The header stays on one line, on a phone too.** A phone shows the title, All, Reminders, + Add and a menu
+  button, which opens the other links. On a wide screen **Settings** is a dropdown holding **Invoice storage**,
+  which no longer has its own link. Without JavaScript the links wrap as before and the dropdown opens on
+  hover or focus. Nothing changes for installers.
+- **Fill from TeslaMate only where it can work.** The Add form's button for the odometer shows only for a car
+  TeslaMate tracks, while TeslaMate is connected and usable; a car added by hand, or an install without TeslaMate,
+  doesn't get it. Nothing changes for installers.
+- **The import recognises lease forms and agreements.** A PDF that is an associate lease form or a lease agreement
+  is offered to keep with the matching lease (or to add a lease from it) instead of as an expense, and is never
+  renamed or moved. A kept file isn't offered for import again. Nothing changes for installers.
+- **Fuel is only for cars with an engine, and Charging only for cars that plug in.** Each category and service item
+  on the Categories page has a **For** choice: all cars, cars that plug in (battery electric and plug-in hybrid) or
+  cars with an engine (petrol or diesel, plug-in hybrid and hybrid). Fuel, and the service items oil filter, fuel
+  filter, engine oil, timing belt and air filter, start as engine only; Charging as plug-in only (your own choice is
+  kept on upgrade). The expense form and the import page offer only what suits the car, and the server refuses the
+  rest. Expenses already saved that break the rule stay and show as before. Upgrade: pull the new image (the schema
+  gains `category.applies_to` and `service_item.applies_to`; on the restricted database role re-run
+  `scripts/provision-db.sh` first).
+- **Tests never read the ATO's pages.** The weekly `ato_rates` job reached the real ATO site in every test that
+  started the app, which made the suite slow and a scheduler test fail at random in CI. Tests now get a stand-in
+  that refuses at once. Nothing changes for installers.
+- **The Categories page saves everything at once, and GST can be "only partly applies".** Every category and service
+  item is edited in one form with one **Save** button at the bottom: each changed row is saved in one go, a wrong row
+  is flagged beside it and nothing is saved until it is fixed. A service item is deleted with a small **×** on its row
+  (it asks first, and never wraps onto a second line, on a phone as well). The category option **GST-free** is now
+  **GST only partly applies** (registration: only its CTP part has GST): the GST isn't taken to be 1/11, it is the
+  amount read from the invoice or entered on the expense, and with none no GST is counted; the expense form and list
+  say when to enter it. The sums are unchanged, and the database column keeps its name (`category.gst_free`).
+  Nothing for installers to do.
+- **An after-tax cost of ownership on the dashboard.** A new row of panels puts a car's after-tax cost together
+  by income year: the running costs after tax plus what its lease costs the household after tax (for an
+  associate lease, the associate's extra tax less the tax you save, as the payments stay in the household), a
+  total, and a per-year lease table; plus **After tax by category and FBT year**. The FBT year report's per-line
+  after-tax table moved there: the report keeps the year's totals, the home charging reimbursement and the
+  associate lease figures. Upgrade: pull the new image (the schema gains `after_tax_by_income_year()`; on the
+  restricted database role re-run `scripts/provision-db.sh` first).
+- **An associate lease's after-tax saving is the household's.** For an associate lease GarageBooks now works out,
+  for each income year, the associate's side: the lease payments they receive as business income, less
+  depreciation (diminishing value, 25% a year on the car's value up to the ATO's car limit), the extra tax and
+  Medicare levy on it, and the small business income tax offset. The household figure is that less the tax you
+  save on the pre-tax payments. Settings asks for the associate's tax bracket and Medicare status by income year
+  (once a car has an associate lease), the lease form for the car's value for depreciation (blank uses its cost),
+  and the FBT year report shows the figures briefly. Upgrade: pull the new image (the schema gains
+  `lease.depreciation_value`, `car_limit` and `lease_income_year()`; on the restricted database role re-run
+  `scripts/provision-db.sh` first).
+- **The tax rate is chosen per income year.** Settings has a compact table, one row per income year (1 July to
+  30 June): the tax bracket your taxable income falls in, from that year's ATO brackets, and your Medicare levy
+  status (not exempt, half exempt, exempt). An expense's after-tax cost uses its own year's rate (bracket plus
+  levy); a year left blank uses the latest earlier year's choice, and the table says so. Only the bracket is kept,
+  never a salary. The ATO's brackets from 2020–21 and the home charging rate are kept as data and read again from
+  the ATO each week by the new `ato_rates` scheduled job, which keeps the last good set if a page can't be read;
+  the home charging rates are now a read-only table with their source and when they were last checked.
+  Upgrade: pull the new image. A marginal rate you had entered becomes, for every income year up to now, the
+  bracket whose rate plus 2% is nearest it (32 gives 30%, so nothing changes; 34 gives 32.5% before 2024–25 and
+  30% after): check the table in Settings. On the restricted database role, re-run `scripts/provision-db.sh` first.
+
+- **Faster OneDrive folder scans.** Listing the PDFs in a car's OneDrive folder and its subfolders now asks
+  Microsoft Graph for the whole tree with one `delta` query (a few pages) instead of a call for every folder, so
+  an import page with many subfolders opens sooner. If Graph won't answer a delta query for a folder, the folders
+  are listed one by one as before. Mailbox scans are unchanged (a delta query can't include attachments, so it
+  would be slower). Nothing to do on upgrade.
+- **Claims send an invoice kept in OneDrive.** Claiming an expense whose invoice is in OneDrive used to stop with
+  "only a link: attach the invoice file first", which can't be done when OneDrive is the car's folder. The claim
+  now downloads the file from OneDrive (up to 10 MB) and sends it, and says so plainly when the OneDrive sign-in
+  has lapsed or the file has been moved or deleted. Nothing to do on upgrade.
+- **The kilometre pace counts the whole FBT year when it holds two leases.** When a lease ended and the next one started
+  during an FBT year, the lease page and the dashboard's **Kilometre pace** panel were labelled with the FBT year but
+  counted only the current lease's part of it. The distance driven under the earlier lease was left out, so a car on
+  pace looked thousands of km behind. Both now add up every lease held in the year, each with its own days and
+  estimate. The FBT year report keeps each lease's section and adds the year in total below them. Nothing to do: pull
+  the new image.
+- **A lease followed by the next one no longer says it is overdue.** When the next lease of the same car is already
+  entered, **Lease ends** is for your information only ("Next lease loaded", with the next lease's start date): never
+  due soon or overdue, never sent as a notification and not counted in the header, on the dashboard too. The lease
+  reminders also follow the app's own day (`APP_TZ`), not the database server's: on the server's UTC day a lease that
+  ended last night stayed current, and overdue, until mid-morning. The app saves `APP_TZ` in its settings on every
+  start for this. Nothing to do: pull the new image.
+- **`scripts/dev.sh setup` remakes a venv from another path.** A venv made before its checkout was moved or renamed
+  has a `pip` that can't start; `setup` now makes it again. Nothing changes for installers.
+- **Dev stack: a real claims connector's key works, and the Dashboards link comes back.** The dev app joins the key
+  file's group, so a key readable through a group you are in (`0640`) is readable in the container too, and `up`
+  fills in the app and Grafana addresses on the Settings page where they are empty (a saved one stays). Nothing
+  changes for installers.
+- **`scripts/dev.sh setup` keeps the venv current.** It installs the requirements again when `requirements.txt` or
+  `requirements-dev.txt` has changed since the last install, so a worktree that has merged main doesn't fail with
+  `ModuleNotFoundError`. Nothing changes for installers.
+
+- **Several PDFs in one expense.** On the import page every row has an **Attach to** choice: pick another row and
+  its PDF is merged into that row's expense instead of becoming one of its own (an invoice plus its service
+  report, say). The main row's PDF stays the expense's invoice; the others are kept as **Attached documents**,
+  listed with links on the expense's Edit page (each can be removed there, which only forgets it). Merged files
+  count as known, so they are never offered for import again. Works for OneDrive and the folder on the server.
+  Upgrade: pull the new image (the schema gains `expense_document`; installers on the restricted database role
+  re-run `scripts/provision-db.sh`).
+- **The car's details from its purchase invoice, and a folder for a car that isn't in the list yet.** A car now has
+  an optional VIN, year built, model year and body type (on the Cars page). Importing the initial purchase
+  invoice offers to fill them in, with a tick on the row showing what it read: only where they are blank, and
+  never the name, make or model a TeslaMate car comes with. On the **Invoice storage** page, **Folder for a new
+  car** browses for a folder and opens its import, which builds the car from the purchase invoice you tick (its
+  make, model and details; a car with neither is named after its folder). With no purchase invoice ticked, a
+  dialog asks for the car's name, type and details before the import saves. Nothing needs TeslaMate. Upgrade:
+  pull the new image (the schema gains four optional columns on `car`; installers on the restricted database
+  role need no new grant).
+- **A registration's GST is read from the notice.** The GST on a registration is only on its CTP insurance part, not
+  a tenth of the total, so the import reads the GST figure printed on the notice and stores it on the expense (a
+  new optional **GST in the amount** field on the Add and Edit form and on the import row). A stored GST replaces
+  the category's GST rule when the cost after tax is worked out (the amount less that GST, instead of all of it for
+  a GST-free category or ten elevenths for the rest). Registration is still ticked GST-free on the Categories page,
+  now only as the fallback for an expense with no figure. The claim page offers the stored figure in the connector
+  protocol's existing `gst` field. The GST is read from the CTP breakdown on the notice's last page (`incl GST of`), not the CTP premium beside it. The card payment reference and BPAY biller code and reference on the notice are
+  kept too, in a closed **Payment references** section of the Edit form: never in the list, the tiles, the
+  dashboard or the change history's displayed values. Upgrade: pull the new image (the schema gains columns on
+  `expense` and the after-tax function is replaced on start; installers on the restricted database role re-run
+  `scripts/provision-db.sh`).
+- **The service-type categories are now service items, and reminders can be for an item.** The categories Cabin air
+  filter, Air filter, Wheel alignment and Tyre rotation are gone: on the first start of this release each one
+  that exists is moved into Service. Its expenses move to Service with that item ticked (Wheel alignment is added
+  to the item list), its reminders move to Service and to that item, what the importer learned about vendors is
+  merged, Service takes its invoice subfolder if it has none, and the category is deleted once nothing refers to it.
+  Tyres stays a category (tyres are bought, not serviced). Nothing is lost, and it happens once: a category of that
+  name you add afterwards is yours. Expenses that were in Wheel alignment or Tyre rotation (the tyres budget pool)
+  are now in Service (maintenance pool), so a lease's budget report moves them between pools. A **reminder can be for
+  a service item**: an expense with the item ticked is offered it, already ticked, when saved, and a repeating one
+  keeps its item. The dashboard's category colours use one for Service. Back up the database before upgrading as
+  usual; installers on the restricted database role re-run `scripts/provision-db.sh` (the schema adds a reminder
+  column and replaces a view).
+- **Service items.** A new **Service** category, and a list of what a service covered (fuel filter, oil filter,
+  engine oil, tyre rotation, windscreen washer fluid, windscreen wipers, brakes, brake fluid, timing belt, air
+  filter, coolant, cabin air filter). Choose the items on each Service expense (the Add and Edit form, and each
+  import row, where the items named in the PDF are ticked for you), and add, rename or remove them under **Service
+  items** on the Categories page. An item can also be added from the import page in a dialog, without losing
+  anything typed there. The items show under the vendor in the expense list, and the new `garagebooks.expense_service`
+  view has one row per expense and item for Grafana. Upgrade: pull the new image (the schema gains
+  `service_item`, `expense_service_item` and the view; installers on the restricted database role re-run
+  `scripts/provision-db.sh`).
+- **Import rows read more.** On the import page (every source), a file with no amount and nothing that reads
+  as an invoice (no invoice, receipt, total, premium, renewal, policy or notice wording) starts with **Skip**
+  ticked, so a brochure stops being offered. Each row has a **Notes** field, filled in where it can be read
+  easily (an insurance endorsement such as a change of address or additional premium, a refund, "12 months
+  registration"), and saved to the expense. Insurance and registration expenses now have a **period** (start
+  and end dates) read from the document ("Period of insurance", "Registration period", the expiry date, the
+  policy start and end), shown on the import row, the Add and Edit form and the list. A new **Has a period**
+  setting on the Categories page chooses which categories have one (Insurance and Registration by default).
+  On a phone the notes and period sit on their own full-width lines. A registration notice's vendor is now the issuing authority, not the CTP insurer it names, and a dealer's
+  invoice for the car itself is read by its "Drive away price", "Total payable" or "Balance payable" lines.
+  Upgrade: pull the new image (the schema gains `expense.period_start`, `period_end` and `category.has_period`
+  on start; installers on the restricted database role re-run `scripts/provision-db.sh`).
 - **Faster tests.** The suite runs in parallel (`pytest -n auto`, one throwaway Postgres per worker), about three times
   faster on four cores, and the route property tests use 15 examples locally (40 in CI, as before). The `admin`
   fixture makes one round trip instead of a dozen. CI and the TeslaMate compatibility check use `-n auto`, and the check
   runs the suite once rather than twice (`--record` keeps exit status 2). Nothing changes for installers.
+- The Claims page shows a sync's "Syncing the provider's history" notice once, not three times, and any other
+  message on it once, not twice.
+**Invoices by email.** Each car can have an Outlook.com mailbox folder, and its emails are offered on the same
+import page as a folder of PDFs: each attached PDF is a row, and an email with no PDF (a refund notice) is read
+from its text, with a refund as a negative amount. An imported PDF is saved in the car's invoice storage. The
+mailbox uses the OneDrive app registration and redirect URI, with its own read-only sign-in (`Mail.Read`); a new
+`mail` job counts what is waiting every 30 minutes, and a notice says when new emails arrive. See
+[Invoices by email](docs/mailbox.md).
+
+**The app registration is now the Microsoft account.** It has a card of its own on the Invoice storage page, shared by
+OneDrive and the mailbox, and a registration saved from now on signs in at `…/microsoft/callback`. Nothing to do on
+upgrade: a registration saved before keeps `…/onedrive/callback`, and the card shows how to move (see
+[Microsoft account](docs/microsoft-account.md#an-older-registration)). The client secret notices now say
+"Microsoft client secret".
+
+**To upgrade:** pull the new image; the app adds its new tables itself. Installers on the restricted database role
+(`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first.
 
 ## 0.5.0-rc1 - 2026-11-19
 
