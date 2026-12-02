@@ -58,7 +58,8 @@
     <button type="submit" class="secondary">Save</button>
   </form>
   <p>{{ counts.charges }} charging sessions seen ({{ counts.costs }} with their cost set in TeslaMate), {{ counts.visits }} service visits.
-  Only cars with a VIN (Cars page) are looked up: {{ vins }} of {{ cars | length }} have one.</p>
+  Each sync asks Tesla which vehicles are on the account and matches them to cars by VIN: the car TeslaMate has that VIN for, or
+  one with the VIN stored on the Cars page ({{ vins }} of {{ cars | length }} have one stored so far; matching fills the rest from TeslaMate).</p>
   <ul>{% for name, j in jobs_.items() %}<li><code>{{ name }}</code>: {{ j.last_message or ('Not run yet' if not j.last_started_at else 'ran') }}{% if j.last_ok is sameas false %} (failed){% endif %}</li>{% endfor %}</ul>
 </section>
 {% endif %}

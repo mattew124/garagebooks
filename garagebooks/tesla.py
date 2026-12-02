@@ -202,6 +202,20 @@ class Fleet:
             params = {"per_page": PAGE_SIZE, "page": nxt}
         return visits
 
+    def vehicles(self, region, token):
+        """The vehicles on the Tesla account (GET /api/1/vehicles), every page. Tesla's sample:
+        {"response": [{"vin": ..., "display_name": ..., "access_type": "OWNER", ...}], "pagination": {"next": null, ...}}."""
+        found, params = [], {"per_page": 100, "page": 1}
+        for _ in range(MAX_PAGES):
+            got = self.get(region, token, "/api/1/vehicles", params)
+            items = got.get("response") if isinstance(got, dict) else None
+            found.extend(v for v in items if isinstance(v, dict)) if isinstance(items, list) else None
+            nxt = (got.get("pagination") or {}).get("next") if isinstance(got, dict) else None
+            if nxt in (None, ""):
+                break
+            params = {"per_page": 100, "page": nxt}
+        return found
+
     def service_visit(self, region, token, vin, visit_id):
         got = self.get(region, token, f"/api/1/vehicles/{vin}/service_history/{visit_id}")
         body = got.get("response", got) if isinstance(got, dict) else {}
@@ -293,9 +307,60 @@ VISIT_NAMES = {"service_center": "Tesla Service Centre", "mobile": "Tesla Mobile
 
 # ---- syncing -------------------------------------------------------------------------
 
-def _cars_with_vin(conn):
-    return conn.execute("SELECT id, name, vin, teslamate_car_id FROM garagebooks.car WHERE btrim(coalesce(vin, '')) <> '' "
-                        "AND sold_at IS NULL ORDER BY id").fetchall()
+def _teslamate_vins(conn, teslamate):
+    """{GarageBooks car id: the VIN TeslaMate has for its car} for the cars TeslaMate tracks that have one. {} when
+    TeslaMate can't be read: a car is then matched by the VIN stored on it alone."""
+    if not teslamate.usable:
+        return {}
+    try:
+        with conn.transaction():
+            return {r["id"]: r["vin"].strip().upper() for r in conn.execute(
+                "SELECT c.id, t.vin FROM garagebooks.car c JOIN public.cars t ON t.id = c.teslamate_car_id "
+                "WHERE btrim(coalesce(t.vin, '')) <> ''")}
+    except psycopg.Error as exc:
+        log.warning("TeslaMate's VINs could not be read: %s", exc)
+        return {}
+
+
+def _cars_with_vin(conn, teslamate=None):
+    """The cars to ask Tesla about: unsold, with a VIN, and (for one TeslaMate tracks) the same VIN as TeslaMate's, so
+    the invoices are matched to the car TeslaMate logged the charge for. A car whose stored VIN disagrees with
+    TeslaMate's is left out and logged: neither is guessed to be right."""
+    theirs = _teslamate_vins(conn, teslamate) if teslamate else {}
+    cars = []
+    for car in conn.execute("SELECT id, name, vin, teslamate_car_id FROM garagebooks.car "
+                            "WHERE btrim(coalesce(vin, '')) <> '' AND sold_at IS NULL ORDER BY id").fetchall():
+        if car["id"] in theirs and theirs[car["id"]] != car["vin"].strip().upper():
+            log.warning("Tesla sync skips car %s: its VIN doesn't match TeslaMate's for that car", car["id"])
+            continue
+        cars.append(car)
+    return cars
+
+
+def link_vehicles(conn, client, region, token, teslamate):
+    """Match the Tesla account's vehicles to cars by VIN, and store the VIN on a car that has none. A vehicle is
+    matched to the car that already has its VIN, else to the car TeslaMate says has it (TeslaMate's cars.vin), never
+    by name or model. -> (cars given a VIN, notes on what couldn't be matched)."""
+    theirs = _teslamate_vins(conn, teslamate)
+    linked, notes = 0, []
+    for v in client.vehicles(region, token):
+        vin = str(v.get("vin") or "").strip().upper()
+        if not vin:
+            continue
+        label = f"{v.get('display_name') or 'vehicle'} ending {vin[-4:]}"
+        if conn.execute("SELECT 1 FROM garagebooks.car WHERE upper(btrim(vin)) = %s", (vin,)).fetchone():
+            continue
+        match = [car_id for car_id, their in theirs.items() if their == vin]
+        if len(match) != 1:
+            notes.append(f"Tesla's {label} matches no car (TeslaMate has no car with that VIN; add it on the Cars page)")
+            continue
+        done = conn.execute("UPDATE garagebooks.car SET vin = %s WHERE id = %s AND btrim(coalesce(vin, '')) = ''",
+                            (vin, match[0])).rowcount
+        if done:
+            linked += 1
+        else:
+            notes.append(f"Tesla's {label} is TeslaMate's car {match[0]}, whose stored VIN is different: left alone")
+    return linked, notes
 
 
 def teslamate_match(conn, teslamate_car_id, when, kwh=None):
@@ -337,7 +402,7 @@ def sync_charging(conn, client, region, token, upload, teslamate, write_cost=Tru
     if category is None:
         raise TeslaError("No charging category to keep the invoices in: add one on the Categories page.")
     counts = {"new": 0, "cost": 0, "invoices": 0}
-    for car in _cars_with_vin(conn):
+    for car in _cars_with_vin(conn, teslamate):
         have = {r["session_id"] for r in conn.execute("SELECT session_id FROM garagebooks.tesla_charge WHERE car_id = %s",
                                                       (car["id"],))}
         latest = conn.execute("SELECT max(started_at) AS t FROM garagebooks.tesla_charge WHERE car_id = %s", (car["id"],)).fetchone()["t"]
@@ -422,7 +487,7 @@ def _match_costs(conn, teslamate, car, write_cost, now):
     return set_
 
 
-def sync_service(conn, client, region, token, now=None):
+def sync_service(conn, client, region, token, teslamate=None, now=None):
     """Bring each car's finished Tesla service visits in as Service expenses: amount is the final invoice's
     total (0.00 for warranty or goodwill work), notes the work done, and the service items the work mentions
     ticked. A visit is added once. -> a few words for the Jobs page."""
@@ -431,7 +496,7 @@ def sync_service(conn, client, region, token, now=None):
         raise TeslaError("There is no Service category to add visits to.")
     names = {i["name"]: i["id"] for i in db.service_items(conn)}
     added = 0
-    for car in _cars_with_vin(conn):
+    for car in _cars_with_vin(conn, teslamate):
         have = {r["visit_id"] for r in conn.execute("SELECT visit_id FROM garagebooks.tesla_service_visit WHERE car_id = %s", (car["id"],))}
         latest = conn.execute("SELECT max(completed_at) AS t FROM garagebooks.tesla_service_visit WHERE car_id = %s", (car["id"],)).fetchone()["t"]
         for summary in client.service_visits(region, token, car["vin"], latest and latest - timedelta(days=2)):
@@ -456,4 +521,4 @@ def sync_service(conn, client, region, token, now=None):
     return f"{added} new service visits"
 
 
-__all__ = ["Fleet", "TeslaError", "NotConnected", "SignInExpired", "sync_charging", "sync_service"]
+__all__ = ["link_vehicles", "Fleet", "TeslaError", "NotConnected", "SignInExpired", "sync_charging", "sync_service"]

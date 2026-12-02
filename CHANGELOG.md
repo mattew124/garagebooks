@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Tesla: cars are matched by VIN automatically.** Each sync asks Tesla which vehicles are on the account and gives
+  each the car TeslaMate has that VIN for, filling the VIN on the Cars page where it was blank, so nothing needs
+  typing. A car whose stored VIN disagrees with TeslaMate's is skipped, and a vehicle with no matching car is reported.
+  Nothing to do on upgrade.
+
 - **Tesla charging invoices and service history.** Connect your Tesla account (**Settings → Tesla**) and GarageBooks
   downloads each charging invoice, keeps the PDF in the car's invoice folder, adds a charging expense for it, and sets the
   cost of the matching TeslaMate charge to the invoiced amount; that expense is then held at 0.00 and linked to the
