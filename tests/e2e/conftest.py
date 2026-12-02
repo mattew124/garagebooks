@@ -5,9 +5,8 @@ What makes it strict, so a page that merely "loads" can't hide a fault:
   request that failed outright (a test that expects one lists it in `page.expected_errors`);
 - every page it opens must carry the core layout (header, main, footer) - see `expect_layout`.
 
-The app has no sign-in of its own: it sits behind a forward-auth proxy (Authentik) that adds identity headers.
-The browser context sends the same headers, and the app is started with AUTH_USER_HEADER set as in
-production, so the paths a signed-in user takes are the ones exercised.
+The app has no sign-in of its own: it sits behind a forward-auth proxy. The proxy names the user in a request
+header, which the change history records (AUTH_USER_HEADER), so the browser sends one and the app reads it.
 
 The database is the throwaway Postgres of tests/conftest.py (`pg`, `admin`), so TEST_TESLAMATE=0 works too.
 """
@@ -25,14 +24,8 @@ from garagebooks import create_app
 from tests.e2e import seed
 
 OWNER = "demo.owner"
-# The headers Authentik's proxy outpost adds to each request it lets through.
-AUTHENTIK_HEADERS = {
-    "X-authentik-username": OWNER,
-    "X-authentik-email": "demo.owner@example.com",
-    "X-authentik-name": "Demo Owner",
-    "X-authentik-groups": "garagebooks",
-    "X-authentik-uid": "demo-uid-0001",
-}
+# The header a forward-auth proxy sets to name the signed-in user (AUTH_USER_HEADER).
+USER_HEADER = "X-Auth-User"
 VIEWPORT = {"width": 1280, "height": 800}      # the one desktop size every screenshot is taken at
 
 
@@ -47,7 +40,7 @@ def live_server(pg, admin, monkeypatch):
     """The app on 127.0.0.1, in a thread. -> its base address (no trailing slash)."""
     monkeypatch.delenv("BASE_PATH", raising=False)
     monkeypatch.setenv("APP_TZ", "Australia/Brisbane")
-    monkeypatch.setenv("AUTH_USER_HEADER", "X-authentik-username")
+    monkeypatch.setenv("AUTH_USER_HEADER", USER_HEADER)
     app = create_app(connect=lambda: psycopg.connect(pg.app_url, row_factory=dict_row))
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -70,7 +63,7 @@ def demo(admin, live_server):
 @pytest.fixture(scope="session")
 def browser_context_args(browser_context_args):
     return {**browser_context_args, "viewport": VIEWPORT, "locale": "en-AU", "timezone_id": "Australia/Brisbane",
-            "color_scheme": "light", "device_scale_factor": 2, "extra_http_headers": AUTHENTIK_HEADERS}
+            "color_scheme": "light", "device_scale_factor": 2, "extra_http_headers": {USER_HEADER: OWNER}}
 
 
 class Problems:

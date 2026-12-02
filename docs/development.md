@@ -48,8 +48,8 @@ shape, change it first, in its own commit, then use it. Reviewers will ask where
 ## Browser tests (`tests/e2e/`)
 
 The in-process Playwright suite: the real app is served on a local port over the throwaway Postgres of the
-unit tests and driven by headless Chromium. It sends the headers Authentik's proxy adds
-(`X-authentik-username` and friends, with `AUTH_USER_HEADER` set as in production) and fails a test on any console
+unit tests and driven by headless Chromium. It sends one user header (with `AUTH_USER_HEADER` set, as the
+forward-auth proxy does) so the change history's "who" is tested, and fails a test on any console
 error, uncaught page exception, HTTP 5xx or failed request, and when a page lacks the core layout.
 
 ```bash
@@ -78,7 +78,7 @@ CI fails a pull request that does not clear these, and you can run each of them 
   (`.venv/bin/coverage report` lists the lines that are not covered). An `if` never taken one way is a gap even
   when its line ran. Write a test for the behaviour, rather than excluding the code.
 - **ZAP baseline.** `.github/workflows/zap.yml` runs OWASP ZAP's passive scan against the app filled with the demo
-  data, sending the Authentik headers so it scans behind the sign-in. Exceptions go in `.zap/rules.tsv`, each
+  data. The app has no sign-in of its own, so it needs no credentials. Exceptions go in `.zap/rules.tsv`, each
   with its reason.
 - **Property-based tests.** [Hypothesis](https://hypothesis.readthedocs.io) generates the input, so the tests
   in `tests/test_properties.py` (every parser in `validation.py`, the invoice text reading, release tags)

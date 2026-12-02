@@ -1,8 +1,8 @@
 name: ZAP baseline
 
 # OWASP ZAP baseline scan (passive rules, a spider crawl) of the running app, filled with the demo data so the
-# crawl reaches populated pages. The app has no sign-in of its own (it must sit behind forward-auth, CLAUDE.md), so ZAP
-# sends the headers Authentik's proxy adds, as a signed-in user would arrive. Rule exceptions are in .zap/rules.tsv.
+# crawl reaches populated pages. The app has no sign-in of its own (it must sit behind forward-auth, CLAUDE.md), so the
+# scan needs no credentials. Rule exceptions are in .zap/rules.tsv.
 on:
   pull_request:
   push:
@@ -29,7 +29,6 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/teslamate
       APP_TZ: Australia/Brisbane
-      AUTH_USER_HEADER: X-authentik-username
       SCHEDULER: "off"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,17 +50,6 @@ jobs:
           rules_file_name: .zap/rules.tsv
           allow_issue_writing: false
           fail_action: true
-          cmd_options: >-
-            -z "-config replacer.full_list(0).description=authentik-user
-            -config replacer.full_list(0).enabled=true
-            -config replacer.full_list(0).matchtype=REQ_HEADER
-            -config replacer.full_list(0).matchstring=X-authentik-username
-            -config replacer.full_list(0).replacement=zap.scanner
-            -config replacer.full_list(1).description=authentik-email
-            -config replacer.full_list(1).enabled=true
-            -config replacer.full_list(1).matchtype=REQ_HEADER
-            -config replacer.full_list(1).matchstring=X-authentik-email
-            -config replacer.full_list(1).replacement=zap.scanner@example.com"
       - name: Show the app's log when the scan failed
         if: failure()
         run: tail -n 100 app.log
