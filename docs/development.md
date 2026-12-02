@@ -17,7 +17,7 @@ TeslaMate is optional, so the suite runs both ways, and CI runs both (the `test`
 jobs). A feature isn't done until its tests pass in each:
 
 ```bash
-TEST_TESLAMATE=0 .venv/bin/python -m pytest -q   # plain PostgreSQL, no TeslaMate tables at all
+make test-plain   # plain PostgreSQL, no TeslaMate tables at all
 ```
 
 Mark a test that needs TeslaMate's real tables `@pytest.mark.teslamate` (skipped in that run), and use
@@ -130,8 +130,8 @@ checks both).
 CI runs CodeQL on pull requests (`.github/workflows/codeql.yml`). To get the same answer locally:
 
 ```bash
-scripts/codeql.sh setup   # once: downloads the CodeQL bundle (about 1 GB) to ~/.local/share/codeql
-scripts/codeql.sh         # analyses python and actions in about 30 seconds; exits 1 on findings
+make codeql-setup   # once: downloads the CodeQL bundle (about 1 GB) to ~/.local/share/codeql
+make codeql         # analyses python and actions in about 30 seconds; exits 1 on findings
 ```
 
 It needs the `gh` CLI and `zstd`. Databases and SARIF results go to `.dev/codeql`. Set
@@ -278,7 +278,7 @@ each time `main` changes. To preview it:
 ```
 
 ```bash
-.venv/bin/zensical serve
+make docs
 ```
 
 A pull request that changes what a user or installer sees updates the pages it affects. A new or
