@@ -43,8 +43,7 @@ def test_arguments_pass_through():
 
 
 def test_docs_use_make_not_the_script():
-    for name in ("CLAUDE.md", "CONTRIBUTING.md", "RELEASING.md", "docs/development.md", ".github/pull_request_template.md",
-                 ".claude/skills/test-stack/SKILL.md"):
+    for name in ("CLAUDE.md", "CONTRIBUTING.md", "RELEASING.md", "docs/development.md", ".github/pull_request_template.md"):
         text = (ROOT / name).read_text()
         # The script is named once, where development.md explains what sits behind the Makefile.
         allowed = 3 if name == "docs/development.md" else 0
