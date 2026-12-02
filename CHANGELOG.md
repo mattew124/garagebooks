@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Development:** a `Makefile` is now the one way in to the developer tooling: `make help` lists every target
+  (`make up`, `make test-browser FAILED=1`, `make demo-screenshots`, `make prune DRY_RUN=1`, and so on), and also
+  runs pytest, CodeQL and the docs preview. Every `scripts/dev.sh` command has a target, options are variables
+  (`make up IMAGE=<ref>`), and the documentation uses `make` throughout. `scripts/dev.sh` stays as the engine behind
+  the stack targets. Nothing for installers to do.
 - **Development:** `scripts/sweep.sh` reports, and with `--apply` removes, the worktrees, branches and dangling
   anonymous Docker volumes that merged work leaves behind. It is a dry run unless `--apply` is given. Nothing for
   installers to do.

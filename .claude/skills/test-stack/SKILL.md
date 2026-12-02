@@ -4,7 +4,7 @@ description: Bring up the main garagebooks-dev stack on the latest develop, chec
 ---
 
 Get the main dev stack (`/garagebooks-dev/`, from the main checkout) running the latest `develop`, ready for a
-person to test. This request covers fast-forwarding the main checkout and running `scripts/dev.sh` there, even
+person to test. This request covers fast-forwarding the main checkout and running `make` there, even
 when the session is in a worktree. `CLAUDE.md` and `CLAUDE.local.md` still apply.
 
 ## 1. Update the main checkout
@@ -37,7 +37,7 @@ list each in the report with its reason. Dependency updates and pull requests in
 
 ## 3. Check the host
 
-Look at `free -h`, `df -h` and `scripts/dev.sh list`. Other stacks belong to other sessions: don't take them
+Look at `free -h`, `df -h` and `make list`. Other stacks belong to other sessions: don't take them
 down. If memory or disk is too short to build, say which stacks are running and stop.
 
 ## 4. Start it
@@ -45,9 +45,9 @@ down. If memory or disk is too short to build, say which stacks are running and 
 Run these from `$main`:
 
 ```bash
-scripts/dev.sh setup
-scripts/dev.sh up
-scripts/dev.sh refresh
+make setup
+make up
+make refresh
 ```
 
 - `up` builds `develop` and keeps the test database. `refresh` re-copies TeslaMate's data (read-only) and keeps
@@ -63,11 +63,11 @@ scripts/dev.sh refresh
 OneDrive, if the pull requests being tested need it:
 
 ```bash
-scripts/dev.sh psql -At -c "SELECT count(*) FROM garagebooks.onedrive_account WHERE refresh_token IS NOT NULL"
-scripts/dev.sh psql -At -c "SELECT car_id, backend, folder_path FROM garagebooks.car_folder"
+make psql ARGS='-At -c "SELECT count(*) FROM garagebooks.onedrive_account WHERE refresh_token IS NOT NULL"'
+make psql ARGS='-At -c "SELECT car_id, backend, folder_path FROM garagebooks.car_folder"'
 ```
 
-If it's signed in, leave it. `scripts/dev.sh onedrive-link` **removes every car's folder choice**, so run it only
+If it's signed in, leave it. `make onedrive-link` **removes every car's folder choice**, so run it only
 when the stack isn't signed in and has no folders chosen; otherwise say so in the report.
 
 Then, from `$main`:
@@ -92,4 +92,4 @@ forward-auth, a redirect to the sign-in page is the expected answer, and shows t
 - The state of the test data and OneDrive, whether the claims connector is real or the stand-in, and anything
   that failed or was skipped.
 
-The stack stays up. `scripts/dev.sh down` in the main checkout stops it and keeps the test data.
+The stack stays up. `make down` in the main checkout stops it and keeps the test data.
