@@ -438,10 +438,15 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
                 return "no Tesla connected"
             try:
                 token, region = tesla_token()
+                found = teslamate(conn)
+                linked, notes = tesla.link_vehicles(conn, fleet, region, token, found)
                 if what == "charging":
-                    return tesla.sync_charging(conn, fleet, region, token, tesla_upload, teslamate(conn),
+                    said = tesla.sync_charging(conn, fleet, region, token, tesla_upload, found,
                                                db.tesla_account(conn)["write_cost"])
-                return tesla.sync_service(conn, fleet, region, token)
+                else:
+                    said = tesla.sync_service(conn, fleet, region, token, found)
+                extra = ([f"{linked} cars matched by VIN"] if linked else []) + notes
+                return "; ".join([said, *extra])
             except tesla.TeslaError as exc:
                 raise jobs.JobError(exc.user_message) from None
             except storage.StorageError as exc:

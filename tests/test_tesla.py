@@ -15,12 +15,24 @@ from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 
 from garagebooks import create_app, sources, tesla
+from tests.conftest import TESLAMATE
 from tests.test_app import ORIGIN, category_id
 
 KEY = Fernet.generate_key().decode()
 VIN = "5YJ3E1EA7KF000000"
 PDF = b"%PDF-1.4 tesla invoice"
 STARTED = "2026-11-20T11:30:00+10:00"
+
+
+@pytest.fixture(autouse=True)
+def teslamate_car_has_the_vin_tesla_reports(admin):
+    """TeslaMate's test car (shared by every test) has the VIN TESTVIN. Here it has the one the fake Tesla reports, as a
+    car whose VIN is consistent would, and TESTVIN is put back afterwards so no other test sees a changed one."""
+    if TESLAMATE:
+        admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    yield
+    if TESLAMATE:
+        admin.execute("UPDATE public.cars SET vin = 'TESTVIN' WHERE id = 1")
 
 
 def session(sid=1234567, start=STARTED, total=12.5, kwh=30.5, invoice="abc-123-efg", vin=VIN):
@@ -37,8 +49,11 @@ def session(sid=1234567, start=STARTED, total=12.5, kwh=30.5, invoice="abc-123-e
 
 
 class FakeTesla:
-    def __init__(self, sessions=(), visits=(), details=None):
+    def __init__(self, sessions=(), visits=(), details=None, vehicles=None):
         self.sessions, self.visits, self.details = list(sessions), list(visits), details or {}
+        # as Tesla's documentation shows them (GET /api/1/vehicles), with an invented VIN
+        self.vehicles = [{"id": 100021, "vehicle_id": 99999, "vin": VIN, "display_name": "Owned", "access_type": "OWNER",
+                          "state": "online", "in_service": False}] if vehicles is None else vehicles
         self.calls, self.refreshes, self.fail = [], 0, {}
 
     def __call__(self, method, url, data=None, headers=None, timeout=60):
@@ -56,6 +71,9 @@ class FakeTesla:
         for path, status in self.fail.items():
             if u.path.endswith(path):
                 return status, b""
+        if u.path.endswith("/api/1/vehicles"):
+            return 200, json.dumps({"response": self.vehicles, "count": len(self.vehicles), "pagination": {
+                "previous": None, "next": None, "current": 1, "per_page": 100, "count": len(self.vehicles), "pages": 1}}).encode()
         if u.path.endswith("/dx/charging/history"):
             size, page = int(q["pageSize"]), int(q["pageNo"])
             mine = [s for s in self.sessions if q.get("vin") in (None, s["vin"])]
@@ -176,6 +194,68 @@ def test_requests_say_they_are_json_as_tesla_requires():
             return super().__call__(method, url, data, headers, timeout)
     fleet(Spy([session()])).charging_history("NA", "access")
     assert seen[0]["Content-Type"] == "application/json"
+
+
+def test_client_lists_the_accounts_vehicles():
+    fake = FakeTesla()
+    assert [v["vin"] for v in fleet(fake).vehicles("NA", "access")] == [VIN]
+    assert urlparse(fake.calls[0][1]).path == "/api/1/vehicles"
+
+
+# ---- finding the car by VIN -----------------------------------------------------------
+
+TM_OK = sources.TeslaMate(sources.OK, charging=True)
+
+
+def link(admin, fake=None, teslamate=TM_OK):
+    return tesla.link_vehicles(admin, fleet(fake or FakeTesla()), "NA", "access", teslamate)
+
+
+@pytest.mark.teslamate
+def test_a_vehicle_is_matched_to_the_car_teslamate_has_that_vin_for(admin):
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    assert link(admin) == (1, [])
+    assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
+    assert link(admin) == (0, [])        # already matched: nothing more to do
+
+
+@pytest.mark.teslamate
+def test_a_car_matched_by_teslamates_vin_is_then_synced(admin):
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    link(admin)
+    sync(admin, FakeTesla([session()]), kept(admin), TM_OK)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 1
+
+
+@pytest.mark.teslamate
+def test_the_vin_is_matched_whatever_its_case_or_spacing(admin):
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (" " + VIN.lower(),))
+    assert link(admin)[0] == 1
+
+
+@pytest.mark.teslamate
+def test_a_vehicle_teslamate_has_no_car_for_is_reported_and_nothing_is_written(admin):
+    admin.execute("UPDATE public.cars SET vin = '5YJ3E1EA7KF999999' WHERE id = 1")
+    linked, notes = link(admin)
+    assert linked == 0 and len(notes) == 1 and "ending 0000" in notes[0] and "Owned" in notes[0]
+    assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] is None
+
+
+@pytest.mark.teslamate
+def test_a_stored_vin_that_disagrees_with_teslamate_is_left_alone_and_not_synced(admin):
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    admin.execute("UPDATE garagebooks.car SET vin = '5YJ3E1EA7KF999999' WHERE id = 1")
+    linked, notes = link(admin)
+    assert linked == 0 and "different" in notes[0]
+    fake = FakeTesla([session()])
+    sync(admin, fake, kept(admin), TM_OK)
+    assert not fake.calls and admin.execute("SELECT count(*) AS n FROM garagebooks.tesla_charge").fetchone()["n"] == 0
+
+
+def test_without_teslamate_a_vin_stored_on_the_car_is_enough_and_an_unknown_one_is_reported(admin, car):
+    assert link(admin, teslamate=NO_TESLAMATE) == (0, [])
+    linked, notes = link(admin, FakeTesla(vehicles=[{"vin": "5YJ3E1EA7KF111111", "display_name": "Other"}]), NO_TESLAMATE)
+    assert linked == 0 and "matches no car" in notes[0]
 
 
 # ---- syncing into the database --------------------------------------------------------
@@ -467,3 +547,14 @@ def test_the_jobs_do_nothing_until_tesla_is_connected(web, admin):
     scheduler = client.application.extensions["scheduler"]
     assert {"tesla_charging", "tesla_service"} <= set(scheduler.jobs)
     assert scheduler.jobs["tesla_charging"].run(admin) == "no Tesla connected"
+
+
+@pytest.mark.teslamate
+def test_the_sync_button_finds_the_car_by_teslamates_vin_when_none_is_stored(web, admin):
+    client, _ = web
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    admin.execute("UPDATE garagebooks.car SET vin = NULL WHERE id = 1")
+    connect_tesla(client)
+    page = client.post("/tesla/sync", headers=ORIGIN)
+    assert b"1 cars matched by VIN" in page.data and b"1 new charges" in page.data and b"1 new service visits" in page.data
+    assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
