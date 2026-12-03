@@ -2635,7 +2635,8 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
             job_rows = {j["name"]: j for j in scheduler.status(conn) if j["name"].startswith("tesla_")}
         return render_template("tesla.html", enabled=fleet is not None, account=account, connected=bool(account and account["refresh_token"]),
                                errors=errors or {}, notice=notice, counts=counts, vins=vins, cars=cars, jobs_=job_rows,
-                               regions=tesla.REGIONS, callback_url=url_for("tesla_callback", _external=True),
+                               regions=tesla.REGIONS, callback_url=url_for("tesla_callback", _external=True), key_path=tesla.KEY_PATH,
+                               suggested_domain=(request.host or "").split(":")[0].lower(),
                                msg=request.args.get("msg")), status
 
     @app.get("/tesla")
@@ -2663,6 +2664,32 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
                                   refresh_token=None, auth_state=None, auth_expires_at=None, signin_lost_at=None)
         tesla_kept.clear()
         return redirect(url_for("tesla_page", msg="credentials"), 303)
+
+    @app.post("/tesla/register")
+    def tesla_register():
+        """Step 2: register the app with Tesla in the account's region. Tesla then fetches the public key from the
+        domain, which the owner serves (docs/tesla.md); each app must do this once per region."""
+        need_tesla()
+        try:
+            domain = validation.parse_tesla_domain(request.form.get("domain"))
+        except ValueError as exc:
+            return render_tesla({"domain": str(exc)}, 400)
+        with connect() as conn:
+            account = db.tesla_account(conn)
+        if not account or not account["client_id"] or not account["client_secret"]:
+            return redirect(url_for("tesla_page"), 303)
+        try:
+            token = fleet.partner_token(account["client_id"], fleet.decrypt(account["client_secret"]), account["region"])
+            name = fleet.register(account["region"], token, domain)
+        except tesla.TeslaError as exc:
+            log.warning("Tesla registration failed: %s", exc)
+            with connect() as conn:
+                db.save_tesla_account(conn, domain=domain, registered_at=None)
+            return render_tesla(status=400, notice=exc.user_message)
+        with connect() as conn:
+            db.save_tesla_account(conn, domain=domain, registered_at=datetime.now(timezone.utc))
+        log.info("Tesla app registered for %s as %s", domain, docinfo.quote(name))
+        return redirect(url_for("tesla_page", msg="registered"), 303)
 
     @app.post("/tesla/settings")
     def tesla_settings():

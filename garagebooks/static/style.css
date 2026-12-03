@@ -366,6 +366,7 @@ form.import { display: grid; gap: 1rem; }
 .lease h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; margin: .5rem 0 0; }
 dl.facts { display: grid; gap: .4rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); margin: 0; }
 dl.facts > div { display: grid; gap: .1rem; }
+dl.facts.compact { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 dl.facts dt { color: var(--muted); font-size: .85rem; }
 dl.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 dl.facts dd.derived { font-weight: 600; }
@@ -440,6 +441,8 @@ fieldset.due-fields > legend { float: left; width: 100%; padding: 0; font-size: 
 fieldset.due-fields > legend + * { clear: both; margin: 0; }
 label.check { display: flex; align-items: flex-start; gap: .5rem; font-weight: 500; }
 label.check input { flex: none; margin-top: .3rem; }
+label.check small { display: block; }
+.card .actions { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; }
 .pager { margin: 0 0 1rem; }
 #add-reminder { margin-top: 1.5rem; }
 #resolved { margin-top: 2rem; }

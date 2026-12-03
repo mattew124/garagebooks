@@ -7,12 +7,19 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **The Tesla settings page is now called "Tesla invoices and service history"** in the Settings menu and on the page,
+  so the name says what it is for. The address (`/tesla`) and the redirect URI registered with Tesla are unchanged. A
+  new **Register the app** step fixes Tesla's *HTTP 412* ("Unregistered account"): each Tesla app has to be registered
+  once per region, with a public key served at `/.well-known/appspecific/` on your domain (see [Registering the
+  app](docs/tesla.md#registering-the-app)). Errors now include Tesla's own reason, and the page is laid out more
+  compactly. Upgrade: pull the new image; the schema gains `domain` and `registered_at` on `tesla_account`.
+
 - **Tesla: cars are matched by VIN automatically.** Each sync asks Tesla which vehicles are on the account and gives
   each the car TeslaMate has that VIN for, filling the VIN on the Cars page where it was blank, so nothing needs
   typing. A car whose stored VIN disagrees with TeslaMate's is skipped, and a vehicle with no matching car is reported.
   Nothing to do on upgrade.
 
-- **Tesla charging invoices and service history.** Connect your Tesla account (**Settings → Tesla**) and GarageBooks
+- **Tesla charging invoices and service history.** Connect your Tesla account (**Settings → Tesla invoices and service history**) and GarageBooks
   downloads each charging invoice, keeps the PDF in the car's invoice folder, adds a charging expense for it, and sets the
   cost of the matching TeslaMate charge to the invoiced amount; that expense is then held at 0.00 and linked to the
   charge, so nothing counts twice. Finished service visits come in as Service expenses with the work done. Needs

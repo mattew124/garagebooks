@@ -55,6 +55,7 @@ class FakeTesla:
         self.vehicles = [{"id": 100021, "vehicle_id": 99999, "vin": VIN, "display_name": "Owned", "access_type": "OWNER",
                           "state": "online", "in_service": False}] if vehicles is None else vehicles
         self.calls, self.refreshes, self.fail = [], 0, {}
+        self.registered, self.register_status, self.registrations = True, 200, []
 
     def __call__(self, method, url, data=None, headers=None, timeout=60):
         self.calls.append((method, url))
@@ -68,6 +69,15 @@ class FakeTesla:
                 self.refreshes += 1
             return 200, json.dumps({"access_token": "access", "refresh_token": f"refresh-{self.refreshes}", "expires_in": 3600}).encode()
         assert headers["Authorization"] == "Bearer access"
+        if method == "POST" and u.path.endswith("/api/1/partner_accounts"):
+            assert headers["Content-Type"] == "application/json"
+            self.registrations.append(json.loads(data))
+            if self.register_status != 200:
+                return self.register_status, json.dumps({"error": "public key not found"}).encode()
+            self.registered = True
+            return 200, json.dumps({"response": {"client_id": "client-id-123", "name": "My app", "domain": self.registrations[-1]["domain"]}}).encode()
+        if not self.registered:
+            return 412, json.dumps({"error": "Unregistered account"}).encode()
         for path, status in self.fail.items():
             if u.path.endswith(path):
                 return status, b""
@@ -200,6 +210,45 @@ def test_client_lists_the_accounts_vehicles():
     fake = FakeTesla()
     assert [v["vin"] for v in fleet(fake).vehicles("NA", "access")] == [VIN]
     assert urlparse(fake.calls[0][1]).path == "/api/1/vehicles"
+
+
+# ---- registering the app ---------------------------------------------------------------
+
+def test_a_412_says_the_app_must_be_registered():
+    fake = FakeTesla([session()])
+    fake.registered = False
+    with pytest.raises(tesla.NotRegistered, match="Register"):
+        fleet(fake).charging_history("NA", "access")
+
+
+def test_other_errors_carry_teslas_own_short_reason():
+    class Teapot(FakeTesla):
+        def __call__(self, method, url, data=None, headers=None, timeout=60):
+            return (418, b'{"error": "client too old"}') if "/history" in url else super().__call__(method, url, data, headers, timeout)
+    with pytest.raises(tesla.TeslaError, match="HTTP 418: client too old"):
+        fleet(Teapot()).charging_history("NA", "access")
+
+
+def test_an_error_body_that_is_not_plain_short_text_is_not_shown():
+    assert tesla.error_text(b'{"error": "' + b"x" * 300 + b'"}') == ""
+    assert tesla.error_text(b"<html>") == "" and tesla.error_text(b'{"error": "a\nb"}') == ""
+
+
+def test_registering_gets_a_partner_token_then_posts_the_domain():
+    fake = FakeTesla()
+    token = fleet(fake).partner_token("client-id-123", "s3cret", "NA")
+    assert token == "access"
+    assert fleet(fake).register("NA", token, "example.com") == "My app"
+    assert fake.registrations == [{"domain": "example.com"}]
+
+
+def test_a_refused_registration_says_where_the_key_must_be():
+    fake = FakeTesla()
+    fake.register_status = 424
+    with pytest.raises(tesla.TeslaError) as err:
+        fleet(fake).register("NA", "access", "example.com")
+    assert "HTTP 424: public key not found" in err.value.user_message
+    assert "https://example.com/.well-known/appspecific/com.tesla.3p.public-key.pem" in err.value.user_message
 
 
 # ---- finding the car by VIN -----------------------------------------------------------
@@ -558,3 +607,33 @@ def test_the_sync_button_finds_the_car_by_teslamates_vin_when_none_is_stored(web
     page = client.post("/tesla/sync", headers=ORIGIN)
     assert b"1 cars matched by VIN" in page.data and b"1 new charges" in page.data and b"1 new service visits" in page.data
     assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
+
+
+def test_register_on_the_page_saves_the_domain_and_clears_the_412(web, admin, car):
+    client, fake = web
+    fake.registered = False
+    connect_tesla(client)
+    assert b"registered yet" in client.post("/tesla/sync", headers=ORIGIN).data       # Tesla's 412, said plainly
+    r = client.post("/tesla/register", headers=ORIGIN, data={"domain": "Example.com"})
+    assert r.status_code == 303 and fake.registrations == [{"domain": "example.com"}]
+    row = admin.execute("SELECT domain, registered_at FROM garagebooks.tesla_account").fetchone()
+    assert row["domain"] == "example.com" and row["registered_at"] is not None
+    assert b"1 new charges" in client.post("/tesla/sync", headers=ORIGIN).data
+
+
+def test_a_bad_domain_is_refused_before_tesla_is_asked(web, admin):
+    client, fake = web
+    connect_tesla(client)
+    for bad in ("https://example.com", "example.com/path", "nodots", "a..b.com", ""):
+        r = client.post("/tesla/register", headers=ORIGIN, data={"domain": bad})
+        assert r.status_code == 400 and b"such as example.com" in r.data
+    assert fake.registrations == []
+
+
+def test_a_refused_registration_shows_teslas_reason_and_is_not_marked_registered(web, admin):
+    client, fake = web
+    connect_tesla(client)
+    fake.register_status = 424
+    r = client.post("/tesla/register", headers=ORIGIN, data={"domain": "example.com"})
+    assert r.status_code == 400 and b"public key not found" in r.data
+    assert admin.execute("SELECT registered_at FROM garagebooks.tesla_account").fetchone()["registered_at"] is None

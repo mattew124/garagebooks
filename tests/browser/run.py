@@ -1228,12 +1228,12 @@ def test_settings_file_name_defaults_can_be_edited(page):
 
 
 def test_tesla_page(page):
-    """The Tesla page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
+    """The Tesla invoices page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
     page.goto(UI)
     page.get_by_role("button", name="Menu").click()      # the page is phone-sized here
-    page.locator("header").get_by_role("link", name="Tesla", exact=True).first.click()
+    page.locator("header").get_by_role("link", name="Tesla invoices and service history", exact=True).first.click()
     page.wait_for_url(re.compile(re.escape(UI + "tesla") + r"(\?.*)?$"))
-    assert page.locator("h1").text_content() == "Tesla", page.locator("h1").text_content()
+    assert page.locator("h1").text_content() == "Tesla invoices and service history", page.locator("h1").text_content()
     text = page.locator("main").inner_text()
     assert "GARAGEBOOKS_ENCRYPTION_KEY" in text or "Client ID" in text, text
     shot(page, "tesla-page")
@@ -2491,7 +2491,7 @@ def main():
         step("OneDrive page and upload field", test_onedrive_page, page)
         step("a PDF dropped on the form is chosen and read", test_pdf_can_be_dropped_on_the_form, page)
         step("file name settings start from the real defaults", test_settings_file_name_defaults_can_be_edited, page)
-        step("Tesla page opens from the Settings menu", test_tesla_page, page)
+        step("Tesla invoices page opens from the Settings menu", test_tesla_page, page)
         step("Settings lists the scheduled jobs", test_settings_lists_the_scheduled_jobs, page)
         step("Connect OneDrive goes to Microsoft", test_connect_reaches_microsoft, page)
         step("folder browser (read-only)", test_folder_browser, page)
