@@ -61,8 +61,8 @@ error, uncaught page exception, HTTP 5xx or failed request, and when a page lack
 ```
 
 A plain `pytest` run leaves them out (they need Chromium); CI runs them in the `e2e` job and uploads traces and
-screenshots when one fails. This is separate from `scripts/dev.sh test-browser`, which drives a running dev stack
-(OneDrive, claims connector, Grafana). A new route or screen needs a row in `tests/e2e/test_pages.py` (and a
+screenshots when one fails. `make test-e2e` runs it (`FILES=` and `WORKERS=` are options). This is separate from `make test-browser`, which drives
+a running dev stack (OneDrive, claims connector, Grafana, layout and scripts) and is run by area (`ONLY=text`). A new route or screen needs a row in `tests/e2e/test_pages.py` (and a
 workflow test if it changes data), and a screenshot row if the docs show it.
 
 ## Quality gates

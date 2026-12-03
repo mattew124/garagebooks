@@ -75,7 +75,8 @@ make help                        # every target, with a line each
 make test                        # pytest; needs docker, starts a throwaway Postgres (FILES=tests/test_x.py)
 make up                          # dev stack; also refresh, reset, down, logs, sample-expenses
 make codeql                      # CodeQL as in CI; `make codeql-setup` first, once
-make test-browser                # Playwright, real Chromium; screenshots in .dev/screenshots
+make test-e2e                    # Playwright e2e suite, no stack; also what CI runs
+make test-browser                # Playwright against the dev stack; ONLY=text for one area; screenshots in .dev/screenshots
 make docs                        # docs preview; needs requirements-docs.txt
 ```
 
@@ -132,8 +133,8 @@ candidate-to-stable steps are in RELEASING.md.
 - When `develop` is ready, a pull request from `develop` into `main` (merge commit); releases are tagged on
   `main` (RELEASING.md). A fix for a release already out: branch from `main`, pull request into `main`, then
   merge `main` into `develop`.
-- A pull request into `develop` is merged once CI is green and its browser run has passed (see Tests); the
-  full browser suite runs again on the main stack after a batch of merges. Retarget a stacked pull request to
+- A pull request into `develop` is merged once CI is green and the browser steps it touches have passed (see Tests); the
+  full stack browser suite runs on the main stack after a batch of merges. Retarget a stacked pull request to
   `develop` when its base merges.
 
 ## Several branches at once
@@ -162,11 +163,21 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   pytest. Locally, run the test files your change touches (`make test FILES=tests/test_x.py`), then `make test-failed`
   after a failure. Run a whole pytest suite locally only for a change that reaches across the app (schema,
   `conftest.py`, `create_app`).
-- The browser suite isn't in CI, so each pull request runs it once in full: `make up`, then
-  `make test-browser` (with `ONEDRIVE=1` for OneDrive or Outlook changes). When steps fail, fix them
-  and run `make test-browser FAILED=1`, which reruns only the steps that failed (`ONLY=TEXT` runs the
-  steps whose name contains TEXT). Never rerun the whole suite for one failure. A step that fails once and
-  passes on `--failed` with no change is load or timing: say so in the pull request and don't chase it.
+- Two browser suites, so each pull request runs only what it needs (a full run of the stack suite is heavy:
+  a stack, a Grafana and Chromium, and several sessions at once exhaust the host):
+  - `tests/e2e/` (`make test-e2e`, no stack) covers every primary page and the add, edit, delete, filter, car,
+    reminder and history workflows. CI runs it on every push, so it is the gate for those; locally run it for a
+    change to a route, template or form (`FILES=tests/e2e/test_pages.py` for one file).
+  - `tests/browser/` (`make up`, then `make test-browser`) drives a running stack and covers what e2e can't:
+    the Grafana dashboard, OneDrive and Outlook (`ONEDRIVE=1`), the claims connector, phone and desktop
+    layout, the calculators, drag, PDF drop and upload, and the lease, FBT, aCar and Tesla pages. It isn't in CI.
+    A pull request runs only the steps for what it touches (`ONLY=TEXT` runs the steps whose name contains
+    TEXT, and may be given for each area), and none when it touches nothing they cover. The whole suite runs
+    once, on the main stack, after a batch of merges and before a release (the `test-stack` skill). Runs are
+    queued one at a time on the host and capped in CPU and memory by `scripts/dev.sh`.
+  - When steps fail, fix them and run `make test-browser FAILED=1`, which reruns only the steps that failed.
+    Never rerun the whole suite for one failure. A step that fails once and passes on `--failed` with no
+    change is load or timing: say so in the pull request and don't chase it.
 - After merging `develop` into a branch, rerun nothing locally if only the CHANGELOG or docs conflicted: CI
   checks the merge. If code conflicted, run the tests of the files involved.
 - Browser tests: select within one form (`form[action$="/readings"] input[name=date]`), not
