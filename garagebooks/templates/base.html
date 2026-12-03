@@ -31,7 +31,7 @@
           <div id="settings-menu" class="drop-panel">
             <a href="{{ url_for('settings') }}"{{ at(endpoint == 'settings') }}>Settings</a>
             <a href="{{ url_for('storage_page') }}"{{ at(endpoint.startswith(('storage', 'onedrive', 'local', 'learned'))) }}>Invoice storage</a>
-            <a href="{{ url_for('tesla_page') }}"{{ at(endpoint.startswith('tesla')) }}>Tesla</a>
+            <a href="{{ url_for('tesla_page') }}"{{ at(endpoint.startswith('tesla')) }}>Tesla invoices and service history</a>
           </div>
         </div>
       </nav>

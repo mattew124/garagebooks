@@ -1695,3 +1695,8 @@ CREATE TABLE IF NOT EXISTS garagebooks.tesla_service_visit (
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS tesla_service_visit_car_idx ON garagebooks.tesla_service_visit (car_id, completed_at);
+
+-- The domain the app was registered with at Tesla (partner_accounts): the host that serves its public key.
+ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS domain text
+    CHECK (domain IS NULL OR domain ~ '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$');
+ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS registered_at timestamptz;

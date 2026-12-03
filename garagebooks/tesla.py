@@ -51,6 +51,8 @@ RETRIES = 3
 MATCH_WINDOW = timedelta(minutes=20)   # how far TeslaMate's start of a charge may be from Tesla's
 RECHECK_DAYS = 14        # a session TeslaMate hadn't logged yet is looked for again for this long
 CHARGING_CATEGORY = "Charging"
+PAGE = "Tesla invoices and service history"     # the settings page, as the menu names it
+KEY_PATH = "/.well-known/appspecific/com.tesla.3p.public-key.pem"   # where Tesla looks for the app's public key
 CURRENCY_SYMBOLS = {"AUD": "$", "USD": "$", "CAD": "$", "NZD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥"}
 
 
@@ -65,7 +67,14 @@ class TeslaError(Exception):
 
 class NotConnected(TeslaError):
     def __init__(self):
-        super().__init__("Tesla is not connected. Enter the app's details and press Connect Tesla on the Tesla page.")
+        super().__init__(f"Tesla is not connected. Enter the app's details and press Connect Tesla on the {PAGE} page.")
+
+
+class NotRegistered(TeslaError):
+    """Tesla answered 412: the app isn't registered in this region yet (partner_accounts, see `Fleet.register`)."""
+
+    def __init__(self):
+        super().__init__(f"Tesla says this app isn't registered yet. Do step 2, Register, on the {PAGE} page.")
 
 
 class SignInExpired(TeslaError):
@@ -90,6 +99,16 @@ def _json(body):
         return {}
 
 
+def error_text(body):
+    """What Tesla says is wrong, as ': <its short error>' for a message, or '' (its `error` field is a short code or
+    sentence, never shown unless it is plain text of a sensible length)."""
+    got = _json(body) if isinstance(body, bytes | str) else body
+    said = got.get("error") if isinstance(got, dict) else None
+    if isinstance(said, str) and said.strip() and len(said) <= 160 and said.isprintable():
+        return f": {said.strip()}"
+    return ""
+
+
 class Fleet:
     def __init__(self, key, transport=None, sleep=time.sleep):
         self.box = onedrive.token_box(key)
@@ -104,7 +123,7 @@ class Fleet:
             return self.box.decrypt(token.encode()).decode()
         except InvalidToken:
             raise SignInExpired("The saved Tesla details can't be read (was GARAGEBOOKS_ENCRYPTION_KEY changed?). "
-                                "Enter the client secret and connect again on the Tesla page.") from None
+                                f"Enter the client secret and connect again on the {PAGE} page.") from None
 
     # ---- sign-in --------------------------------------------------------------------
 
@@ -125,9 +144,27 @@ class Fleet:
         got = _json(body) if isinstance(body, bytes | str) else body
         if status != 200 or not got.get("access_token"):
             if form.get("grant_type") == "refresh_token" and status in (400, 401):
-                raise SignInExpired("Tesla no longer accepts the saved sign-in. Connect Tesla again on the Tesla page.")
-            raise TeslaError(f"Tesla refused the sign-in (HTTP {status}). Check the client ID and secret.")
+                raise SignInExpired(f"Tesla no longer accepts the saved sign-in. Connect Tesla again on the {PAGE} page.")
+            raise TeslaError(f"Tesla refused the sign-in (HTTP {status}{error_text(body)}). Check the client ID and secret.")
         return got
+
+    def partner_token(self, client_id, client_secret, region):
+        """A token for the app itself (client credentials), which registering needs."""
+        return self._token({"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
+                            "audience": API_HOSTS[region], "scope": "openid vehicle_device_data vehicle_charging_cmds"})["access_token"]
+
+    def register(self, region, partner_token, domain):
+        """Register the app in a region (POST /api/1/partner_accounts): Tesla fetches the public key from
+        https://<domain>/.well-known/appspecific/com.tesla.3p.public-key.pem. Each app must do this once per region
+        before general API access, or Tesla answers 412. -> Tesla's name for the app."""
+        status, body = self.transport("POST", API_HOSTS[region] + "/api/1/partner_accounts",
+                                      json.dumps({"domain": domain}).encode(),
+                                      {"Authorization": f"Bearer {partner_token}", "Content-Type": "application/json"}, 60)
+        if status != 200:
+            raise TeslaError(f"Tesla refused to register the app (HTTP {status}{error_text(body)}). "
+                             f"Its public key must be reachable at https://{domain}{KEY_PATH} and the domain must match an allowed origin.")
+        got = _json(body) if isinstance(body, bytes | str) else body
+        return str((got.get("response") or {}).get("name") or "")
 
     def redeem_code(self, client_id, client_secret, code, redirect_uri, region):
         return self._token({"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret,
@@ -148,11 +185,13 @@ class Fleet:
                 continue
             break
         if status == 401:
-            raise SignInExpired("Tesla refused the access token. Connect Tesla again on the Tesla page.")
+            raise SignInExpired(f"Tesla refused the access token. Connect Tesla again on the {PAGE} page.")
         if status == 403:
             raise TeslaError("Tesla says this app may not read that (HTTP 403): check the app's scopes at developer.tesla.com.")
+        if status == 412:
+            raise NotRegistered()
         if status != 200:
-            raise TeslaError(f"Tesla answered HTTP {status}.")
+            raise TeslaError(f"Tesla answered HTTP {status}{error_text(body)}.")
         return body if raw else (_json(body) if isinstance(body, bytes | str) else body)
 
     def charging_history(self, region, token, vin=None, since=None):
