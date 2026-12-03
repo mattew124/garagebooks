@@ -169,8 +169,9 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
     reminder and history workflows. CI runs it on every push, so it is the gate for those; locally run it for a
     change to a route, template or form (`FILES=tests/e2e/test_pages.py` for one file).
   - `tests/browser/` (`make up`, then `make test-browser`) drives a running stack and covers what e2e can't:
-    the Grafana dashboard, OneDrive and Outlook (`ONEDRIVE=1`), the claims connector, phone and desktop
-    layout, the calculators, drag, PDF drop and upload, and the lease, FBT, aCar and Tesla pages. It isn't in CI.
+    the Grafana dashboard (and the reminders, FBT and after-tax steps that check its panels), OneDrive and
+    Outlook (`ONEDRIVE=1`), and the claims connector. Everything else it once held (layout, calculators, drag,
+    uploads, the lease, FBT, aCar and Tesla pages, forms) is in `tests/e2e/`. It isn't in CI.
     A pull request runs only the steps for what it touches (`ONLY=TEXT` runs the steps whose name contains
     TEXT, and may be given for each area), and none when it touches nothing they cover. The whole suite runs
     once, on the main stack, after a batch of merges and before a release (the `test-stack` skill). Runs are
