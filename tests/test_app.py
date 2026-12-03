@@ -650,3 +650,10 @@ def test_static_urls_carry_a_version_so_a_stale_browser_cache_refetches(client):
     urls = re.findall(r'(?:src|href)="(/static/(?:app\.js|view\.js|style\.css)\?v=[0-9a-f]+)"', page)
     assert len(urls) == 3
     assert all(client.get(u).status_code == 200 for u in urls)
+
+
+def test_list_sorting_parameters_are_not_echoed_unescaped(client):
+    """ZAP's 10031 flags `sort` and `dir` coming back in the page; they only choose a selected option, escaped."""
+    page = client.get('/?sort="><script>alert(1)</script>&dir="><script>alert(2)</script>')
+    assert page.status_code == 200
+    assert b"<script>alert" not in page.data

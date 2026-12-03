@@ -1,4 +1,9 @@
 # ZAP baseline rule overrides: rule id, action (IGNORE, WARN or FAIL), a note. Tab separated.
 # Each IGNORE is a finding reviewed and not applicable; nothing is ignored just to turn the scan green.
-10049	WARN	Storable and cacheable content: pages carry no secrets and sit behind forward-auth; revisit if one does
+10049	IGNORE	Non-storable content is deliberate: every page sends Cache-Control: no-store because it shows personal cost data
 10098	WARN	Cross-domain misconfiguration: static files only
+10202	IGNORE	No anti-CSRF tokens: same_origin_posts (wiring.py) refuses any POST whose Origin or Referer isn't this site, which is the defence (tested in tests/test_app.py)
+10031	IGNORE	sort and dir only choose which option is selected, and the templates escape them; tests/test_app.py sends script tags through both
+90004	IGNORE	COEP isolates a page for SharedArrayBuffer and the like, which the app doesn't use; the CSP already allows only the app's own files, and COEP could break the Grafana links
+10027	IGNORE	Matches ordinary words ("from", "user") in the comments of the app's own scripts; no secret or internal detail is in them
+10109	IGNORE	Informational: it only says the pages use JavaScript
