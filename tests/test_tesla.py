@@ -15,12 +15,24 @@ from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 
 from garagebooks import create_app, sources, tesla
+from tests.conftest import TESLAMATE
 from tests.test_app import ORIGIN, category_id
 
 KEY = Fernet.generate_key().decode()
 VIN = "5YJ3E1EA7KF000000"
 PDF = b"%PDF-1.4 tesla invoice"
 STARTED = "2026-11-20T11:30:00+10:00"
+
+
+@pytest.fixture(autouse=True)
+def teslamate_car_has_the_vin_tesla_reports(admin):
+    """TeslaMate's test car (shared by every test) has the VIN TESTVIN. Here it has the one the fake Tesla reports, as a
+    car whose VIN is consistent would, and TESTVIN is put back afterwards so no other test sees a changed one."""
+    if TESLAMATE:
+        admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    yield
+    if TESLAMATE:
+        admin.execute("UPDATE public.cars SET vin = 'TESTVIN' WHERE id = 1")
 
 
 def session(sid=1234567, start=STARTED, total=12.5, kwh=30.5, invoice="abc-123-efg", vin=VIN):
