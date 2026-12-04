@@ -52,6 +52,16 @@ def grafana_charge_url(grafana_url, charge_id, car_id=None, when=None, end=None)
     return url + f"&var-charging_process_id={int(charge_id)}"
 
 
+def tesla_charges_by_expense(conn, expense_ids):
+    """The Tesla charge behind each of these expenses -> {expense id: {amount, currency, corrected_from}}: what the
+    invoice said, and what the Tesla page's check corrected it from (None if it wasn't)."""
+    if not expense_ids:
+        return {}
+    return {r["expense_id"]: r for r in conn.execute(
+        "SELECT expense_id, amount, currency, corrected_from FROM garagebooks.tesla_charge "
+        "WHERE expense_id = ANY(%s) AND amount IS NOT NULL", (list(expense_ids),))}
+
+
 def default_urls(env=os.environ):
     """What to put on the Settings page the first time, from FQDN_TM: the same compose
     variable TeslaMate uses for its own address. (None, None) if it is unset or not a bare

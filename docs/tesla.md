@@ -42,10 +42,16 @@ A session TeslaMate hasn't logged yet is matched on later runs for two weeks, an
 then. Two charges equally close to the session are not guessed between: nothing is written. A car TeslaMate doesn't
 track keeps the expense at the invoiced amount. A session with nothing to pay makes no expense.
 
-A charge brought in by an earlier version has the fees' figure (before GST) and only the site's name. Each sync reads
-the invoices of up to 25 such charges once and puts them right: the amount (on the expense, or in its note when
-TeslaMate holds the cost), the Location, and TeslaMate's cost, but only where it is still what the sync wrote. A
-figure or Location you changed is left as it is.
+**Does TeslaMate agree with the invoice?** A charging expense says so under its amount and on its edit page:
+*Invoice $24.50 AUD · TeslaMate $24.50 ✓*, or *TeslaMate $22.27 ≠ invoice* in red when TeslaMate's cost for the
+charge isn't the invoice's. (An expense matched to a TeslaMate charge is held at $0, so the figures are what to look at.)
+
+A charge brought in by an earlier version has the fees' figure (before GST) and only the site's name. The sync never
+changes a charge it has already brought in. Instead the Tesla page offers **Check them against their invoices** while
+any are unchecked: one press reads each invoice once and corrects the amount (on the expense, or in its note when
+TeslaMate holds the cost), the Location, and TeslaMate's cost, but only where it is still what the sync wrote. A figure or
+Location you changed is left as it is. A corrected expense says *corrected from $22.27 (GST added)*, and the page
+counts them under **Corrected for GST**.
 
 !!! note "This is the one thing GarageBooks writes to TeslaMate"
     Only the `cost` column of a charge it matched, and only with **Set the cost in TeslaMate** on (the default).
