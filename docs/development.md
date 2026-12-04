@@ -189,6 +189,9 @@ network, so it can't touch live data. It listens on localhost unless `dev.env` s
 (see `dev.env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
 
+Only one `make test-browser` runs at a time on a host (others wait up to an hour for the lock), and its container is
+capped at 2 CPUs and 3 GB (`BROWSER_CPUS`, `BROWSER_MEMORY`).
+
 Everything is run with `make` from the checkout's root; `make help` lists every target. The Makefile is the
 interface: it calls `scripts/dev.sh`, which holds the Docker and database logic, so you never need to run the
 script yourself. Options are variables, because `make` would take a flag for itself
@@ -199,6 +202,7 @@ make up                       # http://localhost:8089/garagebooks-dev/ and :8090
 make test-browser             # Playwright in a container; screenshots in .dev/screenshots
 make test-browser FAILED=1    # only the steps the last run failed (seconds, not the whole suite)
 make test-browser ONLY=header # only the steps whose name contains "header"
+make test-e2e                 # in-process Playwright suite, no stack needed (see "Browser tests")
 make refresh                  # re-copy TeslaMate data, keeping your test expenses
 make reset                    # wipe the test database
 make demo-up                  # second stack of invented data, for screenshots (see below)
