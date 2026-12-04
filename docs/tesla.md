@@ -12,6 +12,13 @@ Nothing is sent to a car, and Tesla's account is never written to.
 
 <!-- screenshot: tesla-page - The Tesla invoices and service history page with an app saved and Tesla connected, showing what has been brought in -->
 
+## Finding what was brought in
+
+The **Charging sessions** line on the Tesla page has a **View the expenses** link: the All expenses page, showing only
+what the sync created (charging sessions and service visits). A charging expense that matched a TeslaMate charge has a
+**Charge** link beside its invoice (and on its edit page), which opens that charge in TeslaMate's *Charge Details* dashboard. It uses the Grafana
+address saved in Settings (everything before `/d/`), so it works where TeslaMate's own dashboards are on that Grafana.
+
 ## What happens to a charge
 
 Each run starts by asking Tesla which vehicles are on the account and matching each to a car by VIN. A vehicle goes to
@@ -24,7 +31,7 @@ vehicle that matches no car is reported in the job's message on the Jobs page an
 
 1. downloads the invoice PDF and keeps it in the car's invoice folder, if the car has one (without a folder the
    expense is still made, without the file);
-2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the session's site, time, kWh and invoice. An expense you already
+2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the vendor Tesla, the session's time, invoice, and its site and kWh in the notes. An expense you already
    entered for the same amount within a day gets the invoice instead of a twin;
 3. if the car is tracked by TeslaMate and **Set the cost in TeslaMate** is on, finds TeslaMate's charge that started
    within 20 minutes of Tesla's, and sets its cost to the invoiced amount. TeslaMate's charge then carries the cost, so

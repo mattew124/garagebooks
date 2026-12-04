@@ -12,6 +12,10 @@
   <p class="total"><small>{{ totals.n }} item{{ '' if totals.n == 1 else 's' }}</small> <strong>{{ totals.total|money }}</strong>
     {% if after.total is not none and after.packaged %}<span id="after-tax-total" title="What these cost after tax: a packaged expense has its GST claimed back and the rest comes from pre-tax salary, at the marginal rate of each one's income year (Settings). Not tax advice."><small>{{ after.total|money }} after tax</small></span>{% endif %}</p>
 </div>
+{% if view.source == 'tesla' %}
+<p class="notice" id="tesla-filter" role="status">Showing only the expenses brought in from Tesla.
+  <a href="{{ url_for('index') }}">Show all</a></p>
+{% endif %}
 {% if after.packaged and not after.rate_set %}
 <p class="notice" id="no-tax-rate" role="status">Some of these are paid from a lease package, but no tax bracket is chosen in Settings for any income year, so what they cost after tax isn't shown.
   <a href="{{ url_for('settings') }}">Choose your brackets in Settings</a></p>

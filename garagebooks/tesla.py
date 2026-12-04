@@ -40,6 +40,7 @@ AUTHORIZE_URL = "https://auth.tesla.com/oauth2/v3/authorize"
 OAUTH_ENDPOINT = "https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token"
 API_HOSTS = {"NA": "https://fleet-api.prd.na.vn.cloud.tesla.com", "EU": "https://fleet-api.prd.eu.vn.cloud.tesla.com"}
 REGIONS = tuple(API_HOSTS)
+VENDOR = "Tesla"   # who a charging expense is paid to (Superchargers and Tesla-billed destination chargers alike)
 # Tesla's scope table (developer.tesla.com/docs/fleet-api/authentication/overview): vehicle_charging_cmds covers
 # "vehicle charging history, billed amount"; vehicle_device_data (Vehicle Information) covers "service history".
 # Both are ticked when the app is registered at developer.tesla.com (docs/tesla.md).
@@ -487,7 +488,7 @@ def _add_charge(conn, client, region, token, upload, car, charge, category, coun
     if charge["invoice"]:
         try:
             pdf = client.invoice_pdf(region, token, charge["invoice"])
-            kept = upload(car["id"], charge["started_at"], charge["site"] or "Tesla Supercharger", amount, pdf)
+            kept = upload(car["id"], charge["started_at"], VENDOR, amount, pdf)
         except TeslaError as exc:
             if isinstance(exc, SignInExpired):
                 raise
@@ -516,9 +517,12 @@ def _link_expense(conn, car, charge, category, amount, ref_field, ref):
         if ref_field and ref:
             db.attach_invoice(conn, car["id"], twin["id"], ref_field, ref)
         return twin["id"]
-    notes = "Tesla charging" + (f", {charge['kwh']} kWh" if charge["kwh"] else "") + f" (session {charge['session_id']})"
+    # The vendor is who was paid; where it was goes in the notes (the app has no place field for a charge, and Tesla's
+    # history has a site name, not coordinates).
+    notes = "Tesla charging" + (f" at {charge['site']}" if charge["site"] else "") + (f", {charge['kwh']} kWh" if charge["kwh"] else "") \
+        + f" (session {charge['session_id']})"
     values = {"car_id": car["id"], "category_id": category, "occurred_at": charge["started_at"], "amount": amount,
-              "odometer_km": None, "vendor": charge["site"] or "Tesla Supercharger", "notes": notes,
+              "odometer_km": None, "vendor": VENDOR, "notes": notes,
               "invoice_url": ref if ref_field == "invoice_url" else None,
               "invoice_path": ref if ref_field == "invoice_path" else None}
     return db.insert_expense(conn, values)

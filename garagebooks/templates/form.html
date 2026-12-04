@@ -254,6 +254,8 @@
   </div>
   {% endif %}
 
+  {% set charge = charge_id|charge_link(grafana_url) if charge_id else None %}
+  {% if charge %}<p><a href="{{ charge }}" target="_blank" rel="noopener noreferrer">This charge in TeslaMate's Grafana ↗</a></p>{% endif %}
   <label>Notes <textarea name="notes" rows="3" maxlength="2000">{{ values.notes }}</textarea>{{ err('notes') }}</label>
 
   {# How a notice says to pay it: kept, never listed or charted, and closed until asked for. #}

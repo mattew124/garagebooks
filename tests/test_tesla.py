@@ -5,6 +5,7 @@ Its records use invented values.
 """
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
@@ -366,9 +367,9 @@ def test_a_charge_becomes_an_expense_with_its_invoice(admin, car):
     up = kept(admin)
     sync(admin, FakeTesla([session()]), up)
     e = admin.execute("SELECT * FROM garagebooks.expense").fetchone()
-    assert e["amount"] == Decimal("12.50") and e["vendor"] == "Example Supercharger" and e["invoice_path"] == "/Charging/1.pdf"
+    assert e["amount"] == Decimal("12.50") and e["vendor"] == "Tesla" and "Example Supercharger" in e["notes"] and e["invoice_path"] == "/Charging/1.pdf"
     assert e["category_id"] == category_id(admin, "Charging") and "30.500 kWh" in e["notes"] and "1234567" in e["notes"]
-    assert up.calls[0][4] == PDF and up.calls[0][2] == "Example Supercharger"
+    assert up.calls[0][4] == PDF and up.calls[0][2] == "Tesla"
     link = admin.execute("SELECT * FROM garagebooks.tesla_charge").fetchone()
     assert link["expense_id"] == e["id"] and link["invoice_id"] == "abc-123-efg"
 
@@ -664,6 +665,51 @@ def test_a_412_on_the_vehicle_list_doesnt_stop_charging_from_syncing(web, admin,
     connect_tesla(client)
     page = client.post("/tesla/sync", headers=ORIGIN)
     assert b"1 new charges" in page.data and b"refused its vehicle list" in page.data
+
+
+def test_the_tesla_page_links_to_the_expenses_it_brought_in(web, admin, car):
+    client, _ = web
+    admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor) VALUES (1, %s, %s, 9.00, 'Plain Garage')",
+                  (category_id(admin, "Charging"), datetime(2026, 10, 1, 2, 0, tzinfo=UTC)))
+    connect_tesla(client)
+    assert b"1 new charges" in client.post("/tesla/sync", headers=ORIGIN).data
+    page = client.get("/tesla").get_data(as_text=True)
+    assert 'href="/?source=tesla"' in page
+    shown = client.get("/?source=tesla").get_data(as_text=True)
+    assert "Tesla" in shown and "Plain Garage" not in shown
+    assert "from Tesla" in shown and "Plain Garage" in client.get("/").get_data(as_text=True)
+
+
+def test_grafana_charge_link_is_built_from_the_dashboard_setting():
+    from garagebooks import db
+    want = "https://example.com/grafana/d/BHhxFeZRz/charge-details?orgId=1&var-charge_id=42"
+    assert db.grafana_charge_url("https://example.com/grafana/d/garagebooks-tco", 42) == want
+    assert db.grafana_charge_url("https://example.com/grafana/", 42) == want
+    assert db.grafana_charge_url(None, 42) is None and db.grafana_charge_url("https://example.com/grafana/", None) is None
+
+
+def test_an_expense_matched_to_a_teslamate_charge_links_to_it_in_grafana(web, admin, car):
+    client, _ = web
+    admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor, teslamate_charge_id) "
+                  "VALUES (1, %s, %s, 0, 'Linked Supercharger', 42)", (category_id(admin, "Charging"), datetime(2026, 10, 1, 2, 0, tzinfo=UTC)))
+    admin.execute("UPDATE garagebooks.setting SET grafana_url = NULL")             # whatever FQDN_TM filled in
+    assert "charge-details" not in client.get("/").get_data(as_text=True)          # no Grafana address saved
+    admin.execute("UPDATE garagebooks.setting SET grafana_url = 'https://example.com/grafana/d/garagebooks-tco'")
+    page = client.get("/").get_data(as_text=True)
+    assert 'href="https://example.com/grafana/d/BHhxFeZRz/charge-details?orgId=1&amp;var-charge_id=42"' in page
+    eid = admin.execute("SELECT id FROM garagebooks.expense WHERE teslamate_charge_id = 42").fetchone()["id"]
+    assert "var-charge_id=42" in client.get(f"/{eid}/edit").get_data(as_text=True)
+
+
+def test_a_synced_charge_shows_no_fuel_fields_and_keeps_the_site_out_of_the_vendor(web, admin, car):
+    client, _ = web
+    connect_tesla(client)
+    assert b"1 new charges" in client.post("/tesla/sync", headers=ORIGIN).data
+    row = admin.execute("SELECT id, vendor, notes FROM garagebooks.expense").fetchone()
+    assert row["vendor"] == "Tesla" and "Example Supercharger" in row["notes"]
+    page = client.get(f"/{row['id']}/edit").get_data(as_text=True)
+    assert 'id="litres-fields"' in page and re.search(r'id="litres-fields"[^>]*hidden', page)
+    assert re.search(r'id="fuel-after"[^>]*hidden', page)
 
 
 def test_register_on_the_page_saves_the_domain_and_clears_the_412(web, admin, car):

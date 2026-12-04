@@ -72,7 +72,7 @@
     <button type="submit" class="secondary">Save</button>
   </form>
   <dl class="facts compact">
-    <div><dt>Charging sessions</dt><dd>{{ counts.charges }}</dd></div>
+    <div><dt>Charging sessions</dt><dd>{{ counts.charges }}{% if counts.charges or counts.visits %} <a href="{{ url_for('index', source='tesla') }}">View the expenses</a>{% endif %}</dd></div>
     <div><dt>Costs set in TeslaMate</dt><dd>{{ counts.costs }}</dd></div>
     <div><dt>Service visits</dt><dd>{{ counts.visits }}</dd></div>
     <div><dt>Cars with a VIN</dt><dd>{{ vins }} of {{ cars | length }}</dd></div>

@@ -242,6 +242,8 @@ def list_view(ctx):
     for key in ("from", "to"):
         with contextlib.suppress(ValueError):
             view[key] = date.fromisoformat(request.values.get(key, "")).isoformat()
+    if request.values.get("source") == "tesla":
+        view["source"] = "tesla"
     if ctx.connector is not None and request.values.get("state") in LIST_STATES:
         view["state"] = request.values["state"]
     return view
@@ -255,6 +257,10 @@ def list_context(ctx, conn, view):
     end = date.fromisoformat(view["to"]) if view.get("to") else None
     rows = db.list_expenses(conn, category_id, sort=view.get("sort", "date"), direction=view.get("dir", "desc"),
                             car_id=car_id, start=start, end=end, tz=ctx.tz)
+    if view.get("source") == "tesla":     # only what the Tesla sync brought in (its charges and service visits)
+        brought = {r["expense_id"] for r in conn.execute(
+            "SELECT expense_id FROM garagebooks.tesla_charge UNION SELECT expense_id FROM garagebooks.tesla_service_visit")}
+        rows = [e for e in rows if e["id"] in brought]
     claim_open = set()
     if ctx.connector is not None:
         spans, paid, direct = db.lease_spans(conn), db.reimbursements(conn), db.direct_payments(conn)
@@ -275,7 +281,7 @@ def list_context(ctx, conn, view):
                     # A renewal the provider has paid itself owes the owner nothing.
                     and not (e["claim_method"] == "renewal" and e["direct"]))]
         claim_open = {e["id"] for e in rows if e["state"] == "ready"}
-    if view.get("state"):
+    if view.get("state") or view.get("source"):
         totals = {"n": len(rows), "total": sum((e["amount"] for e in rows), Decimal(0))}
     else:
         totals = db.totals(conn, category_id, car_id, start, end, ctx.tz)
@@ -418,7 +424,7 @@ def edit(ctx, expense_id):
         values["item_wheels"] = {str(i): w for i, w in db.expense_service_wheels(conn, expense_id).items()}
         values["wheels"] = row["wheels"] or []
     return render_template("form.html", **form_context(ctx, values, expense_id=expense_id), reminder_offer=offer,
-                           claim=claim)
+                           claim=claim, charge_id=row["teslamate_charge_id"])
 
 
 @routes.post("/<int:expense_id>/edit")
