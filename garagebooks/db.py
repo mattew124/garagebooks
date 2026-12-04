@@ -444,10 +444,6 @@ def service_items(conn):
                         "ORDER BY sort_order, lower(name)").fetchall()
 
 
-def service_item(conn, item_id):
-    return conn.execute("SELECT id, name FROM garagebooks.service_item WHERE id = %s", (item_id,)).fetchone()
-
-
 def service_item_named(conn, name):
     return conn.execute("SELECT id, name, per_wheel FROM garagebooks.service_item WHERE lower(name) = lower(%s)",
                         (name,)).fetchone()
@@ -867,10 +863,6 @@ def update_expense(conn, expense_id, v):
         {**_DEFAULTS, **v, "id": expense_id},
     )
     return cur.rowcount == 1
-
-
-def is_claimed(conn, expense_id):
-    return conn.execute("SELECT 1 FROM garagebooks.expense_claim WHERE expense_id = %s", (expense_id,)).fetchone() is not None
 
 
 def delete_expense(conn, expense_id):
@@ -1434,11 +1426,10 @@ def history_since(conn, tz, today, margin_days=90, full=False):
 def sync_state(conn):
     """-> the one provider_sync row (state, started_at, finished_at, outcome, message, since). 'running' for more
     than half an hour counts as dead."""
-    row = conn.execute(
+    return conn.execute(
         "SELECT state, started_at, finished_at, outcome, message, since,"
         " (state = 'running' AND started_at > now() - interval '30 minutes') AS running"
         " FROM garagebooks.provider_sync WHERE id = 1").fetchone()
-    return row
 
 
 def begin_sync(conn, since):

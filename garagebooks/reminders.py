@@ -55,11 +55,6 @@ STANDARD = (
 )
 
 
-def standard_for(kind):
-    """The standard reminders that apply to a type of car (BEV, ICE, PHEV or HEV)."""
-    return [s for s in STANDARD if s["kinds"] is None or kind in s["kinds"]]
-
-
 @dataclass(frozen=True)
 class Status:
     code: str
@@ -185,7 +180,6 @@ def next_reminder(reminder, resolved_on, odometer_km):
 
 # ---- what is due, for the pages -----------------------------------------------------------
 
-KINDS = {"reminder": "Reminder", "registration": "Registration", "lease_end": "Lease"}
 
 
 def due_items(conn, teslamate, today, now, car_id=None):

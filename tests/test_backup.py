@@ -98,7 +98,8 @@ def test_dump_without_a_file_name_writes_a_dated_file_in_the_current_folder(pg, 
     assert result.returncode == 0, result.stderr
     files = list(tmp_path.glob("garagebooks-*.sql.gz"))
     assert len(files) == 1
-    assert "CREATE TABLE garagebooks.expense" in gzip.open(files[0], "rt").read()
+    with gzip.open(files[0], "rt") as dump:
+        assert "CREATE TABLE garagebooks.expense" in dump.read()
 
 
 def test_dump_of_a_database_without_the_schema_fails_and_leaves_no_file(pg, blank_db, tmp_path):

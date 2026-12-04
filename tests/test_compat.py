@@ -27,19 +27,20 @@ def test_the_tested_release_and_its_migration_are_recorded():
     assert compat.TESTED_MIGRATION > 20200101000000
 
 
-def test_starts_on_the_tested_teslamate(env):
-    create_app()
-
-
-def test_starts_on_an_older_teslamate(env):
-    set_newest(env, compat.TESTED_MIGRATION - 1)
-    create_app()
-
-
 def held_back(url):
     """What the ownership view says about the TeslaMate car's charging: None means held back."""
     with psycopg.connect(url) as conn:
         return conn.execute("SELECT charging_total, tco FROM garagebooks.ownership WHERE car_id = 1").fetchone()
+
+
+@pytest.mark.parametrize("newest", [None, -1], ids=["tested-release", "older-release"])
+def test_starts_on_the_tested_or_an_older_teslamate_and_uses_its_figures(env, caplog, newest):
+    if newest is not None:
+        set_newest(env, compat.TESTED_MIGRATION + newest)
+    app = create_app()
+    assert app.test_client().get("/").status_code == 200
+    assert not [r for r in caplog.records if "untested" in r.getMessage()]
+    assert held_back(env) == (0, 0)
 
 
 def test_a_newer_teslamate_does_not_stop_the_app_but_its_figures_are_held_back(env, caplog):

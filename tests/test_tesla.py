@@ -416,7 +416,7 @@ def test_the_invoice_sets_teslamates_cost_and_the_expense_holds_it_at_zero(admin
     assert admin.execute("SELECT cost FROM charging_processes WHERE id = %s", (tm_id,)).fetchone()["cost"] == Decimal("12.50")
     e = admin.execute("SELECT amount, teslamate_charge_id, invoice_path, notes FROM garagebooks.expense").fetchone()
     assert e["teslamate_charge_id"] == tm_id and e["amount"] == 0 and e["invoice_path"] == "/Charging/1.pdf"
-    assert "Invoiced 12.50" in e["notes"] and f"charge {tm_id}" in e["notes"] and "30.500 kWh" in e["notes"]
+    assert "Invoiced $12.50 AUD" in e["notes"] and f"charge {tm_id}" in e["notes"] and "30.500 kWh" in e["notes"]
     assert admin.execute("SELECT teslamate_charge_id, cost_set_at FROM garagebooks.tesla_charge").fetchone()["teslamate_charge_id"] == tm_id
     # the charge is in the total once: TeslaMate's, not the expense's
     admin.execute("SELECT garagebooks.build_ownership(true)")
@@ -569,8 +569,8 @@ def test_the_sync_button_brings_both_in_and_rotates_the_refresh_token(web, admin
     page = client.post("/tesla/sync", headers=ORIGIN)
     assert page.status_code == 200 and b"1 new charges" in page.data and b"1 new service visits" in page.data
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 2
-    assert fake.refreshes == 1 and "refresh-1" == tesla.Fleet(KEY).decrypt(
-        admin.execute("SELECT refresh_token FROM garagebooks.tesla_account").fetchone()["refresh_token"])
+    assert fake.refreshes == 1 and tesla.Fleet(KEY).decrypt(
+        admin.execute("SELECT refresh_token FROM garagebooks.tesla_account").fetchone()["refresh_token"]) == "refresh-1"
 
 
 def test_a_refused_sign_in_is_recorded_and_said(web, admin, car):
@@ -596,6 +596,13 @@ def test_the_jobs_do_nothing_until_tesla_is_connected(web, admin):
     scheduler = client.application.extensions["scheduler"]
     assert {"tesla_charging", "tesla_service"} <= set(scheduler.jobs)
     assert scheduler.jobs["tesla_charging"].run(admin) == "no Tesla connected"
+
+
+@pytest.mark.parametrize(("amount", "currency", "said"), [
+    (Decimal("12.5"), "AUD", "$12.50 AUD"), (Decimal("9"), "GBP", "£9.00 GBP"), (Decimal("3"), "EUR", "€3.00 EUR"),
+    (Decimal("4"), "XYZ", "4.00 XYZ"), (Decimal("5"), "", "5.00")])
+def test_an_amount_is_said_in_its_own_currency(amount, currency, said):
+    assert tesla.money_text(amount, currency) == said
 
 
 @pytest.mark.teslamate

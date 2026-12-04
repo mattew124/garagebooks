@@ -241,7 +241,7 @@ def wheels_in(subtypes):
     """The wheels aCar's sub-types say were done, or None: 'Brakes (rear)' is the rear pair, and all of Tire A
     to D is all four (which wheel each letter is, aCar doesn't say, so fewer of them say nothing)."""
     lower = {s.strip().lower() for s in subtypes}
-    if TYRE_POSITIONS <= lower:
+    if lower >= TYRE_POSITIONS:
         return ["FL", "FR", "RL", "RR"]
     got = set()
     for name in lower:
@@ -303,6 +303,68 @@ def _reader(header):
     return get
 
 
+def _vehicles(tables):
+    header, rows = tables.get("Vehicles", ([], []))
+    get = _reader(header)
+    return [{"name": get(row, "Name"), "make": get(row, "Make"), "model": get(row, "Model"),
+             "year": get(row, "Year"), "body_type": get(row, "Body Type"), "vin": get(row, "VIN"),
+             "engine": get(row, "Engine"), "kind": guess_kind(get(row, "Engine"))}
+            for row in rows if get(row, "Name")]
+
+
+def _fill_up(get, row, name, when, amount):
+    """A fill-up row as a Record."""
+    volume, unit = _number(get(row, "Volume")), get(row, "Volume Unit") or "L"
+    price = _number(get(row, "Price per Unit"))
+    notes = ["aCar fill-up"]
+    if volume:
+        notes[0] += f": {format(volume.normalize(), 'f')} {unit}" + (f" at ${price}/{unit}" if price else "")
+    if get(row, "Payment"):
+        notes.append(f"Paid with {get(row, 'Payment')}")
+    if get(row, "Notes"):
+        notes.append(get(row, "Notes"))
+    litres, unit_price, unknown = _fuel(volume, price, unit)
+    return Record("fillup", name, when, _time(get(row, "Time")), amount, odometer_km=_odometer(
+        get(row, "Odometer Reading"), get(row, "Distance Unit")), vendor=_clip(get(row, "Fuel Brand"), MAX_VENDOR),
+        notes=_clip(". ".join(notes), MAX_NOTES), category_hint="Fuel", litres=litres, unit_price=unit_price,
+        full_tank=get(row, "Partial Fill-Up?").lower() != "yes",
+        missed_fill=get(row, "Previously Missed Fill-Ups?").lower() == "yes", volume_unit_unknown=unknown)
+
+
+def _event(get, row, name, when, amount):
+    """An event row (a service, an expense, the sale) as a Record."""
+    kind = get(row, "Type")
+    subtypes = split_subtypes(get(row, "Sub Types"))
+    notes = [f"aCar {kind.lower()}" + (f": {', '.join(subtypes)}" if subtypes else "")]
+    if get(row, "Payment"):
+        notes.append(f"Paid with {get(row, 'Payment')}")
+    if get(row, "Notes"):
+        notes.append(get(row, "Notes"))
+    return Record("sale" if kind == "Sold" else "event", name, when, _time(get(row, "Time")), amount, event_type=kind, subtypes=subtypes,
+                  odometer_km=_odometer(get(row, "Odometer Reading"), get(row, "Distance Unit")),
+                  vendor=_clip(get(row, "Place Name"), MAX_VENDOR), notes=_clip(". ".join(notes), MAX_NOTES),
+                  category_hint=category_hint(kind, subtypes))
+
+
+def _records(table, build, vehicle, date_format, left_out):
+    """The records `build` makes from one table's rows, for `vehicle` (all when None). A row with no readable date
+    is counted in `left_out`."""
+    header, rows = table
+    get = _reader(header)
+    records = []
+    for row in rows:
+        name = get(row, "Vehicle")
+        if vehicle is not None and name != vehicle:
+            continue
+        try:
+            when = _date(get(row, "Date"), date_format)
+        except ValueError:
+            left_out["unreadable"] += 1
+            continue
+        records.append(build(get, row, name, when, _number(get(row, "Total Cost")) or Decimal(0)))
+    return records
+
+
 def parse(data, vehicle=None, fill_ups=True):
     """Read an export. `vehicle` keeps only that vehicle's records; `fill_ups=False` leaves fuel out.
     Raises NotAnExport when it isn't a records export."""
@@ -313,76 +375,13 @@ def parse(data, vehicle=None, fill_ups=True):
                           "(it has Vehicles, Fill-Up Records and Event Records in one file).")
     meta_header, meta_rows = tables.get("Metadata", ([], []))
     date_format = (_reader(meta_header)(meta_rows[0], "Date Format") if meta_rows else "") or DEFAULT_DATE_FORMAT
-
-    vehicles = []
-    header, rows = tables.get("Vehicles", ([], []))
-    get = _reader(header)
-    for row in rows:
-        if get(row, "Name"):
-            vehicles.append({"name": get(row, "Name"), "make": get(row, "Make"), "model": get(row, "Model"),
-                             "year": get(row, "Year"), "body_type": get(row, "Body Type"), "vin": get(row, "VIN"),
-                             "engine": get(row, "Engine"), "kind": guess_kind(get(row, "Engine"))})
-
-    left_out, records = Counter(), []
-
-    def add(rec, name):
-        if vehicle is None or name == vehicle:
-            records.append(rec)
-
-    header, rows = tables.get("Fill-Up Records", ([], []))
-    get = _reader(header)
-    for row in rows if fill_ups else []:
-        name = get(row, "Vehicle")
-        if vehicle is not None and name != vehicle:
-            continue
-        try:
-            when = _date(get(row, "Date"), date_format)
-        except ValueError:
-            left_out["unreadable"] += 1
-            continue
-        amount = _number(get(row, "Total Cost")) or Decimal(0)
-        volume, unit = _number(get(row, "Volume")), get(row, "Volume Unit") or "L"
-        price = _number(get(row, "Price per Unit"))
-        notes = ["aCar fill-up"]
-        if volume:
-            notes[0] += f": {format(volume.normalize(), 'f')} {unit}" + (f" at ${price}/{unit}" if price else "")
-        if get(row, "Payment"):
-            notes.append(f"Paid with {get(row, 'Payment')}")
-        if get(row, "Notes"):
-            notes.append(get(row, "Notes"))
-        litres, unit_price, unknown = _fuel(volume, price, unit)
-        add(Record("fillup", name, when, _time(get(row, "Time")), amount, odometer_km=_odometer(
-            get(row, "Odometer Reading"), get(row, "Distance Unit")), vendor=_clip(get(row, "Fuel Brand"), MAX_VENDOR),
-            notes=_clip(". ".join(notes), MAX_NOTES), category_hint="Fuel", litres=litres, unit_price=unit_price,
-            full_tank=get(row, "Partial Fill-Up?").lower() != "yes",
-            missed_fill=get(row, "Previously Missed Fill-Ups?").lower() == "yes", volume_unit_unknown=unknown), name)
-
-    header, rows = tables.get("Event Records", ([], []))
-    get = _reader(header)
-    for row in rows:
-        name, kind = get(row, "Vehicle"), get(row, "Type")
-        if vehicle is not None and name != vehicle:
-            continue
-        try:
-            when = _date(get(row, "Date"), date_format)
-        except ValueError:
-            left_out["unreadable"] += 1
-            continue
-        amount = _number(get(row, "Total Cost")) or Decimal(0)
-        subtypes = split_subtypes(get(row, "Sub Types"))
-        notes = [f"aCar {kind.lower()}" + (f": {', '.join(subtypes)}" if subtypes else "")]
-        if get(row, "Payment"):
-            notes.append(f"Paid with {get(row, 'Payment')}")
-        if get(row, "Notes"):
-            notes.append(get(row, "Notes"))
-        add(Record("sale" if kind == "Sold" else "event", name, when, _time(get(row, "Time")), amount, event_type=kind, subtypes=subtypes,
-                   odometer_km=_odometer(get(row, "Odometer Reading"), get(row, "Distance Unit")),
-                   vendor=_clip(get(row, "Place Name"), MAX_VENDOR), notes=_clip(". ".join(notes), MAX_NOTES),
-                   category_hint=category_hint(kind, subtypes)), name)
-
+    left_out = Counter()
+    fills = tables.get("Fill-Up Records", ([], [])) if fill_ups else ([], [])
+    records = (_records(fills, _fill_up, vehicle, date_format, left_out)
+               + _records(tables.get("Event Records", ([], [])), _event, vehicle, date_format, left_out))
     header, rows = tables.get("Trip Records", ([], []))
     get = _reader(header)
     left_out["trips"] += sum(1 for row in rows if vehicle is None or get(row, "Vehicle") == vehicle)
     if not left_out["trips"]:
         del left_out["trips"]
-    return Export(vehicles, records, date_format, left_out)
+    return Export(_vehicles(tables), records, date_format, left_out)

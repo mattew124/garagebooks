@@ -84,7 +84,7 @@ def test_a_km_reminder_with_no_odometer_is_unknown_not_upcoming():
 
 
 def test_with_a_date_too_the_date_decides_when_the_odometer_is_unknown():
-    both = dict(due_km=10_000)
+    both = {"due_km": 10_000}
     s = rm.status(reminder(due_date=date(2026, 11, 1), **both), TODAY, None)
     assert s.code == rm.OVERDUE and s.odometer_unknown          # the date has passed: that is enough
     s = rm.status(reminder(due_date=date(2026, 12, 10), **both), TODAY, None)
@@ -174,8 +174,8 @@ def test_the_next_reminder_carries_everything_over_and_follows_the_resolution():
 
 
 def test_a_months_only_recurrence_makes_a_date_only_reminder_and_km_only_a_km_only_one():
-    base = dict(id=1, car_id=1, title="x", category_id=None, notes=None, lead_days=30, lead_km=1000,
-                due_date=date(2026, 1, 1), due_km=100)
+    base = {"id": 1, "car_id": 1, "title": "x", "category_id": None, "notes": None, "lead_days": 30, "lead_km": 1000,
+                "due_date": date(2026, 1, 1), "due_km": 100}
     a = rm.next_reminder(reminder(**base, every_months=12, every_km=None), date(2026, 3, 31), 500)
     assert a["due_date"] == date(2027, 3, 31) and a["due_km"] is None
     b = rm.next_reminder(reminder(**base, every_months=None, every_km=10_000), date(2026, 3, 31), 500)
@@ -183,7 +183,7 @@ def test_a_months_only_recurrence_makes_a_date_only_reminder_and_km_only_a_km_on
 
 
 def test_the_next_km_falls_back_to_the_previous_due_km_then_to_nothing():
-    base = dict(id=1, car_id=1, title="x", category_id=None, notes=None, every_km=10_000, every_months=None)
+    base = {"id": 1, "car_id": 1, "title": "x", "category_id": None, "notes": None, "every_km": 10_000, "every_months": None}
     with_prev = rm.next_reminder(reminder(**base, due_km=40_000), date(2026, 3, 1), None)
     assert with_prev["due_km"] == 50_000
     assert rm.next_reminder(reminder(**base, due_date=date(2026, 1, 1)), date(2026, 3, 1), None) is None   # nothing to count from

@@ -455,8 +455,11 @@ test_browser() {
         echo "dev: (or isn't running). Run STAND_IN=1 scripts/dev.sh up, then try again." >&2
         exit 2; }
     docker build -q -t garagebooks:browser-tests tests/browser >/dev/null
+    # One run at a time on this host (stacks of several worktrees queue here), and capped, so Chromium can't starve the rest.
+    exec 8>"${TMPDIR:-/tmp}/garagebooks-browser-tests.lock"
+    flock -w 3600 8 || { echo "dev: another browser run held the host for over an hour" >&2; exit 1; }
     # Straight to the containers on the dev network, past the proxy's login.
-    docker run --rm --network "${PROJECT}_dev" --user "$(id -u):$(id -g)" \
+    docker run --rm --cpus "${BROWSER_CPUS:-2}" --memory "${BROWSER_MEMORY:-3g}" --network "${PROJECT}_dev" --user "$(id -u):$(id -g)" \
         -e HOME=/tmp -e OUT=/out -e "BASE_PATH=$DEV_BASE_PATH" -e "REQUIRE_ONEDRIVE=$require_onedrive" \
         -e "ONLY=$only" -e "RERUN_FAILED=$rerun_failed" \
         -v "$ROOT/tests/browser:/tests:ro" -v "$ROOT/$SHOTS:/out" \

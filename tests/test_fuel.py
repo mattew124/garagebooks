@@ -99,7 +99,7 @@ def test_a_missed_flag_on_a_partial_fill_spoils_the_tank_it_belongs_to(admin, ut
 def test_no_odometer_means_no_distance_and_no_figure(admin, ute):
     fill(admin, 1, 10000, 40)
     fill(admin, 8, None, 40)
-    row = [r for r in admin.execute("SELECT * FROM garagebooks.fuel_fill WHERE car_id = 2 ORDER BY occurred_at")][1]
+    row = list(admin.execute("SELECT * FROM garagebooks.fuel_fill WHERE car_id = 2 ORDER BY occurred_at"))[1]
     assert row["distance_km"] is None and row["l_per_100km"] is None
 
 

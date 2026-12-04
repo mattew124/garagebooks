@@ -155,10 +155,9 @@ class Mailbox:
             about = " · ".join(x for x in (when.strftime("%d %b %Y") if when else "", sender(m),
                                            (m.get("subject") or "").strip()) if x)
             pdfs = [a for a in m.get("attachments") or [] if is_pdf(a) and a.get("id")]
-            for a in pdfs:
-                found.append({"id": f"{m['id']} {a['id']}", "name": a.get("name") or "attachment.pdf",
-                              "size": a.get("size", 0), "web_url": f"{link}#attachment={_id(a['id'])}",
-                              "folder": about, "received": when})
+            found.extend({"id": f"{m['id']} {a['id']}", "name": a.get("name") or "attachment.pdf",
+                          "size": a.get("size", 0), "web_url": f"{link}#attachment={_id(a['id'])}",
+                          "folder": about, "received": when} for a in pdfs)
             if not pdfs:
                 found.append({"id": m["id"], "name": (m.get("subject") or "").strip() or "(no subject)",
                               "size": 0, "web_url": link, "folder": " · ".join(x for x in (

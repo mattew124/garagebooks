@@ -6,7 +6,7 @@
 
 - [ ] One feature or fix, and a failing test written first
 - [ ] `.venv/bin/python -m pytest -q` passes
-- [ ] `make test-browser` passes, and I looked at the screenshots (UI or dashboard changes)
+- [ ] `make test-e2e` passes (route, template or form changes), and `make test-browser ONLY=...` for the stack-only areas I touched (Grafana, OneDrive, claims, layout, JS); I looked at the screenshots (UI or dashboard changes)
 - [ ] OneDrive changes: checked against a real account with `make test-browser ONEDRIVE=1`, using a test folder
 - [ ] Linter findings fixed, or excused on one line with the reason (no project-wide ignores)
 - [ ] Labelled (`enhancement`, `bug`, `documentation`, `dependencies`, `internal` or `breaking`): the label is its group in the release notes

@@ -9,6 +9,7 @@ Microsoft is FakeOutlook (FakeMicrosoft plus the mail calls); PDF text is canned
 """
 
 import base64
+import contextlib
 import html
 import re
 from datetime import datetime, timezone
@@ -391,10 +392,8 @@ def test_lost_mail_sign_in_is_noted_and_told(mailbox, ms, admin, monkeypatch):
     app = mailbox.application
     with app.app_context():
         jobs = app.extensions["scheduler"].jobs
-        try:
+        with contextlib.suppress(Exception):   # the job reports the failure; what matters is what was noted
             jobs["mail"].run(admin)
-        except Exception:   # noqa: BLE001 - the job reports the failure; what matters is what was noted
-            pass
     row = account(admin)
     assert row["mail_signin_lost_at"] is not None
     (n,) = notices.mail_signin_notices(row, datetime.now(timezone.utc))

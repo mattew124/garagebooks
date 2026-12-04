@@ -250,6 +250,7 @@ class Fake:
                     fake.reset()
                     return self.reply(200, {"ok": True})
                 self.reply(*fake.handle("POST", self.path, self.headers.get("Authorization"), body))
+                return None
 
             def log_message(self, *args):
                 pass

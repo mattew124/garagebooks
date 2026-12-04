@@ -81,12 +81,10 @@ class Reply:
         """-> [{key, label, type}] the connector wants filled in, or [] (a 422 without usable fields too)."""
         if self.status != 422:
             return []
-        out = []
-        for item in self.body.get("needs_fields") or []:
-            if isinstance(item, dict) and item.get("key") in (*FIELD_KEYS, *RENEWAL_FIELD_LABELS):
-                out.append({"key": item["key"], "label": text(item.get("label")) or item["key"],
-                            "type": item.get("type") if item.get("type") in FIELD_TYPES else "text"})
-        return out
+        return [{"key": item["key"], "label": text(item.get("label")) or item["key"],
+                 "type": item.get("type") if item.get("type") in FIELD_TYPES else "text"}
+                for item in self.body.get("needs_fields") or []
+                if isinstance(item, dict) and item.get("key") in (*FIELD_KEYS, *RENEWAL_FIELD_LABELS)]
 
 
 def b64url(raw):
@@ -255,11 +253,10 @@ def from_env(environ=os.environ):
             log.warning("CLAIMS_CONNECTOR_KEY_FILE is set, so CLAIMS_CONNECTOR_TOKEN and CLAIMS_CONNECTOR_TOKEN_FILE "
                         "are ignored. Remove them.")
         return Connector(url, key_file=key_file)
-    if (token or "").strip() or token_file:
-        if not warned_legacy:
-            warned_legacy.append(True)
-            log.warning("CLAIMS_CONNECTOR_TOKEN and CLAIMS_CONNECTOR_TOKEN_FILE are deprecated: switch to "
-                        "CLAIMS_CONNECTOR_KEY_FILE, which signs a fresh token for every request.")
+    if ((token or "").strip() or token_file) and not warned_legacy:
+        warned_legacy.append(True)
+        log.warning("CLAIMS_CONNECTOR_TOKEN and CLAIMS_CONNECTOR_TOKEN_FILE are deprecated: switch to "
+                    "CLAIMS_CONNECTOR_KEY_FILE, which signs a fresh token for every request.")
     return Connector(url, token=token, token_file=token_file)
 
 
