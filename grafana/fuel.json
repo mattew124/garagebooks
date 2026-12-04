@@ -103,6 +103,32 @@
         ]
       },
       {
+        "name": "cost_basis",
+        "label": "Cost shown",
+        "type": "custom",
+        "query": "Invoice,After tax",
+        "multi": false,
+        "includeAll": false,
+        "description": "Invoice shows what the invoices say. After tax shows what the fuel cost after tax for a car paid from pre-tax salary (a lease): the GST claimed back and the rest from pre-tax pay, at the rate set in GarageBooks. An expense with no tax rate set is counted at its invoice amount. It applies to Fuel cost, Fuel cost per period, Fuel by vendor and the table.",
+        "current": {
+          "selected": true,
+          "text": "Invoice",
+          "value": "Invoice"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Invoice",
+            "value": "Invoice"
+          },
+          {
+            "selected": false,
+            "text": "After tax",
+            "value": "After tax"
+          }
+        ]
+      },
+      {
         "name": "app_url",
         "label": "GarageBooks URL",
         "type": "query",
@@ -208,7 +234,7 @@
       "id": 1,
       "type": "stat",
       "title": "Fuel cost",
-      "description": "What fuel cost in the time range: every expense in a category that records litres, with or without litres.",
+      "description": "What fuel cost in the time range: every expense in a category that records litres, with or without litres. Shown on the invoices, or after tax with the Cost shown choice at the top.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
@@ -260,7 +286,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(SUM(e.amount), 0) FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at)",
+          "rawSql": "SELECT COALESCE(SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END), 0) FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id LEFT JOIN garagebooks.expense_after_tax('$tz') t ON t.expense_id = e.id WHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at)",
           "refId": "A"
         }
       ]
@@ -931,7 +957,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT date_trunc('$period', e.occurred_at AT TIME ZONE '$tz') AS time, SUM(e.amount) AS \"Fuel cost\" FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at) GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT date_trunc('$period', e.occurred_at AT TIME ZONE '$tz') AS time, SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) AS \"Fuel cost\" FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id LEFT JOIN garagebooks.expense_after_tax('$tz') t ON t.expense_id = e.id WHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at) GROUP BY 1 ORDER BY 1",
           "refId": "A"
         }
       ]
@@ -1254,6 +1280,34 @@
                 "value": 1
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Expense"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "data-links"
+                }
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open expense",
+                    "url": "${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
           }
         ]
       },
@@ -1279,7 +1333,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT f.occurred_at AS \"Date\", e.vendor AS \"Vendor\", f.litres AS \"Litres\", f.amount AS \"Amount\", f.price_per_litre AS \"Price per litre\",\n       f.odometer_km AS \"Odometer\", f.distance_km AS \"Since last fill\", f.l_per_100km AS \"L/100 km\",\n       CASE WHEN NOT f.full_tank THEN 'Partial fill' ELSE 'Full tank' END AS \"Fill\",\n       CASE WHEN f.missed_fill THEN 'Missed one' END AS \"Note\"\nFROM garagebooks.fuel_fill f JOIN garagebooks.expense e ON e.id = f.id\nWHERE f.car_id = $car_id AND $__timeFilter(f.occurred_at)\nORDER BY f.occurred_at DESC, f.id DESC",
+          "rawSql": "SELECT f.occurred_at AS \"Date\", e.vendor AS \"Vendor\", ft.name AS \"Type\", f.litres AS \"Litres\",\n       CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, f.amount) ELSE f.amount END AS \"Amount\", f.price_per_litre AS \"Price per litre\",\n       f.odometer_km AS \"Odometer\", f.distance_km AS \"Since last fill\", f.l_per_100km AS \"L/100 km\",\n       CASE WHEN NOT f.full_tank THEN 'Partial fill' ELSE 'Full tank' END AS \"Fill\",\n       CASE WHEN f.missed_fill THEN 'Missed one' END AS \"Note\",\n       rtrim(${app_url:sqlstring}, '/') || '/' || e.id AS \"Expense\"\nFROM garagebooks.fuel_fill f JOIN garagebooks.expense e ON e.id = f.id\nLEFT JOIN garagebooks.fuel_type ft ON ft.id = e.fuel_type_id\nLEFT JOIN garagebooks.expense_after_tax('$tz') t ON t.expense_id = e.id\nWHERE f.car_id = $car_id AND $__timeFilter(f.occurred_at)\nORDER BY f.occurred_at DESC, f.id DESC",
           "refId": "A"
         }
       ]
@@ -1398,6 +1452,79 @@
           }
         ]
       }
+    },
+    {
+      "id": 19,
+      "type": "piechart",
+      "title": "Fuel by vendor",
+      "description": "Where the fuel money went in the time range: each vendor's share of the fuel cost (on the invoices, or after tax with the Cost shown choice). Fill-ups with no vendor are 'Unknown'.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 65
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currency:financial:$",
+          "decimals": 2,
+          "mappings": [],
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "pieType": "pie",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(btrim(e.vendor), ''), 'Unknown') AS \"Vendor\", SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) AS \"Fuel cost\"\nFROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id LEFT JOIN garagebooks.expense_after_tax('$tz') t ON t.expense_id = e.id\nWHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at)\nGROUP BY 1 HAVING SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) > 0 ORDER BY 2 DESC",
+          "refId": "A"
+        }
+      ]
     }
   ]
 }

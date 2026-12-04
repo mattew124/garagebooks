@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Fuel: types, a vendor pie, after tax, and links.** Fill-ups can carry a **fuel type** from a list you edit on the
+  Categories page (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with), read from a receipt's pump line. The Fuel
+  dashboard gains a **Fuel by vendor** pie, a **Cost shown** choice at the top (Invoice or After tax) for its cost panels, and the
+  table links each fill-up to its expense and shows its type. The dashboard is rewritten on the next start of the app. A new
+  table and column are made by the app itself; with the least-privilege path (`db/grants.sql`) run it again once.
 - **Open an expense by clicking it; Cars first in the menu; one TeslaMate fix.** A click on a row or tile in the
   expense list opens a read-only page for the expense (with **Edit** on it). The menu now starts with **Cars**, then
   **Expenses** (was "All"), **Reminders**, and keeps Cars and Reminders in the bar on a phone. **Fill from TeslaMate**

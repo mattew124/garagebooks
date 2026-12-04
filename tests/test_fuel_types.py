@@ -1,4 +1,6 @@
 """Fuel types: a list the owner edits, chosen on a fill-up, shown with it, and read from a receipt's pump line."""
+from decimal import Decimal
+
 import pytest
 
 from garagebooks import db, invoices
@@ -52,9 +54,9 @@ def test_a_type_can_be_added_renamed_and_removed_and_a_removed_one_leaves_its_fi
     assert "Premium Diesel" in names(admin)
     assert client.post("/categories/fuel-types", data={"name": "premium diesel"}, headers=ORIGIN).status_code == 400   # same, ignoring case
     pid = type_id(admin, "Premium Diesel")
-    assert client.post(f"/categories/fuel-types/{pid}/rename", data={"name": "Diesel Plus"}, headers=ORIGIN).status_code == 303
+    assert client.post(f"/categories/fuel-types/{pid}/name", data={"name": "Diesel Plus"}, headers=ORIGIN).status_code == 303
     assert "Diesel Plus" in names(admin) and "Premium Diesel" not in names(admin)
-    assert client.post(f"/categories/fuel-types/{pid}/rename", data={"name": "diesel"}, headers=ORIGIN).status_code == 400
+    assert client.post(f"/categories/fuel-types/{pid}/name", data={"name": "diesel"}, headers=ORIGIN).status_code == 400
     assert post(admin, client, fuel_type=str(pid)).status_code == 303
     assert client.post(f"/categories/fuel-types/{pid}/delete", headers=ORIGIN).status_code == 303
     assert "Diesel Plus" not in names(admin) and stored(admin)["fuel_type_id"] is None
@@ -84,3 +86,62 @@ def test_the_prefill_proposes_the_type_by_its_id(client, admin, ute):
     pdf = readable_pdf("SHELL PUMP #1 PREMIUM 95) Tj 0 -30 Td (40.00L @ $2.000/L 80.00) Tj 0 -30 Td (TOTAL $77.00) Tj 0 -30 Td (05/03/26 07:45")
     got = client.post("/api/prefill", data={"invoice_file": (io.BytesIO(pdf), "r.pdf")}, headers=ORIGIN).get_json()
     assert got["fuel_type_id"] == type_id(admin, "Premium 95")
+
+
+# ---- the fuel dashboard -------------------------------------------------------------------
+
+import json  # noqa: E402
+
+from garagebooks import dashboard  # noqa: E402
+from tests.test_fuel import fill  # noqa: E402
+from tests.test_sources import runnable  # noqa: E402
+
+
+def fuel_panel(title):
+    """The panel with this title (the last one: "Fill-ups" is both a stat and the table, the table comes later)."""
+    panels = json.loads((dashboard.SOURCE.parent / "fuel.json").read_text())["panels"]
+    return [p for p in panels if p["title"] == title][-1]
+
+
+def rows_of(admin, title, basis="Invoice"):
+    sql = runnable(fuel_panel(title)["targets"][0]["rawSql"].replace("$car_id", "2"), cost_basis=basis)
+    return admin.execute(sql).fetchall()
+
+
+@pytest.fixture()
+def fills(admin, ute):
+    one = fill(admin, 1, 10000, 40, amount="80")
+    two = fill(admin, 8, 10500, 30, amount="60")
+    three = fill(admin, 15, 11000, 20, amount="40")
+    admin.execute("UPDATE garagebooks.expense SET vendor = 'Shell' WHERE id IN (%s, %s)", (one, two))
+    admin.execute("UPDATE garagebooks.expense SET vendor = '  ', fuel_type_id = %s WHERE id = %s", (type_id(admin, "Diesel"), three))
+    return one, two, three
+
+
+@pytest.mark.parametrize("basis", ["Invoice", "After tax"])
+def test_the_vendor_pie_adds_each_vendors_fuel_and_calls_a_blank_one_unknown(admin, fills, basis):
+    got = {r["Vendor"]: float(r["Fuel cost"]) for r in rows_of(admin, "Fuel by vendor", basis)}
+    assert got == {"Shell": 140.0, "Unknown": 40.0}       # a car not paid from the package costs what its invoices say
+
+
+def test_the_cost_shown_choice_is_a_variable_at_the_top_of_the_dashboard():
+    dash = json.loads((dashboard.SOURCE.parent / "fuel.json").read_text())
+    var = next(v for v in dash["templating"]["list"] if v["name"] == "cost_basis")
+    assert (var["type"], var["query"], var["current"]["value"]) == ("custom", "Invoice,After tax", "Invoice")
+    ids = [p["id"] for p in dash["panels"]]
+    assert len(ids) == len(set(ids))
+
+
+@pytest.mark.parametrize("basis", ["Invoice", "After tax"])
+def test_the_cost_panels_follow_the_choice(admin, fills, basis):
+    assert float(rows_of(admin, "Fuel cost", basis)[0]["coalesce"]) == 180.0
+    assert sum(float(r["Fuel cost"]) for r in rows_of(admin, "Fuel cost per $period", basis)) == 180.0
+
+
+def test_the_table_has_a_link_to_each_expense_and_the_fuel_type(admin, fills):
+    one, _, three = fills
+    rows = {float(r["Odometer"]): r for r in rows_of(admin, "Fill-ups")}
+    assert rows[11000.0]["Expense"] == f"/{three}" and rows[11000.0]["Type"] == "Diesel"
+    assert rows[10000.0]["Expense"] == f"/{one}" and rows[10000.0]["Type"] is None
+    link = next(o for o in fuel_panel("Fill-ups")["fieldConfig"]["overrides"] if o["matcher"]["options"] == "Expense")
+    assert {"id": "custom.cellOptions", "value": {"type": "data-links"}} in link["properties"]

@@ -244,6 +244,7 @@ def test_fuel_receipt(shop, admin):
         page.set_input_files("#invoice-file", files=pdf)
         expect(page.locator("input[name=litres]")).to_have_value("40.00")
         expect(page.locator("input[name=unit_price]")).to_have_value("2.000")
+        expect(page.locator("select[name=fuel_type] option:checked")).to_have_text("Premium 95")      # read from the pump line
         expect(page.locator("input[name=amount]")).to_have_value("77.00")
         expect(page.locator("input[name=date]")).to_have_value("2026-03-05")
         expect(page.locator("input[name=time]")).to_have_value("07:45")

@@ -493,10 +493,6 @@ def delete_fuel_type(conn, type_id):
     return conn.execute("DELETE FROM garagebooks.fuel_type WHERE id = %s", (type_id,)).rowcount == 1
 
 
-def fuel_type_named(conn, name):
-    return conn.execute("SELECT id FROM garagebooks.fuel_type WHERE lower(name) = lower(%s)", (name,)).fetchone()
-
-
 def service_item_named(conn, name):
     return conn.execute("SELECT id, name, per_wheel FROM garagebooks.service_item WHERE lower(name) = lower(%s)",
                         (name,)).fetchone()

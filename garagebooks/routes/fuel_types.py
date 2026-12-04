@@ -26,7 +26,7 @@ def fuel_type_add(ctx):
     return redirect(url_for("categories", msg="fuel_type_saved") + "#fuel-types", 303)
 
 
-@routes.post("/categories/fuel-types/<int:type_id>/rename")
+@routes.post("/categories/fuel-types/<int:type_id>/name")
 def fuel_type_rename(ctx, type_id):
     try:
         name = validation.parse_fuel_type_name(request.form.get("name"))
