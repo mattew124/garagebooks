@@ -1209,6 +1209,22 @@ def stored_open_reminders(conn, car_id):
                         (car_id,)).fetchall()
 
 
+def last_done(conn, car_id, category_id=None, service_item_id=None):
+    """The latest expense of a car for what a reminder is about: one with the service item ticked, else one in
+    the category. -> the expense row (id, occurred_at, odometer_km), or None when it is about neither."""
+    if service_item_id is not None:
+        return conn.execute(
+            "SELECT e.id, e.occurred_at, e.odometer_km FROM garagebooks.expense e "
+            "JOIN garagebooks.expense_service_item s ON s.expense_id = e.id "
+            "WHERE e.car_id = %s AND s.item_id = %s ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1",
+            (car_id, service_item_id)).fetchone()
+    if category_id is not None:
+        return conn.execute(
+            "SELECT e.id, e.occurred_at, e.odometer_km FROM garagebooks.expense e WHERE e.car_id = %s AND e.category_id = %s "
+            "ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1", (car_id, category_id)).fetchone()
+    return None
+
+
 def recent_expenses(conn, car_id, limit=20):
     """A car's latest expenses, for choosing the one that resolves a reminder."""
     return conn.execute(f"{_SELECT} WHERE e.car_id = %s ORDER BY e.occurred_at DESC, e.id DESC LIMIT %s",

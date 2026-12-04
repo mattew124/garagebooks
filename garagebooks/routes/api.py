@@ -1,6 +1,8 @@
 """The small JSON endpoints the pages' scripts call: prefill, duplicates, fuel, odometer, and the import lists."""
 
 
+from zoneinfo import ZoneInfo
+
 from flask import jsonify, request
 
 from .. import claims as claim_lib, db, docinfo, fuel, invoices, sources, storage, validation
@@ -51,6 +53,20 @@ def category_json(c):
     return {"id": c["id"], "name": c["name"], "applies": c["applies_to"], "period": bool(c["has_period"]),
             "service": c["name"] == db.SERVICE_CATEGORY, "wheels": bool(c["per_wheel"]), "litres": bool(c["has_litres"]),
             "gstfree": bool(c["gst_free"]), "purchase": c["kind"] == "purchase"}
+
+
+@routes.get("/api/reminder-last")
+def api_reminder_last(ctx):
+    """When a reminder's subject was last done, from the car's expenses: the reminder form counts its next due from it."""
+    car_id = request.args.get("car_id", type=int)
+    if car_id is None:
+        return jsonify(error="car_id required"), 400
+    with ctx.connect() as conn:
+        row = db.last_done(conn, car_id, request.args.get("category_id", type=int), request.args.get("service_item_id", type=int))
+    if row is None:
+        return jsonify(date=None, km=None)
+    return jsonify(date=row["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat(),
+                   km=None if row["odometer_km"] is None else float(row["odometer_km"]))
 
 
 @routes.post("/api/prefill")

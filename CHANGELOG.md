@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Reminders start from how often.** Say how often (months, km or both) and when it was last done (filled from the car's
+  latest matching expense) and the next due date and reading are worked out; leave the frequency empty for a one-off. The
+  Reminders page offers **Suggested reminders** for the service items, insurance and registration you have expenses for,
+  at standard intervals (engine oil and oil filter are now 12 months or 15,000 km), and saving an expense with service
+  items goes to them. Nothing is added until you tick and confirm.
 - **Tesla charging: GST, the full address and the right times.** A charge's amount is Tesla's `totalDue`, which
   includes the GST and equals the invoice's *Total Amount* (the app read `netDue`, which is before GST), and its Location is the full address the invoice prints, both in the Tesla sync
   and when importing a charging invoice. Charges synced before are **not** changed by the sync: the Tesla page offers

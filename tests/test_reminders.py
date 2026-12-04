@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, dashboard, db, reminders, sources
+from garagebooks import create_app, dashboard, db, recurrence, reminders, sources
 from tests.test_lease import good_form, today_here
 from tests.test_sources import STAND_IN, runnable
 
@@ -263,7 +263,7 @@ def test_blank_lead_times_get_the_defaults_and_numbers_are_read_loosely(app):
     rid = add(client, url, car_id, due_date="", due_km="12,345.5 km", every_km="10,000", every_months="6")
     row = one(url, "SELECT * FROM garagebooks.reminder WHERE id = %s", rid)
     assert (row["lead_days"], row["lead_km"], row["due_km"], row["every_km"], row["every_months"], row["due_date"]) == (
-        30, 1000, 12345.5, 10000, 6, None)
+        30, 1000, 12345.5, 10000, 6, recurrence.add_months(today_here(), 6))   # no date typed: counted from today
 
 
 # ---- the Reminders page -----------------------------------------------------------------------
@@ -708,7 +708,7 @@ def test_the_form_offers_the_standard_reminders_with_the_car_types_they_apply_to
     options = re.findall(r'<option value="(\w+)" data-title="([^"]+)" data-months="(\d*)" data-km="(\d*)"\s+data-kinds="([^"]*)"', block)
     assert [o[0] for o in options] == [s["key"] for s in reminders.STANDARD]
     by_key = {o[0]: o for o in options}
-    assert by_key["engine_oil"][1:] == ("Engine oil", "12", "10000", "ICE PHEV HEV")
+    assert by_key["engine_oil"][1:] == ("Engine oil", "12", "15000", "ICE PHEV HEV")
     assert by_key["tyre_rotation"][1:] == ("Tyre rotation", "", "10000", "")           # every car: no kinds
     assert 'data-category="Service"' in block and 'data-item="Tyre rotation"' in block
     assert f'<option value="{car_id}" data-kind="BEV"' in page

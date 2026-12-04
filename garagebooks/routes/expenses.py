@@ -10,10 +10,10 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import claims as claim_lib, db, docinfo, lease, sources, storage, tesla, validation
+from .. import claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
 from ..constants import MESSAGES
 from .registry import Routes
-from .common import claim_summary, local_day, or_404
+from .common import claim_summary, local_day, or_404, today_here
 from .stores import store_for, upload_ready
 
 routes = Routes()
@@ -416,8 +416,10 @@ def create(ctx):
     ctx.refresh_dashboard()
     ctx.log.info("expense %s saved (car %s, category %s)", expense_id, values["car_id"], values["category_id"])
     with ctx.connect() as conn:
-        offer = bool(db.stored_open_reminders(conn, values["car_id"]))
-    if offer:       # the car has open reminders: offer to resolve them with this expense
+        offer = bool(db.stored_open_reminders(conn, values["car_id"])) or any(
+            s["expense_id"] == expense_id and s["service_item_id"] for s in reminders.suggestions(conn, today_here(ctx), car_id=values["car_id"],
+                                                                         tz=ZoneInfo(ctx.tz)))
+    if offer:       # the car has open reminders, or this serviced item merits one: offer to resolve and to set them (a bill's are on the Reminders page, never in the way of saving)
         return redirect(url_for("expense_reminders", expense_id=expense_id, msg=saved_msg("saved")), 303)
     return redirect(url_for("index", **list_view(ctx), msg=saved_msg("saved")), 303)
 

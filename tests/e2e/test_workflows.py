@@ -90,3 +90,24 @@ def test_the_history_names_the_user_the_proxy_signed_in(page, demo, live_server)
     add_expense(page, live_server, category="Insurance", date="2025-11-21", time="10:00", amount="10.00", vendor="Example Workshop")
     page.goto(live_server + "/history")
     expect(page.locator("main")).to_contain_text(OWNER)
+
+
+def test_the_reminder_form_counts_the_next_due_from_how_often(page, demo, live_server):
+    """Typing a frequency fills the next due; clearing it makes the reminder a one-off; a due typed over is kept."""
+    page.goto(live_server + "/reminders")
+    form = page.locator("#add-reminder")
+    form.locator("select[name=car_id]").select_option(label="Demo Hatchback")
+    form.locator("input[name=last_date]").fill("2026-03-31")
+    form.locator("input[name=every_months]").fill("12")
+    expect(form.locator("input[name=due_date]")).to_have_value("2027-03-31")
+    expect(page.locator("#due-legend")).to_have_text("Next due")
+    form.locator("input[name=every_months]").fill("")
+    expect(form.locator("input[name=due_date]")).to_have_value("")
+    expect(page.locator("#due-legend")).to_have_text("Due (one-off)")
+    form.locator("input[name=every_months]").fill("6")
+    form.locator("input[name=due_date]").fill("2027-01-15")          # typed over
+    form.locator("input[name=every_months]").fill("12")
+    expect(form.locator("input[name=due_date]")).to_have_value("2027-01-15")
+    form.locator("input[name=title]").fill("Cabin air filter")
+    form.get_by_role("button", name="Add reminder").click()
+    expect(page.locator(".reminder", has_text="Cabin air filter")).to_contain_text("15 Jan 2027")

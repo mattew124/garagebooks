@@ -1,0 +1,15 @@
+{# Standard reminders worth setting for what has been spent on: ticked ones are added, nothing is made without that. #}
+{% if suggested %}
+<form method="post" action="{{ url_for('reminders_add_suggested') }}" class="card stack" id="suggested">
+  <fieldset class="due-fields"><legend>Suggested reminders</legend>
+    <p><small>For what you have already spent on, at the usual intervals counted from the last time (check them against the handbook). Untick any you don't want.</small></p>
+    {% for s in suggested %}
+    <label class="check" for="s-{{ s.car_id }}-{{ s.key }}"><input id="s-{{ s.car_id }}-{{ s.key }}" type="checkbox" name="pick" value="{{ s.car_id }}:{{ s.key }}" checked>
+      {{ s.title }} <small>({{ s.car_name }}) every {% if s.months %}{{ s.months }} month{{ '' if s.months == 1 else 's' }}{% endif %}{% if s.months and s.km %} or {% endif %}{% if s.km %}{{ '{:,.0f}'.format(s.km) }} km{% endif %}:
+        last {{ s.last_date.strftime('%d %b %Y') }}{% if s.last_km is not none %} at {{ s.last_km|km }}{% endif %}, so due
+        {% if s.due_date %}{{ s.due_date.strftime('%d %b %Y') }}{% endif %}{% if s.due_date and s.due_km is not none %} or {% endif %}{% if s.due_km is not none %}at {{ s.due_km|km }}{% endif %}</small></label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit" class="button">Add ticked reminders</button>
+</form>
+{% endif %}

@@ -736,7 +736,7 @@ def test_reminders(phone, live_server, admin):
         expect(page.get_by_label("Category")).to_have_value(                             # the standard one chose both
             page.locator("#f-category_id option", has_text="Service").get_attribute("value"))
         expect(page.locator("#f-service_item_id option:checked")).to_have_text("Tyre rotation")
-        page.get_by_label("At this odometer reading (km)").fill("12800")
+        page.locator("#f-due_km").fill("12800")
         page.get_by_label("Every (km)").fill("10000")
         page.get_by_label("Warn me this many days before").fill("-3")
         page.problems.expected.append("400")                                              # a refused form is answered with HTTP 400
