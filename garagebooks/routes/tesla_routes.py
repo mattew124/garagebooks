@@ -1,6 +1,7 @@
 """Tesla (tesla.py): the page, signing in and out, and the jobs that bring in charging invoices and service history."""
 
 import hmac
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -14,6 +15,8 @@ from .expenses import upload_invoice
 from .onedrive_routes import SIGN_IN_MINUTES
 from .registry import Routes
 from .stores import upload_ready
+
+log = logging.getLogger("garagebooks.app")
 
 routes = Routes()
 
@@ -69,6 +72,18 @@ def keep_invoice(ctx, car_id, when, vendor, amount, pdf):
     return store.ref_field, ref
 
 
+def match_vehicles(conn, ctx, region, token, found):
+    """Match the account's vehicles to cars by VIN -> (cars linked, notes). That is a convenience: when Tesla refuses it
+    (a 412, say) the sync still runs and the note says what was refused. A lost sign-in still stops everything."""
+    try:
+        return tesla.link_vehicles(conn, ctx.fleet, region, token, found)
+    except (tesla.SignInExpired, tesla.NotConnected):
+        raise
+    except tesla.TeslaError as exc:
+        log.warning("Tesla vehicle matching failed: %s", exc)
+        return 0, [f"couldn't match vehicles by VIN: {exc.user_message}"]
+
+
 def job(ctx, what):
     """The scheduled job that syncs `what` ("charging" or "service"), as a function of a connection."""
     def run(conn):
@@ -77,7 +92,7 @@ def job(ctx, what):
         try:
             token, region = access_token(ctx)
             found = ctx.teslamate(conn)
-            linked, notes = tesla.link_vehicles(conn, ctx.fleet, region, token, found)
+            linked, notes = match_vehicles(conn, ctx, region, token, found)
             if what == "charging":
                 said = tesla.sync_charging(conn, ctx.fleet, region, token, lambda *a: keep_invoice(ctx, *a),
                                            found, db.tesla_account(conn)["write_cost"])

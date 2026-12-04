@@ -221,6 +221,35 @@ def test_a_412_says_the_app_must_be_registered():
         fleet(fake).charging_history("NA", "access")
 
 
+def test_a_412_names_the_endpoint_that_answered_it():
+    fake = FakeTesla([session()])
+    fake.registered = False
+    with pytest.raises(tesla.NotRegistered, match=r"/api/1/dx/charging/history"):
+        fleet(fake).charging_history("NA", "access")
+
+
+def test_every_api_call_is_logged_at_debug_without_secrets(caplog):
+    fake = FakeTesla([session()])
+    with caplog.at_level("DEBUG", logger="garagebooks.tesla"):
+        client = fleet(fake)
+        client.refresh("client-id", "refresh-0")
+        client.vehicles("NA", "access")
+        client.charging_history("NA", "access")
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == "garagebooks.tesla")
+    assert "POST /oauth2/v3/token" in text and "refresh_token" in text and "-> 200" in text
+    assert "GET /api/1/vehicles" in text and "GET /api/1/dx/charging/history" in text
+    assert "refresh-0" not in text and "Bearer" not in text and "access" not in text.replace("access_token", "")
+
+
+def test_a_412_is_logged_with_its_endpoint_and_teslas_reason(caplog):
+    fake = FakeTesla([session()])
+    fake.registered = False
+    with caplog.at_level("DEBUG", logger="garagebooks.tesla"), pytest.raises(tesla.NotRegistered):
+        fleet(fake).vehicles("NA", "access")
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == "garagebooks.tesla")
+    assert "GET /api/1/vehicles -> 412" in text and "refused with 412: Unregistered account" in text
+
+
 def test_other_errors_carry_teslas_own_short_reason():
     class Teapot(FakeTesla):
         def __call__(self, method, url, data=None, headers=None, timeout=60):
@@ -614,6 +643,14 @@ def test_the_sync_button_finds_the_car_by_teslamates_vin_when_none_is_stored(web
     page = client.post("/tesla/sync", headers=ORIGIN)
     assert b"1 cars matched by VIN" in page.data and b"1 new charges" in page.data and b"1 new service visits" in page.data
     assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
+
+
+def test_a_412_on_the_vehicle_list_doesnt_stop_charging_from_syncing(web, admin, car):
+    client, fake = web
+    fake.fail["/api/1/vehicles"] = 412
+    connect_tesla(client)
+    page = client.post("/tesla/sync", headers=ORIGIN)
+    assert b"1 new charges" in page.data and b"/api/1/vehicles" in page.data
 
 
 def test_register_on_the_page_saves_the_domain_and_clears_the_412(web, admin, car):
