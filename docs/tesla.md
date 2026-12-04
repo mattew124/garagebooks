@@ -31,7 +31,7 @@ vehicle that matches no car is reported in the job's message on the Jobs page an
 
 1. downloads the invoice PDF and keeps it in the car's invoice folder, if the car has one (without a folder the
    expense is still made, without the file);
-2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the vendor Tesla, the session's time, invoice, its site as the Location and its kWh in the notes. An expense you already
+2. adds an expense in the **Charging** category (the amount is the invoice's *Total Amount*, which includes the GST: Tesla's fee table leaves it out, so it is the fees' `netDue`, what was owed after any credit, only where the invoice can't be read) with the vendor Tesla, the session's time, invoice, the address the invoice gives for the site as the Location (the site's name where it gives none) and its kWh in the notes. An expense you already
    entered for the same amount within a day gets the invoice instead of a twin;
 3. if the car is tracked by TeslaMate and **Set the cost in TeslaMate** is on, finds TeslaMate's charge that started
    within 20 minutes of Tesla's, and sets its cost to the invoiced amount. TeslaMate's charge then carries the cost, so
@@ -41,6 +41,11 @@ vehicle that matches no car is reported in the job's message on the Jobs page an
 A session TeslaMate hasn't logged yet is matched on later runs for two weeks, and counts at its invoiced amount until
 then. Two charges equally close to the session are not guessed between: nothing is written. A car TeslaMate doesn't
 track keeps the expense at the invoiced amount. A session with nothing to pay makes no expense.
+
+A charge brought in by an earlier version has the fees' figure (before GST) and only the site's name. Each sync reads
+the invoices of up to 25 such charges once and puts them right: the amount (on the expense, or in its note when
+TeslaMate holds the cost), the Location, and TeslaMate's cost, but only where it is still what the sync wrote. A
+figure or Location you changed is left as it is.
 
 !!! note "This is the one thing GarageBooks writes to TeslaMate"
     Only the `cost` column of a charge it matched, and only with **Set the cost in TeslaMate** on (the default).

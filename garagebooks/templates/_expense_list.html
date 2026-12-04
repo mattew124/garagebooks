@@ -80,7 +80,8 @@
       <small class="fuel-note">After a fuel-up missed</small>{% endif %}{% endif %}</td>
     {# A stored invoice is served by the app; anything else is the link that was pasted or uploaded. #}
     {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path else e.invoice_url %}
-    {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, e.occurred_at) %}
+    {% set span = charge_times.get(e.teslamate_charge_id) or (e.occurred_at, none) %}
+    {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, span[0], span[1]) %}
     <td class="inv{{ '' if inv or charge else ' none' }}" data-label="Invoice">{% if inv %}<a href="{{ inv }}" target="_blank" rel="noopener noreferrer">PDF ↗</a>{% endif %}{% if inv and charge %} · {% endif %}{% if charge %}<a href="{{ charge }}" target="_blank" rel="noopener noreferrer" title="This charge in TeslaMate's Grafana dashboard">Charge ↗</a>{% endif %}{% if not inv and not charge %}–{% endif %}</td>
     {# Claiming has a column of its own, so a link or a badge never squeezes the other cells (on a phone, in
        the tiles layout, it gets a line to itself). The All page keeps it short; the Claims page says it all. #}

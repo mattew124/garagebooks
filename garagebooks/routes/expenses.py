@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import claims as claim_lib, db, docinfo, lease, storage, validation
+from .. import claims as claim_lib, db, docinfo, lease, sources, storage, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_summary, local_day, or_404
@@ -287,7 +287,8 @@ def list_context(ctx, conn, view):
         totals = db.totals(conn, category_id, car_id, start, end, ctx.tz)
     after = after_tax_view(db.after_tax_facts(conn, ctx.tz, expense_ids=[e["id"] for e in rows]), db.any_tax_choice(conn))
     services = db.expense_services(conn, [e["id"] for e in rows])
-    return {"view": view, "sort_link": functools.partial(sort_link, ctx), "expenses": rows, "after": after, "services": services,
+    charge_times = sources.charge_times(conn, ctx.teslamate(conn), [e["teslamate_charge_id"] for e in rows])
+    return {"view": view, "charge_times": charge_times, "sort_link": functools.partial(sort_link, ctx), "expenses": rows, "after": after, "services": services,
             "history_synced": ctx.connector is not None and db.last_synced(conn) is not None, "totals": totals, "claim_open": claim_open,
             "sorts": {"date": "Date", "category": "Category", "vendor": "Vendor", "amount": "Amount",
                       "odometer": "Odometer"},
@@ -432,6 +433,7 @@ def edit(ctx, expense_id):
         "partial": "" if row["full_tank"] else "1", "missed": "1" if row["missed_fill"] else "",
     }
     with ctx.connect() as conn:
+        span = sources.charge_times(conn, ctx.teslamate(conn), [row["teslamate_charge_id"]]).get(row["teslamate_charge_id"])
         offer = bool(db.stored_open_reminders(conn, row["car_id"]))
         claim = claim_summary(ctx, conn, row)
         values["service_item"] = [str(i) for i in db.expense_service_ids(conn, expense_id)]
@@ -439,7 +441,7 @@ def edit(ctx, expense_id):
         values["wheels"] = row["wheels"] or []
     return render_template("form.html", **form_context(ctx, values, expense_id=expense_id), reminder_offer=offer,
                            claim=claim, charge_id=row["teslamate_charge_id"], charge_car=row["teslamate_car_id"],
-                           charge_when=row["occurred_at"])
+                           charge_when=span[0] if span else row["occurred_at"], charge_end=span and span[1])
 
 
 @routes.post("/<int:expense_id>/edit")

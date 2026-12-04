@@ -50,6 +50,7 @@ MAX_PAGES = 200          # a runaway "next" never makes this loop for ever
 MAX_PDF_BYTES = 10 * 1024 * 1024
 RETRIES = 3
 MATCH_WINDOW = timedelta(minutes=20)   # how far TeslaMate's start of a charge may be from Tesla's
+CHECKS_PER_RUN = 25      # charges brought in before the sync read the invoice for GST and place: this many a run
 RECHECK_DAYS = 14        # a session TeslaMate hadn't logged yet is looked for again for this long
 CHARGING_CATEGORY = "Charging"
 PAGE = "Tesla invoices and service history"     # the settings page, as the menu names it
@@ -469,7 +470,7 @@ def sync_charging(conn, client, region, token, upload, teslamate, write_cost=Tru
     category = _charging_category(conn)
     if category is None:
         raise TeslaError("No charging category to keep the invoices in: add one on the Categories page.")
-    counts = {"new": 0, "cost": 0, "invoices": 0}
+    counts = {"new": 0, "cost": 0, "invoices": 0, "fixed": 0}
     _put_places_right(conn, locate)
     for car in _cars_with_vin(conn, teslamate):
         have = {r["session_id"] for r in conn.execute("SELECT session_id FROM garagebooks.tesla_charge WHERE car_id = %s",
@@ -481,8 +482,66 @@ def sync_charging(conn, client, region, token, upload, teslamate, write_cost=Tru
                 continue
             have.add(charge["session_id"])
             _add_charge(conn, client, region, token, upload, car, charge, category, counts, locate)
+        counts["fixed"] += _put_charges_right(conn, client, region, token, car, teslamate, write_cost, locate)
         counts["cost"] += _match_costs(conn, teslamate, car, write_cost, now)
-    return f"{counts['new']} new charges, {counts['invoices']} invoices kept, {counts['cost']} costs set in TeslaMate"
+    return (f"{counts['new']} new charges, {counts['invoices']} invoices kept, {counts['cost']} costs set in TeslaMate, "
+            f"{counts['fixed']} put right")
+
+
+def _put_charges_right(conn, client, region, token, car, teslamate, write_cost, locate):
+    """A charge brought in before the sync read the invoice has Tesla's fees (before GST) and the site's name. Read its
+    invoice once (CHECKS_PER_RUN a run) and put the amount (with GST) and the full address right: everywhere the old
+    figure was kept, but only where it is still what the sync wrote, so a figure or place the person changed stays.
+    A charge whose invoice can't be fetched is given up on, not asked for every run. -> how many changed."""
+    fixed = 0
+    for row in conn.execute(
+            "SELECT session_id, amount, currency, site, invoice_id, expense_id, teslamate_charge_id, cost_set_at "
+            "FROM garagebooks.tesla_charge WHERE car_id = %s AND checked_at IS NULL AND invoice_id IS NOT NULL "
+            "ORDER BY started_at DESC LIMIT %s", (car["id"], CHECKS_PER_RUN)).fetchall():
+        try:
+            details = _read_invoice(client.invoice_pdf(region, token, row["invoice_id"]))
+        except SignInExpired:
+            raise
+        except TeslaError as exc:
+            log.warning("Tesla invoice for session %s couldn't be read again: %s", row["session_id"], exc)
+            details = {"location": None, "total": None}
+        conn.execute("UPDATE garagebooks.tesla_charge SET checked_at = now() WHERE session_id = %s", (row["session_id"],))
+        amount = _with_gst(row["amount"], details["total"])
+        moved = _put_amount_right(conn, row, amount, teslamate, write_cost) if amount != row["amount"] else False
+        placed = _put_place_right(conn, row, details["location"], locate)
+        fixed += moved or placed
+    return fixed
+
+
+def _put_amount_right(conn, row, amount, teslamate, write_cost):
+    """Carry a charge's corrected amount to the expense and (if the sync set it and it is unchanged) TeslaMate's cost."""
+    old = row["amount"]
+    conn.execute("UPDATE garagebooks.tesla_charge SET amount = %s WHERE session_id = %s", (amount, row["session_id"]))
+    expense = row["expense_id"] and conn.execute("SELECT amount, notes FROM garagebooks.expense WHERE id = %s", (row["expense_id"],)).fetchone()
+    if expense and old is not None:
+        said, now_said = (f"Invoiced {money_text(v, row['currency'])}" for v in (old, amount))
+        if expense["amount"] == old:
+            conn.execute("UPDATE garagebooks.expense SET amount = %s, updated_at = now() WHERE id = %s", (amount, row["expense_id"]))
+        elif said in (expense["notes"] or ""):       # held at nothing by TeslaMate's cost: its note says what was invoiced
+            conn.execute("UPDATE garagebooks.expense SET notes = replace(notes, %s, %s), updated_at = now() WHERE id = %s",
+                         (said, now_said, row["expense_id"]))
+    if row["teslamate_charge_id"] and row["cost_set_at"] and old is not None and write_cost and teslamate.usable and teslamate.charging:
+        try:
+            with conn.transaction():
+                conn.execute("UPDATE public.charging_processes SET cost = %s WHERE id = %s AND cost = %s",
+                             (amount, row["teslamate_charge_id"], old))
+        except psycopg.Error as exc:
+            log.warning("TeslaMate's charge cost could not be corrected: %s", exc)
+    return True
+
+
+def _put_place_right(conn, row, location, locate):
+    """The invoice's full address for an expense whose place is still the site's name. -> whether it changed."""
+    if not (location and row["expense_id"]):
+        return False
+    lat, lon = _point(location, locate)
+    return conn.execute("UPDATE garagebooks.expense SET place = %s, latitude = %s, longitude = %s, updated_at = now() "
+                        "WHERE id = %s AND place = %s AND place <> %s", (location, lat, lon, row["expense_id"], row["site"], location)).rowcount == 1
 
 
 def _point(site, locate):
@@ -503,11 +562,26 @@ def _put_places_right(conn, locate):
                      (row["site"], lat, lon, row["site"], VENDOR, row["id"]))
 
 
+def _read_invoice(pdf):
+    """What a charging invoice's text says -> {location, total} (see invoices.charging_details)."""
+    return invoices.charging_details(invoices.extract_text(pdf))
+
+
+def _with_gst(fees, total):
+    """The amount to keep: the invoice's Total Amount, which includes the GST that the fees (Tesla's table) leave out.
+    GST only adds, so a total below the fees is a misread and the fees stand."""
+    return total if total is not None and (fees is None or total > fees) else fees
+
+
 def _add_charge(conn, client, region, token, upload, car, charge, category, counts, locate=None):
-    amount, ref_field, ref, expense_id = charge["amount"], None, None, None
+    amount, ref_field, ref, expense_id, read = charge["amount"], None, None, None, False
+    charge["place"] = charge["site"]
     if charge["invoice"]:
         try:
             pdf = client.invoice_pdf(region, token, charge["invoice"])
+            details, read = _read_invoice(pdf), True
+            amount = _with_gst(amount, details["total"])
+            charge["place"] = details["location"] or charge["site"]
             kept = upload(car["id"], charge["started_at"], VENDOR, amount, pdf)
         except TeslaError as exc:
             if isinstance(exc, SignInExpired):
@@ -523,10 +597,10 @@ def _add_charge(conn, client, region, token, upload, car, charge, category, coun
     if amount is not None and amount > 0:
         expense_id = _link_expense(conn, car, charge, category, amount, ref_field, ref, locate)
     conn.execute(
-        "INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, site, kwh, amount, currency, invoice_id, expense_id) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id) DO NOTHING",
+        "INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, site, kwh, amount, currency, invoice_id, expense_id, checked_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END) ON CONFLICT (session_id) DO NOTHING",
         (charge["session_id"], car["id"], charge["started_at"], charge["site"], charge["kwh"], amount,
-         charge["currency"], charge["invoice"], expense_id))
+         charge["currency"], charge["invoice"], expense_id, read))
     counts["new"] += 1
 
 
@@ -540,9 +614,9 @@ def _link_expense(conn, car, charge, category, amount, ref_field, ref, locate=No
     # The vendor is who was paid; where it was goes in the notes (the app has no place field for a charge, and Tesla's
     # history has a site name, not coordinates).
     notes = "Tesla charging" + (f", {charge['kwh']} kWh" if charge["kwh"] else "") + f" (session {charge['session_id']})"
-    lat, lon = _point(charge["site"], locate)
+    lat, lon = _point(charge["place"], locate)
     values = {"car_id": car["id"], "category_id": category, "occurred_at": charge["started_at"], "amount": amount,
-              "odometer_km": None, "vendor": VENDOR, "notes": notes, "place": charge["site"] or None,
+              "odometer_km": None, "vendor": VENDOR, "notes": notes, "place": charge["place"] or None,
               "latitude": lat, "longitude": lon,
               "invoice_url": ref if ref_field == "invoice_url" else None,
               "invoice_path": ref if ref_field == "invoice_path" else None}

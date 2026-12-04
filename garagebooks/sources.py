@@ -19,6 +19,7 @@ TeslaMate is in one of four states (TeslaMate.state):
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC
 from decimal import Decimal
 
 import psycopg
@@ -182,3 +183,20 @@ def first_activity(conn, teslamate):
         except psycopg.Error as exc:
             log.warning("TeslaMate's first position could not be read: %s", exc)
     return first
+
+
+def charge_times(conn, teslamate, charge_ids):
+    """When each TeslaMate charge started and ended -> {id: (start, end)}, both UTC and end None where it isn't known
+    (a charge still going, or an app role that may read start_date but not end_date). Empty without TeslaMate."""
+    ids = sorted({int(i) for i in charge_ids if i})
+    if not ids or not teslamate.usable or not teslamate.charging:
+        return {}
+    for columns in ("start_date, end_date", "start_date, NULL::timestamp AS end_date"):
+        try:
+            with conn.transaction():
+                rows = conn.execute(f"SELECT id, {columns} FROM public.charging_processes WHERE id = ANY(%s)", (ids,)).fetchall()  # noqa: S608  # nosec B608 - the column list is one of the two literals above
+            return {r["id"]: (r["start_date"].replace(tzinfo=UTC), r["end_date"] and r["end_date"].replace(tzinfo=UTC))
+                    for r in rows if r["start_date"]}
+        except psycopg.Error as exc:
+            log.warning("TeslaMate's charge times could not be read: %s", exc)
+    return {}
