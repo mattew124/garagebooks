@@ -150,7 +150,10 @@ class Fleet:
         return status, body
 
     def _token(self, form):
-        note = f"grant_type={form.get('grant_type')} audience={form.get('audience') or 'none'}"
+        # the note names the grant and audience from fixed lists, never a value copied out of the form (it holds the secret)
+        grant = next((g for g in ("authorization_code", "refresh_token", "client_credentials") if g == form.get("grant_type")), "?")
+        audience = next((h for h in API_HOSTS.values() if h == form.get("audience")), "none")
+        note = f"grant_type={grant} audience={audience}"
         status, body = self._send("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
                                   {"Content-Type": "application/x-www-form-urlencoded"}, note=note)
         got = _json(body) if isinstance(body, bytes | str) else body
