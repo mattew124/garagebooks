@@ -16,7 +16,8 @@ Nothing is sent to a car, and Tesla's account is never written to.
 
 Each run starts by asking Tesla which vehicles are on the account and matching each to a car by VIN. A vehicle goes to
 the car that already has its VIN, otherwise to the car TeslaMate has that VIN for (`cars.vin`), and the car is given
-the VIN. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal
+the VIN. If Tesla refuses the matching request, the run carries on with the cars already matched and says so beside
+the result. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal
 TeslaMate's, or the car is skipped (the reason goes in the application log), so an invoice is never matched to the wrong car. A
 vehicle that matches no car is reported in the job's message on the Jobs page and the Tesla invoices and service history page: add its VIN on the Cars page. Then, for each matched car, the
 `tesla_charging` job (hourly) reads the charging history and, for each session it hasn't seen:
