@@ -72,11 +72,11 @@ def keep_invoice(ctx, car_id, when, vendor, amount, pdf):
     return store.ref_field, ref
 
 
-def match_vehicles(conn, ctx, region, token, found):
+def match_vehicles(conn, ctx, region, token, found, ask_tesla=True):
     """Match the account's vehicles to cars by VIN -> (cars linked, notes). That is a convenience: when Tesla refuses it
     (a 412, say) the sync still runs and the note says what was refused. A lost sign-in still stops everything."""
     try:
-        return tesla.link_vehicles(conn, ctx.fleet, region, token, found)
+        return tesla.link_vehicles(conn, ctx.fleet if ask_tesla else None, region, token, found)
     except (tesla.SignInExpired, tesla.NotConnected):
         raise
     except tesla.TeslaError as exc:
@@ -92,7 +92,7 @@ def job(ctx, what):
         try:
             token, region = access_token(ctx)
             found = ctx.teslamate(conn)
-            linked, notes = match_vehicles(conn, ctx, region, token, found)
+            linked, notes = match_vehicles(conn, ctx, region, token, found, ask_tesla=what == "charging")
             if what == "charging":
                 said = tesla.sync_charging(conn, ctx.fleet, region, token, lambda *a: keep_invoice(ctx, *a),
                                            found, db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)

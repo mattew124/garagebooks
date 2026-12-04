@@ -400,16 +400,20 @@ def _cars_with_vin(conn, teslamate=None):
 def link_vehicles(conn, client, region, token, teslamate):
     """Match the Tesla account's vehicles to cars by VIN, and store the VIN on a car that has none. A vehicle is
     matched to the car that already has its VIN, else to the car TeslaMate says has it (TeslaMate's cars.vin), never
-    by name or model. -> (cars given a VIN, notes on what couldn't be matched)."""
+    by name or model. With no `client`, Tesla isn't asked: the VINs TeslaMate has are used (the service history is
+    read by VIN and needs nothing more). -> (cars given a VIN, notes on what couldn't be matched)."""
     theirs = _teslamate_vins(conn, teslamate)
     linked, notes = 0, []
     try:
+        if client is None:
+            raise NotRegistered("")
         vehicles = client.vehicles(region, token)
     except NotRegistered:
         # Tesla can refuse the vehicle list (it needs the app registered) while the charging history still works,
         # so fall back to the VINs TeslaMate has: a wrong one just gets no charges back from Tesla.
         vehicles = [{"vin": vin, "display_name": "TeslaMate's car"} for vin in dict.fromkeys(theirs.values())]
-        notes.append("Tesla refused its vehicle list (the app isn't registered): cars were matched by TeslaMate's VINs instead")
+        if client is not None:
+            notes.append("Tesla refused its vehicle list (the app isn't registered): cars were matched by TeslaMate's VINs instead")
     for v in vehicles:
         vin = str(v.get("vin") or "").strip().upper()
         if not vin:

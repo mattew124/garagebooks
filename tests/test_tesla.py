@@ -660,6 +660,24 @@ def test_when_tesla_refuses_the_vehicle_list_cars_are_linked_from_teslamates_vin
     assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
 
 
+@pytest.mark.teslamate
+def test_cars_can_be_matched_by_teslamates_vin_without_asking_tesla(admin):
+    """Service history is read by VIN, so its sync matches from TeslaMate alone (no /api/1/vehicles, which needs registration)."""
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    admin.execute("UPDATE garagebooks.car SET vin = NULL WHERE id = 1")
+    fake = FakeTesla()
+    assert tesla.link_vehicles(admin, None, "NA", "access", TM_OK) == (1, [])
+    assert not fake.calls
+    assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
+
+
+def test_only_the_charging_sync_asks_tesla_for_the_vehicle_list(web, admin, car):
+    client, fake = web
+    connect_tesla(client)
+    client.post("/tesla/sync", headers=ORIGIN)
+    assert sum(url.endswith("/api/1/vehicles") or "/api/1/vehicles?" in url for _, url in fake.calls) == 1
+
+
 def test_a_412_on_the_vehicle_list_doesnt_stop_charging_from_syncing(web, admin, car):
     client, fake = web
     fake.fail["/api/1/vehicles"] = 412
