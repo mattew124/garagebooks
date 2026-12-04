@@ -7,8 +7,8 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
-- **Tesla charging: GST, the full address and the right times.** A charge's amount is the invoice's *Total Amount*
-  (with GST), not Tesla's fee table, and its Location is the full address the invoice prints, both in the Tesla sync
+- **Tesla charging: GST, the full address and the right times.** A charge's amount is Tesla's `totalDue`, which
+  includes the GST and equals the invoice's *Total Amount* (the app read `netDue`, which is before GST), and its Location is the full address the invoice prints, both in the Tesla sync
   and when importing a charging invoice. Charges synced before are **not** changed by the sync: the Tesla page offers
   one **Check them against their invoices** press, which corrects each (the expense, its note, and TeslaMate's cost
   where it is still what the sync set) and keeps what it was corrected from. Every Tesla expense now shows the invoice's

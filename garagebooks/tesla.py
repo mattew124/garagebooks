@@ -314,14 +314,13 @@ def money(value):
 
 def charge_of(record):
     """A charging-history record -> {session_id, vin, started_at, site, kwh, amount, currency, invoice}, or None
-    when it has no session id or start time. amount is the sum of the fees' netDue, else totalDue (None if none was given);
+    when it has no session id or start time. amount is the sum of the fees' totalDue, which includes GST (None if none was given; netDue is that before GST, checked against Tesla's real records and invoices, so it is used only where totalDue is missing);
     kwh the sum of the charging fees' usageBase; invoice the first invoice's content id."""
     sid, when = record.get("sessionId"), started(record)
     if not sid or when is None:
         return None
     fees = record.get("fees") or []
-    # netDue is what was owed after any credit; totalDue is the fee before it (equal in Tesla's sample).
-    dues = [money(f.get("netDue") if f.get("netDue") is not None else f.get("totalDue")) for f in fees
+    dues = [money(f.get("totalDue") if f.get("totalDue") is not None else f.get("netDue")) for f in fees
             if f.get("netDue") is not None or f.get("totalDue") is not None]
     kwh = sum((Decimal(str(f["usageBase"])) for f in fees if f.get("feeType") == "CHARGING" and f.get("usageBase") is not None),
               Decimal(0))
@@ -588,7 +587,6 @@ def _add_charge(conn, client, region, token, upload, car, charge, category, coun
         try:
             pdf = client.invoice_pdf(region, token, charge["invoice"])
             details, read = _read_invoice(pdf), True
-            amount = _with_gst(amount, details["total"])
             charge["place"] = details["location"] or charge["site"]
             kept = upload(car["id"], charge["started_at"], VENDOR, amount, pdf)
         except TeslaError as exc:

@@ -77,10 +77,17 @@ def invoice_read(monkeypatch, text=INVOICE_TEXT):
     monkeypatch.setattr(invoices, "extract_text", lambda pdf: text if pdf == PDF else "")
 
 
+def test_a_charges_amount_is_teslas_totaldue_which_includes_gst_not_netdue(admin, car):
+    """Checked against Tesla's real records: totalDue (= totalBase) is what the invoice's Total Amount says, with GST, and
+    netDue is that divided by 1.1."""
+    assert tesla.charge_of(session(total=24.50, net=22.27))["amount"] == Decimal("24.50")
+    assert tesla.charge_of({**session(total=24.50, net=22.27), "fees": [{"totalDue": None, "netDue": 3}]})["amount"] == Decimal("3.00")
+
+
 def test_a_synced_charge_is_the_invoices_total_with_gst_at_the_invoices_place(admin, car, monkeypatch):
     invoice_read(monkeypatch)
     asked = []
-    tesla.sync_charging(admin, fleet(FakeTesla([session(total=22.27)])), "NA", "access", kept(admin), NO_TESLAMATE, True,
+    tesla.sync_charging(admin, fleet(FakeTesla([session(total=24.50, net=22.27)])), "NA", "access", kept(admin), NO_TESLAMATE, True,
                         locate=lambda t: asked.append(t) or (Decimal("-26.5"), Decimal("152.9")))
     e = admin.execute("SELECT amount, place, latitude FROM garagebooks.expense").fetchone()
     assert e == {"amount": Decimal("24.50"), "place": FULL_PLACE, "latitude": Decimal("-26.500000")}
@@ -89,18 +96,11 @@ def test_a_synced_charge_is_the_invoices_total_with_gst_at_the_invoices_place(ad
         "amount": Decimal("24.50"), "read": True}
 
 
-def test_an_unreadable_invoice_leaves_teslas_figure_and_the_site(admin, car, monkeypatch):
+def test_an_unreadable_invoice_leaves_the_amount_and_the_site(admin, car, monkeypatch):
     invoice_read(monkeypatch, "")
-    tesla.sync_charging(admin, fleet(FakeTesla([session(total=22.27)])), "NA", "access", kept(admin), NO_TESLAMATE, True)
+    tesla.sync_charging(admin, fleet(FakeTesla([session(total=24.50, net=22.27)])), "NA", "access", kept(admin), NO_TESLAMATE, True)
     assert admin.execute("SELECT amount, place FROM garagebooks.expense").fetchone() == {
-        "amount": Decimal("22.27"), "place": "Example Supercharger"}
-
-
-def test_a_total_below_teslas_fees_is_not_believed(admin, car, monkeypatch):
-    """GST adds to the fees; a smaller figure is a misread (a sub-total, say), so the fees stand."""
-    invoice_read(monkeypatch, "Total Amount (AUD)  5.00\n")
-    tesla.sync_charging(admin, fleet(FakeTesla([session(total=22.27)])), "NA", "access", kept(admin), NO_TESLAMATE, True)
-    assert admin.execute("SELECT amount FROM garagebooks.expense").fetchone()["amount"] == Decimal("22.27")
+        "amount": Decimal("24.50"), "place": "Example Supercharger"}
 
 
 # ---- a charge synced before: checked once, when asked, never by the sync ---------------------------------------------
