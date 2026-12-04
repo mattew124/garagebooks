@@ -145,6 +145,17 @@ def parse_tesla_client_id(raw):
     return value
 
 
+TESLA_DOMAIN = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
+
+
+def parse_tesla_domain(raw):
+    """The domain that serves the app's public key for Tesla: a lowercase host name, no scheme, path or port."""
+    value = (raw or "").strip().lower()
+    if not TESLA_DOMAIN.fullmatch(value) or ".." in value or "." not in value:
+        raise ValueError("Enter a domain such as example.com: lowercase, with no https:// and no path.")
+    return value
+
+
 def parse_client_id(raw):
     """An Entra Application (client) ID: a GUID."""
     value = (raw or "").strip().lower()

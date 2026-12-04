@@ -51,6 +51,8 @@ RETRIES = 3
 MATCH_WINDOW = timedelta(minutes=20)   # how far TeslaMate's start of a charge may be from Tesla's
 RECHECK_DAYS = 14        # a session TeslaMate hadn't logged yet is looked for again for this long
 CHARGING_CATEGORY = "Charging"
+PAGE = "Tesla invoices and service history"     # the settings page, as the menu names it
+KEY_PATH = "/.well-known/appspecific/com.tesla.3p.public-key.pem"   # where Tesla looks for the app's public key
 CURRENCY_SYMBOLS = {"AUD": "$", "USD": "$", "CAD": "$", "NZD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥"}
 
 
@@ -65,7 +67,14 @@ class TeslaError(Exception):
 
 class NotConnected(TeslaError):
     def __init__(self):
-        super().__init__("Tesla is not connected. Enter the app's details and press Connect Tesla on the Tesla page.")
+        super().__init__(f"Tesla is not connected. Enter the app's details and press Connect Tesla on the {PAGE} page.")
+
+
+class NotRegistered(TeslaError):
+    """Tesla answered 412: the app isn't registered in this region yet (partner_accounts, see `Fleet.register`)."""
+
+    def __init__(self):
+        super().__init__(f"Tesla says this app isn't registered yet. Do step 2, Register, on the {PAGE} page.")
 
 
 class SignInExpired(TeslaError):
@@ -90,6 +99,16 @@ def _json(body):
         return {}
 
 
+def error_text(body):
+    """What Tesla says is wrong, as ': <its short error>' for a message, or '' (its `error` field is a short code or
+    sentence, never shown unless it is plain text of a sensible length)."""
+    got = _json(body) if isinstance(body, bytes | str) else body
+    said = got.get("error") if isinstance(got, dict) else None
+    if isinstance(said, str) and said.strip() and len(said) <= 160 and said.isprintable():
+        return f": {said.strip()}"
+    return ""
+
+
 class Fleet:
     def __init__(self, key, transport=None, sleep=time.sleep):
         self.box = onedrive.token_box(key)
@@ -104,7 +123,7 @@ class Fleet:
             return self.box.decrypt(token.encode()).decode()
         except InvalidToken:
             raise SignInExpired("The saved Tesla details can't be read (was GARAGEBOOKS_ENCRYPTION_KEY changed?). "
-                                "Enter the client secret and connect again on the Tesla page.") from None
+                                f"Enter the client secret and connect again on the {PAGE} page.") from None
 
     # ---- sign-in --------------------------------------------------------------------
 
@@ -125,9 +144,27 @@ class Fleet:
         got = _json(body) if isinstance(body, bytes | str) else body
         if status != 200 or not got.get("access_token"):
             if form.get("grant_type") == "refresh_token" and status in (400, 401):
-                raise SignInExpired("Tesla no longer accepts the saved sign-in. Connect Tesla again on the Tesla page.")
-            raise TeslaError(f"Tesla refused the sign-in (HTTP {status}). Check the client ID and secret.")
+                raise SignInExpired(f"Tesla no longer accepts the saved sign-in. Connect Tesla again on the {PAGE} page.")
+            raise TeslaError(f"Tesla refused the sign-in (HTTP {status}{error_text(body)}). Check the client ID and secret.")
         return got
+
+    def partner_token(self, client_id, client_secret, region):
+        """A token for the app itself (client credentials), which registering needs."""
+        return self._token({"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
+                            "audience": API_HOSTS[region], "scope": "openid vehicle_device_data vehicle_charging_cmds"})["access_token"]
+
+    def register(self, region, partner_token, domain):
+        """Register the app in a region (POST /api/1/partner_accounts): Tesla fetches the public key from
+        https://<domain>/.well-known/appspecific/com.tesla.3p.public-key.pem. Each app must do this once per region
+        before general API access, or Tesla answers 412. -> Tesla's name for the app."""
+        status, body = self.transport("POST", API_HOSTS[region] + "/api/1/partner_accounts",
+                                      json.dumps({"domain": domain}).encode(),
+                                      {"Authorization": f"Bearer {partner_token}", "Content-Type": "application/json"}, 60)
+        if status != 200:
+            raise TeslaError(f"Tesla refused to register the app (HTTP {status}{error_text(body)}). "
+                             f"Its public key must be reachable at https://{domain}{KEY_PATH} and the domain must match an allowed origin.")
+        got = _json(body) if isinstance(body, bytes | str) else body
+        return str((got.get("response") or {}).get("name") or "")
 
     def redeem_code(self, client_id, client_secret, code, redirect_uri, region):
         return self._token({"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret,
@@ -148,11 +185,13 @@ class Fleet:
                 continue
             break
         if status == 401:
-            raise SignInExpired("Tesla refused the access token. Connect Tesla again on the Tesla page.")
+            raise SignInExpired(f"Tesla refused the access token. Connect Tesla again on the {PAGE} page.")
         if status == 403:
             raise TeslaError("Tesla says this app may not read that (HTTP 403): check the app's scopes at developer.tesla.com.")
+        if status == 412:
+            raise NotRegistered()
         if status != 200:
-            raise TeslaError(f"Tesla answered HTTP {status}.")
+            raise TeslaError(f"Tesla answered HTTP {status}{error_text(body)}.")
         return body if raw else (_json(body) if isinstance(body, bytes | str) else body)
 
     def charging_history(self, region, token, vin=None, since=None):
@@ -201,6 +240,20 @@ class Fleet:
                 return visits
             params = {"per_page": PAGE_SIZE, "page": nxt}
         return visits
+
+    def vehicles(self, region, token):
+        """The vehicles on the Tesla account (GET /api/1/vehicles), every page. Tesla's sample:
+        {"response": [{"vin": ..., "display_name": ..., "access_type": "OWNER", ...}], "pagination": {"next": null, ...}}."""
+        found, params = [], {"per_page": 100, "page": 1}
+        for _ in range(MAX_PAGES):
+            got = self.get(region, token, "/api/1/vehicles", params)
+            items = got.get("response") if isinstance(got, dict) else None
+            found.extend(v for v in items if isinstance(v, dict)) if isinstance(items, list) else None
+            nxt = (got.get("pagination") or {}).get("next") if isinstance(got, dict) else None
+            if nxt in (None, ""):
+                break
+            params = {"per_page": 100, "page": nxt}
+        return found
 
     def service_visit(self, region, token, vin, visit_id):
         got = self.get(region, token, f"/api/1/vehicles/{vin}/service_history/{visit_id}")
@@ -293,9 +346,60 @@ VISIT_NAMES = {"service_center": "Tesla Service Centre", "mobile": "Tesla Mobile
 
 # ---- syncing -------------------------------------------------------------------------
 
-def _cars_with_vin(conn):
-    return conn.execute("SELECT id, name, vin, teslamate_car_id FROM garagebooks.car WHERE btrim(coalesce(vin, '')) <> '' "
-                        "AND sold_at IS NULL ORDER BY id").fetchall()
+def _teslamate_vins(conn, teslamate):
+    """{GarageBooks car id: the VIN TeslaMate has for its car} for the cars TeslaMate tracks that have one. {} when
+    TeslaMate can't be read: a car is then matched by the VIN stored on it alone."""
+    if not teslamate.usable:
+        return {}
+    try:
+        with conn.transaction():
+            return {r["id"]: r["vin"].strip().upper() for r in conn.execute(
+                "SELECT c.id, t.vin FROM garagebooks.car c JOIN public.cars t ON t.id = c.teslamate_car_id "
+                "WHERE btrim(coalesce(t.vin, '')) <> ''")}
+    except psycopg.Error as exc:
+        log.warning("TeslaMate's VINs could not be read: %s", exc)
+        return {}
+
+
+def _cars_with_vin(conn, teslamate=None):
+    """The cars to ask Tesla about: unsold, with a VIN, and (for one TeslaMate tracks) the same VIN as TeslaMate's, so
+    the invoices are matched to the car TeslaMate logged the charge for. A car whose stored VIN disagrees with
+    TeslaMate's is left out and logged: neither is guessed to be right."""
+    theirs = _teslamate_vins(conn, teslamate) if teslamate else {}
+    cars = []
+    for car in conn.execute("SELECT id, name, vin, teslamate_car_id FROM garagebooks.car "
+                            "WHERE btrim(coalesce(vin, '')) <> '' AND sold_at IS NULL ORDER BY id").fetchall():
+        if car["id"] in theirs and theirs[car["id"]] != car["vin"].strip().upper():
+            log.warning("Tesla sync skips car %s: its VIN doesn't match TeslaMate's for that car", car["id"])
+            continue
+        cars.append(car)
+    return cars
+
+
+def link_vehicles(conn, client, region, token, teslamate):
+    """Match the Tesla account's vehicles to cars by VIN, and store the VIN on a car that has none. A vehicle is
+    matched to the car that already has its VIN, else to the car TeslaMate says has it (TeslaMate's cars.vin), never
+    by name or model. -> (cars given a VIN, notes on what couldn't be matched)."""
+    theirs = _teslamate_vins(conn, teslamate)
+    linked, notes = 0, []
+    for v in client.vehicles(region, token):
+        vin = str(v.get("vin") or "").strip().upper()
+        if not vin:
+            continue
+        label = f"{v.get('display_name') or 'vehicle'} ending {vin[-4:]}"
+        if conn.execute("SELECT 1 FROM garagebooks.car WHERE upper(btrim(vin)) = %s", (vin,)).fetchone():
+            continue
+        match = [car_id for car_id, their in theirs.items() if their == vin]
+        if len(match) != 1:
+            notes.append(f"Tesla's {label} matches no car (TeslaMate has no car with that VIN; add it on the Cars page)")
+            continue
+        done = conn.execute("UPDATE garagebooks.car SET vin = %s WHERE id = %s AND btrim(coalesce(vin, '')) = ''",
+                            (vin, match[0])).rowcount
+        if done:
+            linked += 1
+        else:
+            notes.append(f"Tesla's {label} is TeslaMate's car {match[0]}, whose stored VIN is different: left alone")
+    return linked, notes
 
 
 def teslamate_match(conn, teslamate_car_id, when, kwh=None):
@@ -337,7 +441,7 @@ def sync_charging(conn, client, region, token, upload, teslamate, write_cost=Tru
     if category is None:
         raise TeslaError("No charging category to keep the invoices in: add one on the Categories page.")
     counts = {"new": 0, "cost": 0, "invoices": 0}
-    for car in _cars_with_vin(conn):
+    for car in _cars_with_vin(conn, teslamate):
         have = {r["session_id"] for r in conn.execute("SELECT session_id FROM garagebooks.tesla_charge WHERE car_id = %s",
                                                       (car["id"],))}
         latest = conn.execute("SELECT max(started_at) AS t FROM garagebooks.tesla_charge WHERE car_id = %s", (car["id"],)).fetchone()["t"]
@@ -428,7 +532,7 @@ def _match_costs(conn, teslamate, car, write_cost, now):
     return set_
 
 
-def sync_service(conn, client, region, token, now=None):
+def sync_service(conn, client, region, token, teslamate=None, now=None):
     """Bring each car's finished Tesla service visits in as Service expenses: amount is the final invoice's
     total (0.00 for warranty or goodwill work), notes the work done, and the service items the work mentions
     ticked. A visit is added once. -> a few words for the Jobs page."""
@@ -437,7 +541,7 @@ def sync_service(conn, client, region, token, now=None):
         raise TeslaError("There is no Service category to add visits to.")
     names = {i["name"]: i["id"] for i in db.service_items(conn)}
     added = 0
-    for car in _cars_with_vin(conn):
+    for car in _cars_with_vin(conn, teslamate):
         have = {r["visit_id"] for r in conn.execute("SELECT visit_id FROM garagebooks.tesla_service_visit WHERE car_id = %s", (car["id"],))}
         latest = conn.execute("SELECT max(completed_at) AS t FROM garagebooks.tesla_service_visit WHERE car_id = %s", (car["id"],)).fetchone()["t"]
         for summary in client.service_visits(region, token, car["vin"], latest and latest - timedelta(days=2)):
@@ -462,4 +566,4 @@ def sync_service(conn, client, region, token, now=None):
     return f"{added} new service visits"
 
 
-__all__ = ["Fleet", "TeslaError", "NotConnected", "SignInExpired", "sync_charging", "sync_service"]
+__all__ = ["link_vehicles", "Fleet", "TeslaError", "NotConnected", "SignInExpired", "sync_charging", "sync_service"]

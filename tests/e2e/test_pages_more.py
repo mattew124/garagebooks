@@ -126,13 +126,13 @@ def this_income_year():
 # ---- Tesla and the cars page ------------------------------------------------------------------------------------
 
 def test_tesla_page(phone, live_server):
-    """The Tesla page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
+    """The Tesla invoices page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
     page = phone
     page.goto(live_server + "/")
     page.get_by_role("button", name="Menu").click()      # the page is phone-sized here
-    page.locator("header").get_by_role("link", name="Tesla", exact=True).first.click()
+    page.locator("header").get_by_role("link", name="Tesla invoices and service history", exact=True).first.click()
     page.wait_for_url(re.compile(re.escape(live_server + "/tesla") + r"(\?.*)?$"))
-    assert page.locator("h1").text_content() == "Tesla", page.locator("h1").text_content()
+    assert page.locator("h1").text_content() == "Tesla invoices and service history", page.locator("h1").text_content()
     text = page.locator("main").inner_text()
     assert "GARAGEBOOKS_ENCRYPTION_KEY" in text or "Client ID" in text, text
 
