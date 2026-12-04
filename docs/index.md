@@ -41,6 +41,10 @@ the toggle beside the filter. In rows, drag the edge of a column heading to make
 narrower (double-click it for the usual widths); your widths are remembered in the browser. Refunds
 and rebates show in green, and the app follows your device's light or dark setting.
 
+Click a row or tile (or the vendor's name) to open the expense for viewing: every figure on one page, with
+the invoice, attached documents and claim, and an **Edit** button. **Edit** in the row still goes straight to the form.
+The menu starts with **Cars** and **Reminders**, which stay in the bar on a phone; the rest is behind the menu button.
+
 ![The expense list as rows on a desktop, with category colours and the total](images/expense-list-rows.png)
 
 ![The expense list as tiles, with the sort and layout controls](images/expense-list-tiles.png)

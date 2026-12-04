@@ -350,6 +350,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // Expense list: rows (a table) or tiles (a card each). view.js has already applied the saved choice
   // (phones get tiles until one is made); this wires the buttons. Filtering and sorting swap the list in
   // place instead of reloading the page, so nothing flashes and the scroll position stays put.
+  // A click on a row or tile opens the expense (a real link in the vendor cell does the same for the keyboard).
+  document.addEventListener("click", (ev) => {
+    const row = ev.target.closest && ev.target.closest("tr[data-expense]");
+    if (!row || ev.target.closest("a, button, input, select, label, summary") || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    if (window.getSelection && String(window.getSelection())) return;      // selecting text is not a click
+    const open = row.querySelector("a.open");
+    if (open) location.href = open.href;
+  });
   const root = document.documentElement;
   const markView = () => document.querySelectorAll("[data-view-choice]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.viewChoice === root.dataset.view)));

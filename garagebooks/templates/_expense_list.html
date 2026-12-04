@@ -63,7 +63,7 @@
   <tr data-expense="{{ e.id }}"{% if ledger %} data-state="{{ e.state }}"{% endif %}>
     <td class="date" data-label="Date" title="{{ e.occurred_at|when }}">{{ e.occurred_at|day }}</td>
     <td class="cat" data-label="Category"><span class="chip hue-{{ e.category_id % 10 }}">{{ e.category }}</span>{% if e.car_name and expenses|map(attribute='car_id')|unique|list|length > 1 %} <small>({{ e.car_name }})</small>{% endif %}</td>
-    <td class="vendor" data-label="Vendor" title="{{ e.vendor or '' }}">{{ e.vendor or '–' }}{% if e.place %}
+    <td class="vendor" data-label="Vendor" title="{{ e.vendor or '' }}"><a class="open plain-link" href="{{ url_for('view_expense', expense_id=e.id, **view) }}">{{ e.vendor or '–' }}</a>{% if e.place %}
       <small class="place-note">{{ e.place }}</small>{% endif %}{% if e.period_start or e.period_end %}
       <small class="period-note">{{ (e.period_start|day) if e.period_start else '…' }} to {{ (e.period_end|day) if e.period_end else '…' }}</small>{% endif %}{% if services and services.get(e.id) %}
       <small class="service-note">{{ services[e.id]|join(', ') }}</small>{% endif %}{% if e.wheels %}
