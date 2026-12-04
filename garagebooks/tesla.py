@@ -141,12 +141,11 @@ class Fleet:
 
     def _send(self, method, url, data=None, headers=None, timeout=60, note=""):
         """Every call to Tesla goes through here, so each is logged at debug: method, path, status, size and, when
-        Tesla refuses, its short reason. Never the query, the headers, the body or any token (see logs.py)."""
+        Tesla refuses, see `get`. Never the query, the headers, the body or any token (see logs.py)."""
         path = urlparse(url).path
         status, body = self.transport(method, url, data, headers, timeout)
         size = len(body) if isinstance(body, bytes | str) else 0
-        why = error_text(body) if status != 200 else ""
-        log.debug("Tesla API: %s %s%s -> %s%s (%d bytes)", method, path, f" ({note})" if note else "", status, why, size)
+        log.debug("Tesla API: %s %s%s -> %s (%d bytes)", method, path, f" ({note})" if note else "", status, size)
         return status, body
 
     def _token(self, form):
@@ -199,6 +198,8 @@ class Fleet:
                 self.sleep(2 ** attempt)
                 continue
             break
+        if status != 200:       # Tesla's short reason, from an API reply (never a token reply, which can hold tokens)
+            log.debug("Tesla API: GET %s refused with %s%s", urlparse(url).path, status, error_text(body))
         if status == 401:
             raise SignInExpired(f"Tesla refused the access token. Connect Tesla again on the {PAGE} page.")
         if status == 403:

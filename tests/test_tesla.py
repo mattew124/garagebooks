@@ -246,7 +246,8 @@ def test_a_412_is_logged_with_its_endpoint_and_teslas_reason(caplog):
     fake.registered = False
     with caplog.at_level("DEBUG", logger="garagebooks.tesla"), pytest.raises(tesla.NotRegistered):
         fleet(fake).vehicles("NA", "access")
-    assert any("GET /api/1/vehicles -> 412" in r.getMessage() and "Unregistered account" in r.getMessage() for r in caplog.records)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == "garagebooks.tesla")
+    assert "GET /api/1/vehicles -> 412" in text and "refused with 412: Unregistered account" in text
 
 
 def test_other_errors_carry_teslas_own_short_reason():
