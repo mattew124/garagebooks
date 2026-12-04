@@ -1110,7 +1110,7 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (!data.odometer_km && !touched.has("odometer_km")) await fill(false);
       prefillHint.textContent = filled.length
         ? "Filled from the invoice: " + filled.join(", ") + ". Check them before saving."
-        : "Couldn't read anything from that PDF; fill the fields in.";
+        : "Couldn't read anything from that file; fill the fields in.";
       if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
       if (filled.length) outcome = "done";
     } catch (e) {
@@ -1251,11 +1251,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // A box that takes a file by dropping it as well as by the button: `<div class="drop" data-drop-ext=".csv">` with its
 // file input and a hidden `<small class="drop-hint">`. The hint is shown here, so without JavaScript it never promises
-// a drop that can't work. The extension (default .pdf) is what is accepted; anything else dropped is ignored.
+// a drop that can't work. The extensions (comma-separated, default .pdf) are what is accepted; anything else dropped is ignored.
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".drop[data-drop-ext]").forEach((box) => {
     const input = box.querySelector("input[type=file]");
-    const ext = (box.dataset.dropExt || ".pdf").toLowerCase();
+    const exts = (box.dataset.dropExt || ".pdf").toLowerCase().split(",");
+    const photoTypes = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
     const hint = box.querySelector(".drop-hint");
     if (!input) return;
     if (hint) hint.hidden = false;
@@ -1267,7 +1268,9 @@ document.addEventListener("DOMContentLoaded", () => {
     box.addEventListener("drop", (ev) => {
       ev.preventDefault();
       const file = [...((ev.dataTransfer && ev.dataTransfer.files) || [])]
-        .find((f) => f.name.toLowerCase().endsWith(ext) || (ext === ".pdf" && f.type === "application/pdf"));
+        .find((f) => exts.some((e) => f.name.toLowerCase().endsWith(e))
+          || (exts.includes(".pdf") && f.type === "application/pdf")
+          || (exts.includes(".jpg") && photoTypes.includes(f.type)));
       if (!file) return;
       const chosen = new DataTransfer();
       chosen.items.add(file);

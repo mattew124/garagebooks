@@ -352,7 +352,7 @@ def add_request_hooks(ctx):
     @app.errorhandler(RequestEntityTooLarge)
     def too_large(_exc):
         return render_template("error.html", title="File too large",
-                               text="Invoice PDF is too large (max 20 MB). Go back and choose a smaller file."), 413
+                               text="Invoice file is too large (max 20 MB). Go back and choose a smaller file."), 413
 
     @app.before_request
     def refuse_nul_bytes():
