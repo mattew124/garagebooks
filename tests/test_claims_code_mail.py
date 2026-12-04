@@ -2,6 +2,8 @@
 All values are invented."""
 
 
+import re
+
 from garagebooks import claims
 
 SINCE = "2026-12-04T01:00:00+00:00"
@@ -132,6 +134,23 @@ def test_the_sign_in_card_offers_the_choice_and_shows_what_was_saved(app_for, ms
     fake.config["signed_in"] = False
     page = client.get("/claims").data.decode()
     assert 'name="channel"' in page and 'value="email" selected' in page and 'value="provider.example"' in page
+
+
+def test_the_word_box_starts_with_smartsalary_as_a_real_value_and_keeps_what_was_saved(app_for, ms, fake, monkeypatch):
+    client = sign_in_page(app_for, ms, fake, monkeypatch, channel="sms", mail_from="")
+    page = client.get("/claims").data.decode()
+    assert 'name="mail_from"' in page and 'value="smartsalary"' in page, "a value you can edit, not a placeholder"
+    client.post("/claims/signin", json={"channel": "email", "mail_from": "Example Words"}, headers=ORIGIN)
+    assert 'value="Example Words"' in client.get("/claims").data.decode()
+
+
+def test_the_email_only_parts_of_the_card_are_hidden_for_sms_even_against_the_label_styling(app_for, ms, fake, monkeypatch):
+    from pathlib import Path
+    client = sign_in_page(app_for, ms, fake, monkeypatch, channel="sms")
+    page = client.get("/claims").data.decode()
+    assert re.search(r"<label data-signin-from hidden>", page) and re.search(r"data-signin-from-hint hidden", page)
+    css = (Path(claims.__file__).parent / "static" / "style.css").read_text()
+    assert re.search(r"#claim-signin \[hidden\]\s*\{\s*display:\s*none", css), "label{display:grid} would otherwise show it"
 
 
 def test_the_status_check_reads_the_code_from_the_inbox_and_sends_it_once(app_for, ms, fake, monkeypatch):

@@ -572,3 +572,7 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 
 /* The provider's declaration on a registration renewal request: its own lines, read before it is accepted. */
 .declaration { white-space: pre-line; font-size: .9rem; }
+
+/* The sign-in card hides the email-only parts for SMS. Labels are display: grid above, which beats the browser's own
+   [hidden] rule, so say it here. */
+#claim-signin [hidden] { display: none; }
