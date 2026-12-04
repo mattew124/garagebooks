@@ -158,7 +158,7 @@ or *Front* ticks that pair, and *Tire A* to *D* together tick all four; aCar doe
 ## Possible duplicates
 
 Possible duplicates are flagged. Saving a new expense (the Add form) that has the same car and exactly
-the same amount as one within 14 days either side asks first: it lists the match with a link to open it, and
+the same amount as one within 14 days either side (for insurance and registration: within 45 days and 1% of the amount, since a bill is dated when issued in one place and when paid in another) asks first: it lists the match with a link to open it, and
 **Save anyway** saves the new one regardless. The question comes before anything is uploaded or saved, and the
 server asks again if the page's own check was skipped.
 
@@ -228,7 +228,7 @@ the litres. aCar's own figures also stay in the notes.
 Litres go on whichever category **Records litres** (*Fuel* to begin with, even if you've renamed it). A car that takes
 no fuel gets the cost without litres: the figures are still in the notes.
 
-**Merging into expenses you already have.** When a cost has the same car and amount as an expense within 14 days, the row
+**Merging into expenses you already have.** When a cost has the same car and amount as an expense within 14 days (45 days and 1% for insurance and registration), the row
 offers **Add the odometer reading to** that expense (**Add the odometer reading and litres to** for a fill-up), and
 does so by default where the expense has no odometer (typically one imported from an invoice PDF) or, for a fill-up, no
 litres (one entered before litres were recorded). A merge fills in the odometer, the vendor, and the litres and price
