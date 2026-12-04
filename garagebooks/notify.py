@@ -24,7 +24,6 @@ from .jobs import JobError
 log = logging.getLogger("garagebooks.notify")
 
 FORMATS = {"ntfy": "ntfy", "json": "JSON (Apprise API, Home Assistant)"}
-DEFAULT_FORMAT = "ntfy"
 TIMEOUT_SECONDS = 10
 READ_CAP = 1024              # of the answer: enough to finish the exchange, never kept or shown
 
@@ -39,7 +38,7 @@ def host_of(url):
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(self, req, _fp, code, msg, headers, _newurl):
         return None
 
 

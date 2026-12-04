@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from garagebooks import invoices
 
 CATS = ["Initial purchase", "Insurance", "Registration", "Tyres", "Cabin air filter",
@@ -103,10 +105,6 @@ def test_amount_from_amount_paid():
     assert invoices.propose("", "x.pdf", "  Amount paid:        $55.00\n  Excess  $800.00", CATS)["amount"] == Decimal("55.00")
 
 
-def test_excess_alone_is_not_an_amount():
-    assert invoices.propose("", "x.pdf", "Excess   $800.00\nSum insured $60,000.00", CATS)["amount"] is None
-
-
 # ---- learning labels from what the owner typed ----------------------------------
 
 from datetime import date as _date  # noqa: E402
@@ -194,17 +192,20 @@ def test_trailing_filename_date():
     assert got["date"] == _date(2025, 10, 10) and got["category"] == "Registration"
 
 
-def test_leading_filename_date_comes_before_a_trailing_one():
-    assert invoices.propose("", "261024 - x_251010.pdf", "", CATS)["date"] == _date(2026, 10, 24)
-
-
 def test_expiry_and_due_dates_are_not_the_invoice_date():
     assert invoices.propose("", "notice.pdf", RENEWAL, CATS)["date"] is None
 
 
-def test_long_month_issue_dates_are_read():
-    assert invoices.propose("", "x.pdf", "Date of issue: 9 February 2026", CATS)["date"] == _date(2026, 2, 9)
-    assert invoices.propose("", "x.pdf", "Invoice Date   05/12/2023", CATS)["date"] == _date(2023, 12, 5)
+@pytest.mark.parametrize("name,text,want", [
+    ("261024 - x_251010.pdf", "", _date(2026, 10, 24)),                            # leading beats trailing
+    ("x.pdf", "Date of issue: 9 February 2026", _date(2026, 2, 9)),                # long month
+    ("x.pdf", "Invoice Date   05/12/2023", _date(2023, 12, 5)),
+    ("261024 - x.pdf", "Invoice Date   05/12/2023\n", _date(2023, 12, 5)),         # the PDF beats the file name
+    ("261024 - x.pdf", "Nothing dated here\n", _date(2026, 10, 24)),               # no date in the PDF: file name
+    ("Notice_251010.pdf", "", _date(2025, 10, 10))],
+    ids=["leading-beats-trailing", "long-month", "numeric-invoice-date", "pdf-beats-filename", "filename-fallback", "trailing-filename"])
+def test_the_date_comes_from_the_pdf_then_the_file_name(name, text, want):
+    assert invoices.propose("", name, text, CATS)["date"] == want
 
 
 def test_the_start_of_the_period_of_insurance_is_the_date():
@@ -213,10 +214,6 @@ def test_the_start_of_the_period_of_insurance_is_the_date():
 
 def test_total_from_a_table_with_headers_above_the_figures():
     assert invoices.propose("", "Policy.pdf", SCHEDULE, CATS)["amount"] == Decimal("1438.80")
-
-
-def test_placeholder_figures_are_not_amounts():
-    assert invoices.propose("", "x.pdf", "Total for Example   $XXX   $XXX", CATS)["amount"] is None
 
 
 def test_several_options_on_a_total_line_default_to_the_largest():
@@ -241,9 +238,14 @@ def test_a_single_figure_total_ignores_the_option_choice():
         assert invoices.propose("Maintenance", "261024 - Tyres.pdf", TYRES, CATS, multi_amount=choice)["amount"] == Decimal("1234.50")
 
 
-def test_figures_on_a_line_that_is_not_a_total_are_not_options():
-    text = "   ON or BEFORE due date   $301.00   $590.00\n   AFTER due date   $375.00   $664.00\n"
-    assert invoices.propose("", "n.pdf", text, CATS)["amount"] is None
+@pytest.mark.parametrize("category,text", [
+    ("", "Excess   $800.00\nSum insured $60,000.00"),
+    ("", "Total for Example   $XXX   $XXX"),
+    ("", "   ON or BEFORE due date   $301.00   $590.00\n   AFTER due date   $375.00   $664.00\n"),
+    ("Initial purchase", "TAX INVOICE\nDeposit paid        $1,000.00\n")],
+    ids=["excess-only", "placeholder-figures", "figures-on-a-line-that-is-not-a-total", "deposit-line"])
+def test_figures_that_are_not_a_total_are_not_an_amount(category, text):
+    assert invoices.propose(category, "x.pdf", text, CATS)["amount"] is None
 
 
 def test_category_from_what_the_document_keeps_talking_about():
@@ -279,20 +281,18 @@ def test_the_trading_name_beats_the_legal_entity():
     assert vendor(text) == "Brand Cover"
 
 
-def test_trading_as_at_the_end_of_a_line_and_with_a_full_stop():
-    assert vendor(f"      {LEGAL} ABN 11 111 111 111 trading as Brand Cover\n") == "Brand Cover"
-    assert vendor(f"{LEGAL} trading as Brand Cover.\n") == "Brand Cover"
-
-
-def test_other_ways_of_writing_it():
-    assert vendor("Example Garage Pty Ltd t/as Corner Garage\n") == "Corner Garage"
-    assert vendor("Example Garage Pty Ltd T/A Corner Garage and Tyres\n") == "Corner Garage and Tyres"
-    assert vendor("Example Garage Pty Ltd Trading As Corner Garage\n") == "Corner Garage"
-
-
-def test_the_name_stops_before_registration_numbers():
-    assert vendor("Example Pty Ltd trading as Brand Cover ABN 11 111 111 111\n") == "Brand Cover"
-    assert vendor("Example Pty Ltd trading as Brand Cover AFSL 123456\n") == "Brand Cover"
+@pytest.mark.parametrize("text,want", [
+    (f"      {LEGAL} ABN 11 111 111 111 trading as Brand Cover\n", "Brand Cover"),            # end of a line
+    (f"{LEGAL} trading as Brand Cover.\n", "Brand Cover"),                                    # full stop
+    ("Example Garage Pty Ltd t/as Corner Garage\n", "Corner Garage"),
+    ("Example Garage Pty Ltd T/A Corner Garage and Tyres\n", "Corner Garage and Tyres"),
+    ("Example Garage Pty Ltd Trading As Corner Garage\n", "Corner Garage"),
+    ("Example Pty Ltd trading as Brand Cover ABN 11 111 111 111\n", "Brand Cover"),           # stops before ABN
+    ("Example Pty Ltd trading as Brand Cover AFSL 123456\n", "Brand Cover"),                  # stops before AFSL
+    ("Example Insurer Limited (ACN 000 000 000) ABN 11 111 111 111 AFSL 123456 trading as Brand Cover\n", "Brand Cover")],
+    ids=["line-end", "full-stop", "t-as", "T-A", "Trading-As", "stops-before-abn", "stops-before-afsl", "legal-name-with-numbers"])
+def test_the_trading_name_is_read_however_it_is_written(text, want):
+    assert vendor(text) == want
 
 
 def test_the_trading_name_wins_even_when_the_legal_name_comes_first():
@@ -319,24 +319,11 @@ def test_a_footnote_naming_a_third_party_is_not_the_vendor():
     assert vendor(text) is None or "Brand" not in vendor(text)
 
 
-def test_the_legal_name_before_trading_as_may_carry_registration_numbers():
-    assert vendor("Example Insurer Limited (ACN 000 000 000) ABN 11 111 111 111 AFSL 123456 trading as Brand Cover\n") == "Brand Cover"
-
-
 def test_trading_as_with_nothing_before_it_is_not_enough():
     assert vendor("trading as Brand Cover\n") is None
 
 
 # ---- trust the PDF: the file name is only a fallback ---------------------------------------
-
-def test_the_pdf_date_beats_the_filename_date():
-    assert invoices.propose("", "261024 - x.pdf", "Invoice Date   05/12/2023\n", CATS)["date"] == _date(2023, 12, 5)
-
-
-def test_the_filename_date_is_used_when_the_pdf_has_none():
-    assert invoices.propose("", "261024 - x.pdf", "Nothing dated here\n", CATS)["date"] == _date(2026, 10, 24)
-    assert invoices.propose("", "Notice_251010.pdf", "", CATS)["date"] == _date(2025, 10, 10)
-
 
 def test_what_the_pdf_keeps_naming_beats_a_misleading_filename():
     text = "Fitting of new tyres\nTyres: 4 x tyres supplied\nBalance of tyres\n"
@@ -476,12 +463,6 @@ def test_registration_dates_and_months_are_read_from_the_notice():
     assert got["notes"] == "12 months registration"
 
 
-def test_a_registration_period_given_as_two_dates_is_read_as_is():
-    text = "VEHICLE REGISTRATION\nRegistration period:  01/01/2026 to 30/06/2026\nTotal Due  $301.00\n"
-    got = invoices.propose("", "x.pdf", text, CATS)
-    assert (got["period_start"], got["period_end"]) == (_date(2026, 1, 1), _date(2026, 6, 30))
-
-
 def test_two_expiry_options_follow_the_settings_choice():
     biggest = invoices.propose("", "x.pdf", RENEWAL, CATS, multi_amount="max")
     smallest = invoices.propose("", "x.pdf", RENEWAL, CATS, multi_amount="min")
@@ -490,17 +471,16 @@ def test_two_expiry_options_follow_the_settings_choice():
     assert invoices.propose("", "x.pdf", RENEWAL, CATS, multi_amount="blank")["period_end"] is None
 
 
-def test_the_period_of_insurance_is_read_in_either_date_style():
-    for text in ("Period of insurance: from 24/10/2026 to 24/10/2027\nTotal $1.00\n",
-                 "Period of Insurance   from 24 Oct 2026   to   24 October 2027\nTotal $1.00\n"):
-        got = invoices.propose("Insurance", "x.pdf", text, CATS)
-        assert (got["period_start"], got["period_end"]) == (_date(2026, 10, 24), _date(2027, 10, 24)), text
-
-
-def test_policy_start_and_end_dates_are_read():
-    text = "Policy start date:  01/02/2026\nPolicy end date:  01/02/2027\nPremium $1,000.00\n"
-    got = invoices.propose("Insurance", "x.pdf", text, CATS)
-    assert (got["period_start"], got["period_end"]) == (_date(2026, 2, 1), _date(2027, 2, 1))
+@pytest.mark.parametrize("category,text,start,end", [
+    ("", "VEHICLE REGISTRATION\nRegistration period:  01/01/2026 to 30/06/2026\nTotal Due  $301.00\n",
+     _date(2026, 1, 1), _date(2026, 6, 30)),
+    ("Insurance", "Period of insurance: from 24/10/2026 to 24/10/2027\nTotal $1.00\n", _date(2026, 10, 24), _date(2027, 10, 24)),
+    ("Insurance", "Period of Insurance   from 24 Oct 2026   to   24 October 2027\nTotal $1.00\n", _date(2026, 10, 24), _date(2027, 10, 24)),
+    ("Insurance", "Policy start date:  01/02/2026\nPolicy end date:  01/02/2027\nPremium $1,000.00\n", _date(2026, 2, 1), _date(2027, 2, 1))],
+    ids=["registration-two-dates", "insurance-numeric", "insurance-long-month", "policy-start-and-end"])
+def test_a_period_written_as_two_dates_is_read(category, text, start, end):
+    got = invoices.propose(category, "x.pdf", text, CATS)
+    assert (got["period_start"], got["period_end"]) == (start, end)
 
 
 def test_no_period_is_none():
@@ -533,11 +513,6 @@ def test_payable_totals_without_cents_are_read():
     for label in ("Total payable", "Total payable (inc GST)", "Total price", "Amount payable"):
         text = f"TAX INVOICE\n{label}        $52,000\n"
         assert invoices.propose("Initial purchase", "x.pdf", text, CATS)["amount"] == Decimal("52000"), label
-
-
-def test_a_deposit_line_is_not_the_amount():
-    text = "TAX INVOICE\nDeposit paid        $1,000.00\n"
-    assert invoices.propose("Initial purchase", "x.pdf", text, CATS)["amount"] is None
 
 
 # ---- a purchase invoice names the car -------------------------------------------------------------

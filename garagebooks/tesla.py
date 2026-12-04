@@ -513,13 +513,19 @@ def _link_expense(conn, car, charge, category, amount, ref_field, ref):
     return db.insert_expense(conn, values)
 
 
+def money_text(amount, currency):
+    """An amount as the notes say it: its symbol where known, and its code (the dollars share a symbol), "$12.50 AUD"."""
+    code = (currency or "").strip().upper()
+    return f"{CURRENCY_SYMBOLS.get(code, '')}{Decimal(amount):.2f}" + (f" {code}" if code else "")
+
+
 def _match_costs(conn, teslamate, car, write_cost, now):
     """Set TeslaMate's cost for this car's recent unmatched sessions. -> how many were set."""
     if not (write_cost and car["teslamate_car_id"] and teslamate.usable and teslamate.charging):
         return 0
     set_ = 0
     for row in conn.execute(
-            "SELECT session_id, started_at, amount, expense_id FROM garagebooks.tesla_charge "
+            "SELECT session_id, started_at, amount, currency, expense_id FROM garagebooks.tesla_charge "
             "WHERE car_id = %s AND teslamate_charge_id IS NULL AND amount > 0 AND created_at > %s",
             (car["id"], now - timedelta(days=RECHECK_DAYS))).fetchall():
         try:
@@ -537,7 +543,7 @@ def _match_costs(conn, teslamate, car, write_cost, now):
             # count the charge twice) and says what was invoiced and which charge holds it.
             conn.execute("UPDATE garagebooks.expense SET amount = 0, teslamate_charge_id = %s, updated_at = now(), "
                          "notes = left(concat_ws(E'\\n', NULLIF(notes, ''), %s::text), 1000) WHERE id = %s",
-                         (tm_id, f"Invoiced {row['amount']}; the cost is held in TeslaMate's charge {tm_id}.", row["expense_id"]))
+                         (tm_id, f"Invoiced {money_text(row['amount'], row['currency'])}; the cost is held in TeslaMate's charge {tm_id}.", row["expense_id"]))
         set_ += 1
     return set_
 

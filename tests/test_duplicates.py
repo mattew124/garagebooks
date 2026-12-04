@@ -88,6 +88,7 @@ def test_nothing_is_uploaded_to_onedrive_before_the_owner_has_decided(client, ms
 def test_no_prompt_when_nothing_matches(client, admin):
     seed(admin, "2026-09-01 02:00+00")
     assert client.post("/new", data=form(admin), headers=ORIGIN).status_code == 303
+    assert len(rows(admin)) == 2
 
 
 def test_a_mistyped_form_shows_its_errors_not_the_duplicate_prompt(client, admin):
@@ -104,6 +105,7 @@ def test_editing_an_expense_doesnt_ask(client, admin):
     other = seed(admin, "2026-12-30 02:00+00", amount="99.00")
     resp = client.post(f"/{other}/edit", data=form(admin, amount="1200.50", date="2026-11-07"), headers=ORIGIN)
     assert resp.status_code == 303
+    assert {str(r["amount"]) for r in rows(admin)} == {"1200.50"}       # the edit was saved, not held for a prompt
 
 
 # ---- the inline check the Add page runs before submitting -------------------------------

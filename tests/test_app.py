@@ -132,15 +132,15 @@ def test_category_filter_and_totals(client, admin):
 
 def three_expenses(client, admin):
     ins, tyres = category_id(admin, "Insurance"), category_id(admin, "Tyres")
-    for kw in (dict(amount="300", date="2026-01-10", vendor="Bravo", odometer_km="20000"),
-               dict(amount="100", date="2026-03-10", vendor="Alpha", odometer_km=""),
-               dict(amount="200", date="2026-02-10", vendor="Charlie", odometer_km="10000",
-                    category_id=str(ins))):
+    for kw in ({"amount": "300", "date": "2026-01-10", "vendor": "Bravo", "odometer_km": "20000"},
+               {"amount": "100", "date": "2026-03-10", "vendor": "Alpha", "odometer_km": ""},
+               {"amount": "200", "date": "2026-02-10", "vendor": "Charlie", "odometer_km": "10000",
+                    "category_id": str(ins)}):
         client.post("/new", data=form(admin, **{"category_id": str(tyres), **kw}), headers=ORIGIN)
 
 
 def amounts(html):
-    return [m for m in __import__("re").findall(r"data-label=\"Amount\">\$([\d,.]+)", html)]
+    return list(__import__("re").findall(r"data-label=\"Amount\">\$([\d,.]+)", html))
 
 
 def test_sort_either_way(client, admin):
@@ -241,6 +241,7 @@ def test_security_headers(client):
     h = client.get("/").headers
     assert "script-src 'self'" in h["Content-Security-Policy"] and "unsafe-inline" not in h["Content-Security-Policy"]
     assert h["X-Content-Type-Options"] == "nosniff"
+    assert "camera=()" in h["Permissions-Policy"] and "geolocation=()" in h["Permissions-Policy"]
 
 
 def test_site_icon(client):
@@ -649,3 +650,10 @@ def test_static_urls_carry_a_version_so_a_stale_browser_cache_refetches(client):
     urls = re.findall(r'(?:src|href)="(/static/(?:app\.js|view\.js|style\.css)\?v=[0-9a-f]+)"', page)
     assert len(urls) == 3
     assert all(client.get(u).status_code == 200 for u in urls)
+
+
+def test_list_sorting_parameters_are_not_echoed_unescaped(client):
+    """ZAP's 10031 flags `sort` and `dir` coming back in the page; they only choose a selected option, escaped."""
+    page = client.get('/?sort="><script>alert(1)</script>&dir="><script>alert(2)</script>')
+    assert page.status_code == 200
+    assert b"<script>alert" not in page.data

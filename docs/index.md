@@ -47,6 +47,8 @@ and rebates show in green, and the app follows your device's light or dark setti
 
 ## Cars
 
+![The Cars page, listing each car with its details](images/cars-page.png)
+
 The **Cars** page lists your cars. The ones TeslaMate tracks are added by themselves and follow
 TeslaMate's name until you rename them here. Any other car, electric or not, is added by hand, with
 its type, make and model; TeslaMate isn't needed at all. The name is optional: a car with none is called
@@ -95,6 +97,10 @@ Editing an expense, then saving or cancelling, returns you to the category and o
 looking at.
 
 ![The form for adding an expense](images/expense-form.png)
+
+The categories an expense can go in are kept on the **Categories** page:
+
+![The Categories page, with each category and its colour](images/categories-page.png)
 
 <!-- screenshot: amount-calculator - The amount field with a sum typed in and its result -->
 

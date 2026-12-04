@@ -26,7 +26,7 @@ elevation when it copies positions. Don't copy more than that.
 
 1. One feature or fix per pull request.
 2. Write the failing test first, then the fix.
-3. Run the tests your change touches, and the browser tests once, before you open the pull request.
+3. Run the tests your change touches, `make test-e2e` for a route, template or form change, and the `make test-browser` steps for what only the stack covers (`ONLY=text`), before you open the pull request.
    CI runs the whole pytest suite on every push, so you don't need to run all of it yourself:
 
    ```bash

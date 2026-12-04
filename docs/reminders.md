@@ -4,6 +4,8 @@ Reminders keep track of what a car needs next: a tyre rotation every 10,000 km, 
 months, the registration. A reminder falls due on a date, on an odometer reading, or on whichever
 comes first. Open **Reminders** in the header to see what is open for all your cars, most urgent first.
 
+![The Reminders page, with open reminders and the form for a new one](images/reminders-page.png)
+
 <!-- screenshot: reminders-page - The Reminders page: open reminders with their status, the add form and the resolved list -->
 
 Nothing is sent to you. What is due is worked out each time you open a page (or the dashboard), so the

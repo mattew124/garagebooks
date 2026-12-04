@@ -19,8 +19,10 @@ jobs:
         with:
           python-version: "3.15"
       - run: pip install -r requirements-dev.txt
-      - name: Ruff (lint)
+      - name: Ruff (lint, complexity and simplification rules in pyproject.toml)
         run: ruff check .
+      - name: Vulture (dead code; names called only by a framework are in vulture_whitelist.py)
+        run: vulture
       - name: Bandit (Python security lint)
         run: bandit -q -c pyproject.toml -r garagebooks
       - name: Hadolint (Dockerfile)
@@ -45,12 +47,40 @@ jobs:
       - name: Tests, with coverage (the floor is fail_under in pyproject.toml)
         env:
           HYPOTHESIS_PROFILE: ci   # more examples per property than a local run (tests/conftest.py)
-        run: pytest -q --cov -n auto
+        run: pytest -q --cov --cov-report=term-missing:skip-covered -n auto    # branch coverage: pyproject.toml
       - name: Coverage summary
         if: always()
         run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
       - name: The image builds
         run: docker build -t garagebooks:ci .
+
+  e2e:
+    # The real app in headless Chromium (tests/e2e/): every primary page and workflow, failing on any console
+    # error, page exception, HTTP 5xx or missing core layout. No TeslaMate needed, so none is pulled.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: pip install -r requirements-dev.txt
+      - run: playwright install --with-deps chromium
+      # The app reads an uploaded PDF with poppler's pdftotext (the Dockerfile installs it too); the PDF steps need it.
+      - run: sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Browser tests
+        run: pytest -m e2e tests/e2e -q -n auto --tracing retain-on-failure --screenshot only-on-failure --output test-results
+        env:
+          TEST_TESLAMATE: "0"
+      - name: Upload traces and screenshots of failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-failures
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   no-teslamate:
     # The same suite on plain PostgreSQL with no TeslaMate tables at all: TeslaMate is optional,

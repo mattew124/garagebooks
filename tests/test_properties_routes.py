@@ -444,13 +444,12 @@ def test_reading_one_file_for_import(world, kind, fields):
 
 def import_rows(kind):
     ref = st.sampled_from(["F1", "/Cars/Test car/a.pdf", "/Cars/Test car/b.pdf"]) if kind == "local" else st.just("F1")
-    row = st.fixed_dictionaries({}, optional={
+    return st.fixed_dictionaries({}, optional={
         "include": st.sampled_from(["", "1"]), "skip": st.sampled_from(["", "1"]), "rename": st.sampled_from(["", "1"]),
         "date": day, "category_id": text, "vendor": text, "amount": amount, "odometer_km": text,
         "url": st.one_of(text, ref, st.just("https://onedrive.live.com/?id=F1")), "name": text, "folder": text,
         "id": st.one_of(text, ref), "guess_date": text, "guess_amount": text, "guess_odometer_km": text, "guess_vendor": text,
         "guess_category_id": text})
-    return row
 
 
 @EXAMPLES

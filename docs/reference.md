@@ -97,6 +97,8 @@ running costs after tax per car and income year (what the dashboard's after-tax 
 
 ## Change history
 
+![The History page, listing each change with who made it](images/history-page.png)
+
 A trigger in the `garagebooks` schema writes a row to `garagebooks.change_log` for every insert, update
 and delete of an expense, a category or a recorded [claim](claims-connector.md#what-the-app-stores), with the time, the whole row before and after (as JSON) and who
 made the change. Because it is in the database, changes made by other tools straight in the database
