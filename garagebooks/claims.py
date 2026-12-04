@@ -10,13 +10,14 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -49,6 +50,40 @@ FIELD_LIMIT = 500
 # The signed token (docs/claims-connector.md, "Authorising requests"): short-lived, one per request.
 TOKEN_ISSUER, TOKEN_AUDIENCE, TOKEN_LIFETIME = "garagebooks", "claims-connector", 60
 MAX_MONEY = Decimal(10) ** 10   # what numeric(12, 2) can hold, with room: a bigger figure is not a money value
+
+
+CODE_IN_TEXT = re.compile(r"(?<!\d)\d{6}(?!\d)")
+MAIL_CLOCK_SLACK = timedelta(seconds=5)   # the mailbox's clock and the connector's are not the same clock
+
+
+def code_from_mail(messages, since, sender_hint, read):
+    """The provider's sign-in code from the connected mailbox, or None: -> (message id, digits).
+
+    `messages` are Graph emails, newest first; `since` is when the connector asked for the code (its sign-in
+    state's `since`); `sender_hint` is a word (the app uses 'smartsalary' when none is given) that must appear
+    in the sender's name or address or in the subject, ignoring spaces and case. The match is loose on purpose,
+    so a provider changing its sender or wording doesn't stop it; the real test is the body, which must hold
+    exactly one six-digit number. Only emails received after `since` are opened (`read(id)` gives the text)."""
+    try:
+        floor = datetime.fromisoformat(str(since)) - MAIL_CLOCK_SLACK
+    except ValueError:
+        return None
+    hint = "".join((sender_hint or "").lower().split())      # spaces and case don't matter: "smartsalary" finds "Smart Salary"
+    if not hint or floor.tzinfo is None:
+        return None
+    for message in messages:
+        try:
+            when = datetime.fromisoformat(str(message.get("receivedDateTime", "")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        address = ((message.get("from") or {}).get("emailAddress") or {})
+        who = "".join(f"{address.get('name', '')} {address.get('address', '')} {message.get('subject', '')}".lower().split())
+        if when.tzinfo is None or when < floor or hint not in who or not message.get("id"):
+            continue
+        codes = CODE_IN_TEXT.findall(str(read(message["id"]) or ""))
+        if len(codes) == 1:
+            return message["id"], codes[0]
+    return None
 
 
 class ConnectorError(Exception):
@@ -228,8 +263,8 @@ class Connector:
     def status(self, provider_ids):
         return self.call("POST", "status", {"provider_ids": list(provider_ids)})
 
-    def signin(self):
-        return self.call("POST", "signin", {})
+    def signin(self, channel="sms"):
+        return self.call("POST", "signin", {"channel": channel})
 
     def signin_code(self, code):
         return self.call("POST", "signin/code", {"code": code})

@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Claims: the provider's sign-in code can be read from your mailbox.** On the Sign in card choose
+  **Email** and optionally a word to look for in the sender or subject (default smartsalary). The choice goes to the connector with the sign-in
+  request and, with the mailbox connected, GarageBooks finds the code email in the Inbox and sends it on. Left on
+  SMS it works as before (you type the code). Nothing to set in `.env`. See [Claims
+  connector](docs/claims-connector.md#signing-in).
 - **Tesla: a 412 now names the endpoint that returned it, and `LOG_LEVEL=debug` logs every Tesla call** (method, path,
   status, size and Tesla's short reason; never tokens, queries or bodies). A failure matching vehicles by VIN no longer
   stops charging or service history from syncing: it is reported beside the result. Upgrade: pull the new image.
