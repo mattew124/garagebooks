@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Claims: the provider's sign-in code can be read from your mailbox.** On the Sign in card choose
+  **Email** and optionally a word to look for in the sender or subject (default smartsalary). The choice goes to the connector with the sign-in
+  request and, with the mailbox connected, GarageBooks finds the code email in the Inbox and sends it on. Left on
+  SMS it works as before (you type the code). Nothing to set in `.env`. See [Claims
+  connector](docs/claims-connector.md#signing-in).
 - **Tesla: charging invoices no longer wait on Tesla's vehicle list.** Tesla can answer *412* to that request for an
   app that isn't registered while the charging history still works. The sync now matches cars by the VINs TeslaMate has
   when the list is refused, and says so beside the result. Upgrade: pull the new image.

@@ -100,7 +100,8 @@ class Fake:
             return 200, {"ok": True, "provider": PROVIDER, "session_saved": cfg["signed_in"],
                          "signin": cfg["signin"]}
         if (method, path) == ("POST", "/v1/signin"):
-            cfg["signin"] = {"state": "code_needed", "message": "Enter the code the provider sent you."}
+            cfg["signin"] = {"state": "code_needed", "message": "Enter the code the provider sent you.",
+                             "since": cfg.get("since", "2026-12-04T01:00:00+00:00")}
             return 200, {"ok": True, "state": "starting"}
         if (method, path) == ("POST", "/v1/signin/code"):
             if body.get("code") == cfg["code"]:

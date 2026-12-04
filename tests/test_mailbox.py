@@ -87,12 +87,18 @@ class FakeOutlook(FakeMicrosoft):
                                    for k, (n, p) in MAIL_FOLDERS.items() if p == parent]}
         m = re.search(r"/mailFolders/([^/]+)/messages$", path)
         if m:
-            assert m.group(1) == "CARMAIL"
+            assert m.group(1) in ("CARMAIL", "inbox")
             assert 'IdType="ImmutableId"' in headers.get("Prefer", "")
+            query = parse_qs(parsed.query)
+            floor = re.search(r"receivedDateTime ge (\S+)", (query.get("$filter") or [""])[0])
+            found = [m for m in self.messages if not floor or m["receivedDateTime"] >= floor.group(1)]
+            found = found[:int((query.get("$top") or ["1000"])[0])]
+            preview = "bodyPreview" in (query.get("$select") or [""])[0]
             return 200, {"value": [{k: v for k, v in msg.items() if not k.startswith("_")}
+                                   | ({"bodyPreview": msg["_body"][:255]} if preview else {})
                                    | {"attachments": [{k: v for k, v in a.items() if not k.startswith("_")}
                                                       for a in msg["attachments"]]}
-                                   for msg in self.messages]}
+                                   for msg in found]}
         m = re.search(r"/mailFolders/([^/]+)$", path)
         if m:
             if m.group(1) not in MAIL_FOLDERS:

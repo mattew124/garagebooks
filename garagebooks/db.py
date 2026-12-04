@@ -289,6 +289,17 @@ def get_settings(conn):
                    "invoice_name_format": None, "multi_amount": None, "lease_budgets": False}
 
 
+def get_claims_code(conn):
+    """How the claims provider's sign-in code arrives (chosen on the sign-in card): -> (channel, mail_from)."""
+    row = conn.execute("SELECT claims_code_channel, claims_code_mail_from FROM garagebooks.setting WHERE id = 1").fetchone()
+    return (row["claims_code_channel"] or "sms", row["claims_code_mail_from"] or "") if row else ("sms", "")
+
+
+def save_claims_code(conn, channel, mail_from):
+    conn.execute("UPDATE garagebooks.setting SET claims_code_channel = %s, claims_code_mail_from = %s WHERE id = 1",
+                 (channel, mail_from or None))
+
+
 def get_notify(conn):
     """The notification address and format (Settings), or None and 'ntfy'. Only the notifications job and
     the test button read the address; a page shows notify.host_of(address), never the address."""

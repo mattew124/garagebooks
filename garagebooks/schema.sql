@@ -888,6 +888,12 @@ ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_url text
     CHECK (notify_url IS NULL OR (notify_url ~* '^https?://[^[:space:]]+$' AND length(notify_url) <= 500));
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_format text
     CHECK (notify_format IS NULL OR notify_format IN ('ntfy', 'json'));
+--   claims_code_channel    where the claims provider sends its sign-in code: 'sms' or 'email'; NULL = sms
+--   claims_code_mail_from  with 'email': part of the sender's name or address, to find the code email in the mailbox
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS claims_code_channel text
+    CHECK (claims_code_channel IS NULL OR claims_code_channel IN ('sms', 'email'));
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS claims_code_mail_from text
+    CHECK (claims_code_mail_from IS NULL OR length(claims_code_mail_from) <= 200);
 CREATE TABLE IF NOT EXISTS garagebooks.notification (
     key     text PRIMARY KEY CHECK (length(key) <= 200),
     sent_at timestamptz NOT NULL DEFAULT now(),
