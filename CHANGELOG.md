@@ -7,6 +7,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Development:** every green push to the default branch now publishes a dev image, `:edge` (and a fixed
+  `:sha-<commit>`), which is not a release and never moves `:rc` or `:latest`. `make ship PR=<number>` merges a pull
+  request, waits for that image and runs it on the main dev stack. Nothing for installers to do.
 - **Security:** every page now sends a `Permissions-Policy` header that switches off the camera, microphone, location, payment and USB features the app never uses. Nothing for installers to do.
 - **Development:** quality gates and browser tests. Ruff now also enforces complexity and simplification rules, and
   `vulture` finds dead code (seven functions only the tests called were removed). Coverage counts branches and the

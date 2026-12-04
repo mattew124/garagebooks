@@ -232,6 +232,13 @@ parallel branches never share running code. `make info` shows a checkout's path 
 ports, `make list` shows every running dev stack, and `make destroy` removes one (its containers, test database, image and `.dev` folder). `.worktreeinclude`
 copies your `dev.env` into new Claude Code worktrees.
 
+Every green push to the default branch also publishes an image, `ghcr.io/<owner>/garagebooks:edge` (and a fixed
+`:sha-<commit>`), built by `.github/workflows/edge.yml` after CI passes. `make ship PR=<number>` squash-merges a
+pull request once its required checks pass, then waits in the background for that commit's image and runs it on the
+main checkout's stack (`make up IMAGE=...`). Its progress is in `~/.cache/garagebooks/ship.log`. Set
+`SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
+finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
+
 Stacks add up when several branches are in flight, and each holds a database, Grafana and the app in
 memory. Two commands clear away the ones nobody needs:
 
