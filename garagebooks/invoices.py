@@ -18,6 +18,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from PIL import Image
+
 from .docinfo import Timer
 import contextlib
 
@@ -72,12 +74,7 @@ def extract_text(pdf):
         text = _run(["pdftotext", "-layout", str(path), "-"], TEXT_TIMEOUT)
         if len(text.strip()) < MIN_TEXT_CHARS:
             if shutil.which("pdftoppm") and shutil.which("tesseract"):
-                stem = str(Path(tmp) / "page")
-                # Raw greyscale (PGM): PNG compression of a phone's tall scan took 12 s a page, this under one.
-                _run(["pdftoppm", "-r", "200", "-l", str(OCR_MAX_PAGES), "-gray", str(path), stem], OCR_TIMEOUT)
-                pages = sorted(Path(tmp).glob("page*.pgm"))
-                ocr_pages = len(pages)
-                text = "\n".join(_run(["tesseract", str(png), "-", "--psm", "6"], OCR_TIMEOUT) for png in pages)
+                text, ocr_pages = _ocr_pages(path)
                 method = "ocr" if text.strip() else "none"
             else:
                 method = "none"
@@ -85,6 +82,42 @@ def extract_text(pdf):
     log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d", method, len(text.strip()), ocr_pages,
               len(pdf), timer.ms)
     return text
+
+
+def _ocr_pages(path):
+    """-> (the text of a scan's first pages, how many pages were read). A page that gave nothing usable may be
+    on its side (a phone's photo): it is turned upright if tesseract's detector says so, and read again."""
+    stem = str(path.parent / "page")
+    # Raw greyscale (PGM): PNG compression of a phone's tall scan took 12 s a page, this under one.
+    _run(["pdftoppm", "-r", "200", "-l", str(OCR_MAX_PAGES), "-gray", str(path), stem], OCR_TIMEOUT)
+    pages = sorted(path.parent.glob("page*.pgm"))
+    texts = [_run(["tesseract", str(page), "-", "--psm", "6"], OCR_TIMEOUT) for page in pages]
+    if not _usable("\n".join(texts)):
+        texts = [_upright_read(page, text) for page, text in zip(pages, texts, strict=True)]
+    return "\n".join(texts), len(pages)
+
+
+def _usable(text):
+    """Enough text, with an amount in it (or what a card slip gives): a scan like that isn't looked at again."""
+    return len(text.strip()) >= MIN_TEXT_CHARS and (_amount(text) is not None or _paid_by_card(text) is not None)
+
+
+# The page turns tesseract's detector asks for (clockwise degrees), as the Pillow transpose that makes them.
+_TURNS = {"90": Image.Transpose.ROTATE_270, "180": Image.Transpose.ROTATE_180, "270": Image.Transpose.ROTATE_90}
+_ROTATE = re.compile(r"Rotate:\s*(\d+)")
+
+
+def _upright_read(page, text):
+    """`text` (the reading of a page), or the reading of the page turned upright when the detector says it is
+    on its side. The detector costs about a second, and runs only for a page that read badly."""
+    found = _ROTATE.search(_run(["tesseract", str(page), "-", "--psm", "0"], OCR_TIMEOUT))
+    turn = _TURNS.get(found.group(1)) if found else None
+    if turn is None:
+        return text
+    upright = page.with_name(page.stem + "-upright.pgm")
+    with Image.open(page) as picture:
+        picture.transpose(turn).save(upright)
+    return _run(["tesseract", str(upright), "-", "--psm", "6"], OCR_TIMEOUT)
 
 
 def _ocr(pdf, dpi, psm):
@@ -656,8 +689,15 @@ _RECEIPT_STAMPS = (
     re.compile(r"(?<!\d)" + _FIGURES + r"\s+(?:time\s*:?\s*)?" + _CLOCK, re.I),
     re.compile(r"(?<!\d)" + _CLOCK + r"\s+" + _FIGURES, re.I),
     re.compile(r"\b(?P<name>[A-Z]{3})\s+(?P<day>\d{1,2}),\s?(?P<year>\d{4}|\d{2})\s+" + _CLOCK, re.I),
-    re.compile(r"(?<!\d)(?P<day>\d{1,2})\s+(?P<name>[A-Z]{3,9})\s+(?P<year>\d{4})\s+" + _CLOCK, re.I),
+    re.compile(r"(?<!\d)(?P<day>\d{1,2})[\s-]+(?P<name>[A-Z]{3,9})[\s-]+(?P<year>\d{4})\s+" + _CLOCK, re.I),
+    re.compile(r"(?<!\d)(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})[ T]+" + _CLOCK, re.I),
 )
+# A date without a clock, as a till prints it ("2 Dec 2026", "02-Dec-2026", "2026-12-02", "02/12/2026").
+_RECEIPT_DATE = re.compile(
+    r"(?<![\d/.-])(?:(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})|(?P<day2>\d{1,2})[/.-](?P<month2>\d{1,2})[/.-](?P<year2>\d{4})"
+    r"|(?P<day3>\d{1,2})[\s-]+(?P<name>[A-Za-z]{3,9})[\s-]+(?P<year3>\d{4}))(?!\d)")
+# Words before a date on its line that make it some other day than the sale: an expiry, the next service.
+_NOT_THE_SALE = re.compile(r"expir|valid|until|\bdue\b|\bnext\b|before|renew", re.I)
 # Other ways to read a scan, tried in turn until the pump's line adds up: (dots per inch, tesseract page layout).
 _REREADS = ((200, 4), (300, 6))
 
@@ -681,8 +721,9 @@ def _fuel_brand(text):
     return next((b for b in FUEL_BRANDS if re.search(r"(?<![\w-])" + re.escape(b) + r"(?![\w-])", head, re.I)), None)
 
 
-# A till's payment lines ("EFTPOS: $80.00", "SALE AUD $80.00", "PURCHASE $77.00").
-_PAID_LINE = re.compile(r"^\W*(?:eftpos|purchase|sale(?:\s+aud)?|credit|debit|visa|mastercard|amex)\b[^\d\n$]*"
+# A till's payment lines ("EFTPOS: $80.00", "SALE AUD $80.00", "PURCHASE $77.00", "Card $80.00", "Amount $80.00").
+# Cash handed over and the change are not among them: neither is what the sale cost.
+_PAID_LINE = re.compile(r"^\W*(?:eftpos|purchase|sale(?:\s+aud)?|credit|debit|visa|mastercard|amex|card|amount(?:\s+paid)?|total\s+paid)\b[^\d\n$]*"
                         r"\$?\s*([\d,]+\.\d{2})\s*$", re.I | re.M)
 
 
@@ -690,6 +731,17 @@ def _paid_by_card(text):
     """What a receipt with no total line was paid: the figure its payment lines give most often. None without."""
     paid = Counter(Decimal(f.replace(",", "")) for f in _PAID_LINE.findall(text))
     return paid.most_common(1)[0][0] if paid else None
+
+
+_RECEIPT_WORD = re.compile(r"\b(?:tax\s+invoice|receipt)\b", re.I)
+# Cash and change lines: a till's, though they give no figure to read (the cash is more than the sale).
+_TENDER_LINE = re.compile(r"^\W*(?:cash(?:\s+tendered)?|change(?:\s+due)?|tendered)\b", re.I | re.M)
+
+
+def _is_receipt(text):
+    """A till's receipt, fuel or not: a fuel receipt, or a document that says it is a receipt (or a tax invoice)
+    and has payment lines (a card figure, or the cash and change). A plain invoice or a quote has neither."""
+    return _is_fuel_receipt(text) or bool(_RECEIPT_WORD.search(text) and (_PAID_LINE.search(text) or _TENDER_LINE.search(text)))
 
 
 def _is_fuel_receipt(text):
@@ -777,11 +829,45 @@ def reread_fuel(pdf, text):
     return extra
 
 
+def _is_the_sale(text, at):
+    """Is the date at `at` in `text` free of words that say it is an expiry or a later appointment?"""
+    return not _NOT_THE_SALE.search(text[text.rfind("\n", 0, at) + 1:at])
+
+
 def _receipt_stamp(text):
     """-> (date, "HH:MM") of the first date printed beside a time, as a till prints them; (None, None)."""
     found = [(m.start(), read) for pattern in _RECEIPT_STAMPS for m in pattern.finditer(text)
-             if (read := _stamp(m.groupdict()))[0]]
+             if _is_the_sale(text, m.start()) and (read := _stamp(m.groupdict()))[0]]
     return min(found, key=lambda f: f[0])[1] if found else (None, None)
+
+
+def _receipt_date(text):
+    """The first date on a receipt that is the sale's own (see _NOT_THE_SALE); None without one."""
+    for m in _RECEIPT_DATE.finditer(text):
+        if not _is_the_sale(text, m.start()):
+            continue
+        if m["year"]:
+            found = _valid(int(m["year"]), int(m["month"]), int(m["day"]))
+        elif m["year2"]:
+            found = _valid(int(m["year2"]), int(m["month2"]), int(m["day2"]))
+        else:
+            found = _parse_date(f"{m['day3']} {m['name']} {m['year3']}")
+        if found:
+            return found
+    return None
+
+
+_GENERIC_HEADING = re.compile(r"tax invoice|receipt|invoice|customer copy|merchant copy|eftpos|welcome|thank", re.I)
+_HEADING_NAME = re.compile(r"[A-Za-z][A-Za-z&'.\- ]{2,40}")
+
+
+def _heading_name(text):
+    """A receipt's own heading as the vendor, when it has no company name: its first lines, a short run of
+    words with no digits ("Example Auto Parts"), that isn't just the word Receipt."""
+    for line in [line.strip() for line in text.splitlines() if line.strip()][:3]:
+        if _HEADING_NAME.fullmatch(line) and len(line.split()) <= 5 and not _GENERIC_HEADING.search(line):
+            return line
+    return None
 
 
 def _stamp(g):
@@ -815,19 +901,20 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None, fue
     # The PDF is trusted over its file name (which is often arbitrary); the name is the fallback.
     # Date: a label the owner taught, then the built-in text rules, then the file name.
     fuel_receipt = _is_fuel_receipt(text)
-    stamp, at = _receipt_stamp(text) if fuel_receipt else (None, None)
+    receipt = _is_receipt(text)
+    stamp, at = _receipt_stamp(text) if receipt else (None, None)
     figures = fuel_figures(text + "\n" + fuel_text) if fuel_receipt else None
 
     kind, value = learned_value("date")
     if kind != "none":
         when = value                       # a learned label that finds several dates leaves it blank
     else:
-        when = stamp or _date_from_text(text) or _date_from_filename(name)
+        when = stamp or _date_from_text(text) or (receipt and _receipt_date(text)) or _date_from_filename(name)
 
     kind, amount = learned_value("amount")
     if kind == "none":
         amount = _amount(text, multi_amount or "max")
-        if amount is None and fuel_receipt:
+        if amount is None and receipt:
             amount = _paid_by_card(text)
 
     kind, odo_value = learned_value("odometer_km")
@@ -840,7 +927,7 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None, fue
     # Vendor: the PDF's trading name or company; the file name's "Category - Vendor" only as a fallback.
     named = _category_in(name, categories)
     # A service station is known by its brand, not the company that runs it.
-    vendor = (_fuel_brand(text) if fuel_receipt else None) or _vendor_from_text(text)
+    vendor = (_fuel_brand(text) if fuel_receipt else None) or _vendor_from_text(text) or (_heading_name(text) if receipt else None)
     # Category: the vendor the owner has taught, then the folder they filed it in, then what the PDF
     # keeps naming, and only then the file name.
     category = vendors.get(vendor.lower()) if vendor else None

@@ -126,14 +126,14 @@ def parse(ctx, form, check_duplicates=False, stored=None):
         return values, errors
     upload = request.files.get("invoice_file")
     try:
-        pdf = validation.parse_invoice_pdf(upload and upload.filename, upload.read() if upload else b"")
+        pdf = validation.parse_invoice_upload(upload and upload.filename, upload.read() if upload else b"")
     except ValueError as exc:
         errors["invoice_file"] = str(exc)
         return values, errors
     if pdf is None:
         return values, errors
     if errors:
-        errors["invoice_file"] = "Fix the fields above, then choose the PDF again."
+        errors["invoice_file"] = "Fix the fields above, then choose the file again."
         return values, errors
     if not upload_ready(ctx, values["car_id"]):
         # No folder for this car, or its storage isn't connected: that must not stop the expense being saved.

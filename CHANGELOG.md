@@ -7,6 +7,16 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **A photo works as an invoice on the Add and Edit pages.** Choose or drop a JPEG, PNG, WebP or HEIC (an iPhone's
+  photo) where a PDF goes: it is turned upright as the camera says, made into a one-page PDF at upload, and read
+  and stored like any other PDF. A photo over 20 MB, or one that isn't what its bytes say, is refused with a message.
+  A sideways photo or scan now reads too: when the first reading finds no usable text, tesseract's orientation
+  detection runs once and the page is read again turned upright (the image adds `tesseract-ocr-osd` where the
+  detection needs it). Receipts from a car wash, parking, a tyre or parts shop, or a card terminal are read as fuel
+  receipts were: the sale's own date (`2 Dec 2026`, `02-Dec-2026`, `2026-12-02 08:17`, `Tue 02/12/2026 8:17am`, never
+  an expiry or next-service date), and the amount from `Total`, `Amount`, `Amount paid` or `Card`, never a subtotal,
+  GST, cash or change figure. Importing from a storage folder or Outlook stays PDF-only. To upgrade, pull the new
+  image: it adds the Pillow, pillow-heif and img2pdf libraries.
 - **Scanned receipts are read in seconds, and more of them is read.** A scan was rendered as a compressed image
   three times over, which took about a minute for a phone's long receipt scan; it now takes a few seconds. Fuel
   receipts that print the price before `$/L` (`40.00L @ 2.000 $/L`), the total as `SALE TOTAL` or only on the card

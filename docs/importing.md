@@ -41,9 +41,10 @@ A blank odometer is filled from TeslaMate's last position before the invoice dat
 be **renamed** where it is (in OneDrive, or in the folder on the server) to the [file name template](onedrive.md#file-names), built from the values
 you confirm; a name already taken leaves the file as it is, and the expense is still imported.
 
-The same reading works on a single invoice: on **+ Add**, choosing the invoice PDF fills in the date,
+The same reading works on a single invoice: on **+ Add**, choosing the invoice (a PDF, or a photo of one: JPEG, PNG, WebP or HEIC) fills in the date,
 amount, vendor, category (when the file name or a learned vendor says) and odometer it can read,
-without touching anything you've already typed.
+without touching anything you've already typed. Only the Add and Edit pages take photos: importing from a
+storage folder or Outlook reads PDFs only.
 
 ## Skipping, notes and periods
 

@@ -30,7 +30,7 @@
       — <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">open it</a></li>{% endfor %}
   </ul>
   {% if duplicates %}<p>If this is a separate expense, press <strong>Save anyway</strong> below{% if had_file %}
-    (choose the PDF again first: a page can't keep a chosen file){% endif %}.</p>
+    (choose the file again first: a page can't keep a chosen file){% endif %}.</p>
   {% else %}<div class="row">
     <button type="button" id="duplicate-save" class="button">Save anyway</button>
     <button type="button" id="duplicate-cancel" class="linklike">Go back and check</button>
@@ -60,19 +60,19 @@
   <h2 class="card-title">Invoice</h2>
   {{ car_field() }}
   <div class="field">
-    <label for="invoice-file">Invoice PDF</label>
-    <div class="drop" id="invoice-drop" data-drop-ext=".pdf">
-      <input type="file" id="invoice-file" name="invoice_file" accept="application/pdf,.pdf">
+    <label for="invoice-file">Invoice (PDF or photo)</label>
+    <div class="drop" id="invoice-drop" data-drop-ext=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
+      <input type="file" id="invoice-file" name="invoice_file" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
       <span class="or-pick"><span>or</span>
         <button type="button" id="onedrive-pick" class="secondary">
           {% if onedrive_enabled %}<span data-storage-label="onedrive"{{ ' hidden' if picked != 'onedrive' }}>{{ mark() }} Choose from {{ storage.name }}</span>{% endif %}
           {% if local_enabled %}<span data-storage-label="local"{{ ' hidden' if picked != 'local' }}>Choose from the invoice folder</span>{% endif %}
         </button></span>
-      <small class="drop-hint" id="invoice-drop-hint" hidden>You can also drop the PDF onto this box.</small>
+      <small class="drop-hint" id="invoice-drop-hint" hidden>You can also drop the PDF or photo onto this box.</small>
     </div>
     {{ err('invoice_file') }}
     <small id="onedrive-pick-hint">Already in {{ 'the car\'s folder' if local_enabled else storage.name }}? Pick it there instead of uploading it again.</small>
-    {% if not expense_id %}<small id="prefill-hint" role="status">Choose the PDF next: the fields below are filled in from what can be read in it. Check them before saving.</small>{% endif %}
+    {% if not expense_id %}<small id="prefill-hint" role="status">Choose the PDF or a photo of it next: the fields below are filled in from what can be read in it. Check them before saving.</small>{% endif %}
     {% if local_enabled %}
     <small>It's saved to the car's folder when you save{% if onedrive_enabled %}: in OneDrive or in the invoice folder on the server, whichever the car uses{% else %}, in the invoice folder on the server{% endif %}.{% if values.invoice_url or values.invoice_path %} Replaces the current invoice; the old file stays where it is.{% endif %}</small>
     {% elif onedrive_connected %}
