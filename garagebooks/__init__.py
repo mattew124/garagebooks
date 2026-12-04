@@ -439,7 +439,13 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
             try:
                 token, region = tesla_token()
                 found = teslamate(conn)
-                linked, notes = tesla.link_vehicles(conn, fleet, region, token, found)
+                try:
+                    linked, notes = tesla.link_vehicles(conn, fleet, region, token, found)
+                except (tesla.SignInExpired, tesla.NotConnected):
+                    raise
+                except tesla.TeslaError as exc:        # matching VINs is a convenience: the sync still runs without it
+                    log.warning("Tesla vehicle matching failed: %s", exc)
+                    linked, notes = 0, [f"couldn't match vehicles by VIN: {exc.user_message}"]
                 if what == "charging":
                     said = tesla.sync_charging(conn, fleet, region, token, tesla_upload, found,
                                                db.tesla_account(conn)["write_cost"])

@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Tesla: a 412 now names the endpoint that returned it, and `LOG_LEVEL=debug` logs every Tesla call** (method, path,
+  status, size and Tesla's short reason; never tokens, queries or bodies). A failure matching vehicles by VIN no longer
+  stops charging or service history from syncing: it is reported beside the result. Upgrade: pull the new image.
+
 - **The Tesla settings page is now called "Tesla invoices and service history"** in the Settings menu and on the page,
   so the name says what it is for. The address (`/tesla`) and the redirect URI registered with Tesla are unchanged. A
   new **Register the app** step fixes Tesla's *HTTP 412* ("Unregistered account"): each Tesla app has to be registered

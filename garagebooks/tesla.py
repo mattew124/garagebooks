@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlparse
 
 import psycopg
 from cryptography.fernet import InvalidToken
@@ -73,8 +73,9 @@ class NotConnected(TeslaError):
 class NotRegistered(TeslaError):
     """Tesla answered 412: the app isn't registered in this region yet (partner_accounts, see `Fleet.register`)."""
 
-    def __init__(self):
-        super().__init__(f"Tesla says this app isn't registered yet. Do step 2, Register, on the {PAGE} page.")
+    def __init__(self, path=""):
+        super().__init__(f"Tesla says this app isn't registered yet{f' (HTTP 412 on {path})' if path else ''}. "
+                         f"Do step 2, Register, on the {PAGE} page.")
 
 
 class SignInExpired(TeslaError):
@@ -138,9 +139,20 @@ class Fleet:
                                                 "prompt": "login", "require_requested_scopes": "true",
                                                 "prompt_missing_scopes": "true"})
 
+    def _send(self, method, url, data=None, headers=None, timeout=60, note=""):
+        """Every call to Tesla goes through here, so each is logged at debug: method, path, status, size and, when
+        Tesla refuses, its short reason. Never the query, the headers, the body or any token (see logs.py)."""
+        path = urlparse(url).path
+        status, body = self.transport(method, url, data, headers, timeout)
+        size = len(body) if isinstance(body, bytes | str) else 0
+        why = error_text(body) if status != 200 else ""
+        log.debug("Tesla API: %s %s%s -> %s%s (%d bytes)", method, path, f" ({note})" if note else "", status, why, size)
+        return status, body
+
     def _token(self, form):
-        status, body = self.transport("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
-                                      {"Content-Type": "application/x-www-form-urlencoded"})
+        note = f"grant_type={form.get('grant_type')} audience={form.get('audience') or 'none'}"
+        status, body = self._send("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
+                                  {"Content-Type": "application/x-www-form-urlencoded"}, note=note)
         got = _json(body) if isinstance(body, bytes | str) else body
         if status != 200 or not got.get("access_token"):
             if form.get("grant_type") == "refresh_token" and status in (400, 401):
@@ -157,9 +169,9 @@ class Fleet:
         """Register the app in a region (POST /api/1/partner_accounts): Tesla fetches the public key from
         https://<domain>/.well-known/appspecific/com.tesla.3p.public-key.pem. Each app must do this once per region
         before general API access, or Tesla answers 412. -> Tesla's name for the app."""
-        status, body = self.transport("POST", API_HOSTS[region] + "/api/1/partner_accounts",
-                                      json.dumps({"domain": domain}).encode(),
-                                      {"Authorization": f"Bearer {partner_token}", "Content-Type": "application/json"}, 60)
+        status, body = self._send("POST", API_HOSTS[region] + "/api/1/partner_accounts",
+                                  json.dumps({"domain": domain}).encode(),
+                                  {"Authorization": f"Bearer {partner_token}", "Content-Type": "application/json"}, 60)
         if status != 200:
             raise TeslaError(f"Tesla refused to register the app (HTTP {status}{error_text(body)}). "
                              f"Its public key must be reachable at https://{domain}{KEY_PATH} and the domain must match an allowed origin.")
@@ -179,7 +191,7 @@ class Fleet:
         """GET a Fleet API path. Retries a 429 a few times, waiting longer each time."""
         url = urljoin(API_HOSTS[region], path) + ("?" + urlencode(params) if params else "")
         for attempt in range(RETRIES):
-            status, body = self.transport("GET", url, None, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, 90)
+            status, body = self._send("GET", url, None, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, 90)
             if status == 429 and attempt < RETRIES - 1:
                 self.sleep(2 ** attempt)
                 continue
@@ -189,7 +201,7 @@ class Fleet:
         if status == 403:
             raise TeslaError("Tesla says this app may not read that (HTTP 403): check the app's scopes at developer.tesla.com.")
         if status == 412:
-            raise NotRegistered()
+            raise NotRegistered(urlparse(url).path)
         if status != 200:
             raise TeslaError(f"Tesla answered HTTP {status}{error_text(body)}.")
         return body if raw else (_json(body) if isinstance(body, bytes | str) else body)
