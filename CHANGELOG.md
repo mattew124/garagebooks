@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **A receipt added to a saved expense is read.** Choosing a fuel receipt (or any invoice) on an expense you are editing
+  now fills the fields that are empty, as on the Add page, and offers the receipt's figure where it differs from what
+  is kept. A saved invoice shows as a link, with **Replace the invoice** behind a disclosure, and the link is no longer
+  an editable text field.
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
