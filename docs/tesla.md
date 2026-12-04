@@ -16,7 +16,7 @@ Nothing is sent to a car, and Tesla's account is never written to.
 
 Each run starts by asking Tesla which vehicles are on the account and matching each to a car by VIN. A vehicle goes to
 the car that already has its VIN, otherwise to the car TeslaMate has that VIN for (`cars.vin`), and the car is given
-the VIN. If Tesla refuses the matching request, the run carries on with the cars already matched and says so beside
+the VIN. If Tesla refuses the matching request (it can answer 412 for an app that isn't registered), the run carries on, matching cars by the VINs TeslaMate has, and says so beside
 the result. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal
 TeslaMate's, or the car is skipped (the reason goes in the application log), so an invoice is never matched to the wrong car. A
 vehicle that matches no car is reported in the job's message on the Jobs page and the Tesla invoices and service history page: add its VIN on the Cars page. Then, for each matched car, the
@@ -67,7 +67,7 @@ browser does. The app has no login of its own, so it stays behind your forward-a
 
 ### Registering the app
 
-Until the app is registered, Tesla answers every request with **412 Precondition Failed** ("Unregistered account").
+Until the app is registered, Tesla can answer some requests (the vehicle list, for one) with **412 Precondition Failed** ("Unregistered account"), while the charging history and invoices still work.
 Each app registers once per region. Registering needs a public key that Tesla can fetch from the internet:
 
 1. Make a key pair (P-256, which Tesla calls `secp256r1`). The app only ever needs the public half:
