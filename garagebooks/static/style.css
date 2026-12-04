@@ -579,3 +579,18 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 /* The sign-in card hides the email-only parts for SMS. Labels are display: grid above, which beats the browser's own
    [hidden] rule, so say it here. */
 #claim-signin [hidden] { display: none; }
+
+/* ---- reading an invoice on the Add form: a box that can't be missed while it reads, then what it found ---- */
+#prefill-hint.reading, #prefill-hint.done, #prefill-hint.failed {
+  display: block; margin: .5rem 0; padding: .55rem .8rem; border-radius: var(--r-small);
+  font-size: .95rem; color: var(--text); background: var(--accent-soft); border: 1px solid var(--accent);
+}
+#prefill-hint.done { background: var(--good-soft); border-color: var(--good); }
+#prefill-hint.failed { background: var(--warn-soft); border-color: var(--warn); }
+#prefill-hint.reading::before {
+  content: ""; display: inline-block; width: .9em; height: .9em; margin-right: .55em; vertical-align: -.12em;
+  border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite;
+}
+#prefill-hint .elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #prefill-hint.reading::before { animation: none; } }

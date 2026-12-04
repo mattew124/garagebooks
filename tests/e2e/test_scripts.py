@@ -227,6 +227,34 @@ def test_list_toggle_sort_and_return(page, demo, live_server, marker):
 
 
 @phone
+@pytest.mark.parametrize(("status", "answer", "says", "ends"), [
+    pytest.param(200, {"amount": "50.00", "vendor": "Example Tyre Shop"}, "Filled from the invoice: amount, vendor", "done",
+                 id="read"),
+    pytest.param(400, {"error": "That isn't a PDF."}, "That isn't a PDF.", "failed", id="refused"),
+])
+def test_reading_a_pdf_shows_it_is_busy_and_holds_save(uploads, page, demo, live_server, status, answer, says, ends):
+    """A scan takes seconds to read: until then the hint is a box saying so with the seconds so far, and Save
+    waits. Then the box says what was found (or why nothing was), and Save works again."""
+    page.problems.expected.append(str(status))
+    held = []
+    page.route("**/api/prefill", lambda route: held.append(route))     # unanswered until the test answers it
+    page.goto(live_server + "/new")
+    page.set_input_files("#invoice-file", files=[{"name": "scan.pdf", "mimeType": "application/pdf",
+                                                  "buffer": b"%PDF-1.4\n%%EOF\n"}])
+    hint, save, form = page.locator("#prefill-hint"), page.locator("#expense-form button.button"), page.locator("#expense-form")
+    expect(hint).to_have_class(re.compile(r"\breading\b"))
+    expect(hint).to_contain_text("Reading the invoice")
+    expect(hint.locator(".elapsed")).to_contain_text("1 s")      # the clock runs
+    expect(save).to_be_disabled()
+    expect(form).to_have_attribute("aria-busy", "true")
+    held[0].fulfill(status=status, json=answer)
+    expect(hint).to_contain_text(says)
+    expect(hint).to_have_class(re.compile(rf"\b{ends}\b"))
+    expect(hint).not_to_have_class(re.compile(r"\breading\b"))
+    expect(save).to_be_enabled()
+    expect(form).not_to_have_attribute("aria-busy", "true")
+
+
 def test_pdf_can_be_dropped_on_the_form(uploads, page, demo, live_server):
     """Dropping a PDF onto the invoice box chooses it, as the file button would, and reads it."""
     page.problems.expected.append("400")      # the dropped file is a stub, not a readable invoice: the app says so

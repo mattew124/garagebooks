@@ -72,7 +72,7 @@
     </div>
     {{ err('invoice_file') }}
     <small id="onedrive-pick-hint">Already in {{ 'the car\'s folder' if local_enabled else storage.name }}? Pick it there instead of uploading it again.</small>
-    {% if not expense_id %}<small id="prefill-hint">Choose the PDF next: the fields below are filled in from what can be read in it. Check them before saving.</small>{% endif %}
+    {% if not expense_id %}<small id="prefill-hint" role="status">Choose the PDF next: the fields below are filled in from what can be read in it. Check them before saving.</small>{% endif %}
     {% if local_enabled %}
     <small>It's saved to the car's folder when you save{% if onedrive_enabled %}: in OneDrive or in the invoice folder on the server, whichever the car uses{% else %}, in the invoice folder on the server{% endif %}.{% if values.invoice_url or values.invoice_path %} Replaces the current invoice; the old file stays where it is.{% endif %}</small>
     {% elif onedrive_connected %}

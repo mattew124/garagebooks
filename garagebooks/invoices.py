@@ -13,6 +13,7 @@ import shutil
 import subprocess  # nosec B404 - runs poppler and tesseract, list arguments only
 import tempfile
 import calendar
+from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -37,12 +38,14 @@ _DATE_FORMATS = ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%d
 FILENAME_DATE = re.compile(r"^\s*(?:(\d{4})-(\d{2})-(\d{2})|(\d{4})(\d{2})(\d{2})|(\d{2})(\d{2})(\d{2}))(?!\d)")
 # Only dates the document labels as its own (never "expiry date", "due date", "next ... date").
 _DATE_VALUE = r"(?:(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})|(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4}))"
+# A labelled date may also have a two-digit year, as a till prints it ("Date: 05/12/26").
+_LABELLED_DATE = r"(?:(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?!\d)|(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4}))"
 TEXT_DATE = re.compile(
     r"(?:(?:tax\s+)?invoice\s+date|date\s+of\s+issue|issue\s+date|date\s+issued|statement\s+date|payment\s+date"
     r"|date\s+paid|receipt\s+date|period\s+of\s+insurance\s*:?\s*from|policy\s+start(?:\s+date)?|^\s*date)"
-    r"\s*:?\s*" + _DATE_VALUE, re.I | re.M)
+    r"\s*:?\s*" + _LABELLED_DATE, re.I | re.M)
 FILENAME_TRAILING_DATE = re.compile(r"(?:^|[\s_\-])(\d{2})(\d{2})(\d{2})(?=\.pdf$)", re.I)
-TOTAL_LINE = re.compile(r"^\W*(?:grand\s+)?total(?:\s+(?:amount|due|paid|inc\.?\s*gst|incl\.?\s*gst|\(inc[^)]*\)))?\b[^\d\n$]*\$?\s*([\d,]+\.\d{2})\s*$", re.I)
+TOTAL_LINE = re.compile(r"^\W*(?:grand\s+|sale\s+)?total(?:\s+(?:amount|due|paid|inc\.?\s*gst|incl\.?\s*gst|\(inc[^)]*\)))?\b[^\d\n$]*\$?\s*([\d,]+\.\d{2})\s*$", re.I)
 # "Annual premium  $1,250.00" or "Amount paid:  $55.00": a label and its figure in
 # adjacent layout columns (insurers' certificates don't say "Total").
 PAID_LABEL = re.compile(r"(?:annual premium|amount paid|pay annually)\s*:?", re.I)
@@ -70,8 +73,9 @@ def extract_text(pdf):
         if len(text.strip()) < MIN_TEXT_CHARS:
             if shutil.which("pdftoppm") and shutil.which("tesseract"):
                 stem = str(Path(tmp) / "page")
-                _run(["pdftoppm", "-r", "200", "-l", str(OCR_MAX_PAGES), "-png", str(path), stem], OCR_TIMEOUT)
-                pages = sorted(Path(tmp).glob("page*.png"))
+                # Raw greyscale (PGM): PNG compression of a phone's tall scan took 12 s a page, this under one.
+                _run(["pdftoppm", "-r", "200", "-l", str(OCR_MAX_PAGES), "-gray", str(path), stem], OCR_TIMEOUT)
+                pages = sorted(Path(tmp).glob("page*.pgm"))
                 ocr_pages = len(pages)
                 text = "\n".join(_run(["tesseract", str(png), "-", "--psm", "6"], OCR_TIMEOUT) for png in pages)
                 method = "ocr" if text.strip() else "none"
@@ -92,9 +96,9 @@ def _ocr(pdf, dpi, psm):
         path = Path(tmp) / "in.pdf"
         path.write_bytes(pdf)
         stem = Path(tmp) / "page"
-        _run(["pdftoppm", "-r", str(dpi), "-gray", "-singlefile", "-png", str(path), str(stem)], OCR_TIMEOUT)
-        png = stem.with_suffix(".png")
-        return _run(["tesseract", str(png), "-", "--psm", str(psm)], OCR_TIMEOUT) if png.exists() else ""
+        _run(["pdftoppm", "-r", str(dpi), "-gray", "-singlefile", str(path), str(stem)], OCR_TIMEOUT)
+        page = stem.with_suffix(".pgm")
+        return _run(["tesseract", str(page), "-", "--psm", str(psm)], OCR_TIMEOUT) if page.exists() else ""
 
 
 def _run(cmd, timeout):
@@ -139,12 +143,17 @@ def _date_from_filename(name):
 def _date_from_text(text):
     for m in TEXT_DATE.finditer(text):
         if m.group(1):
-            found = _valid(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            found = _valid(_full_year(m.group(3)), int(m.group(2)), int(m.group(1)))
         else:
             found = _parse_date(f"{m.group(4)} {m.group(5)} {m.group(6)}")
         if found:
             return found
     return None
+
+
+def _full_year(year):
+    """'26' is 2026: a two-digit year on an invoice is this century's."""
+    return int(year) + (2000 if len(year) == 2 else 0)
 
 
 def _category_in(haystack, categories):
@@ -634,19 +643,30 @@ _PUMP = re.compile(r"\bPUMP\b\s*[#:]?\s*\w?\d", re.I)
 _GRADE = re.compile(r"\b(?:unleaded|ulp|diesel|e10|e85|autogas|lpg|[up](?:91|95|98)|premi\w{1,3}\s*9[1-8])\b", re.I)
 # The pump's line, "40.00L @ $2.000/L", as OCR reads it too: a comma for the point, the L as a 1, junk for the @.
 _PUMP_LINE = re.compile(r"(?<![\d.,])(\d{1,3}[.,]\d{2,3})\s?(?:L|l|1(?=\s)|litres?\b)[^\d$\n]{0,8}\$\s?(\d[.,]\s?[\dB]{3})")
+# "40.00L @ 2.000 $/L": the price before the dollars per litre, its cost on another line.
+_PUMP_LINE_PRICE_FIRST = re.compile(r"(?<![\d.,])(\d{1,3}[.,]\d{2,3})\s?(?:L|l|1(?=\s)|litres?\b)[^\d$\n]{0,8}"
+                                    r"(\d[.,]\s?[\dB]{3})\s?\$?\s?/\s?[Ll1]")
 _PUMP_LINE_CENTS = re.compile(r"(?<![\d.,])(\d{1,3}[.,]\d{2,3})\s?(?:L|l|1(?=\s)|litres?\b)[^\d$\n]{0,8}(\d{2,3}[.,]\d)\s?(?:c|¢)\s?/\s?L", re.I)
 _ANY_FIGURE = re.compile(r"(?<![\d.,])(\d{1,4}\.\d{2})(?!\d)")
-_RECEIPT_STAMP = re.compile(r"(?<!\d)(\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}))\s+(\d{1,2})[:\-](\d{2})(?!\d)"
-                            r"|(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?\s+(\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}))(?!\d)")
+# How tills print the moment of a sale: a date beside a clock, either way round, the date in figures or with
+# the month's name ("05/03/26 07:45", "Date: 05/12/26 Time: 5:45:10 PM", "07:45 05/03/2026", "DEC 05,26 08:17").
+_CLOCK = r"(?P<hour>\d{1,2})[:\-](?P<minute>\d{2})(?!\d)(?::\d{2})?(?:\s?(?P<half>[AP])\.?M\b)?"
+_FIGURES = r"(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4}|\d{2})(?!\d)"
+_RECEIPT_STAMPS = (
+    re.compile(r"(?<!\d)" + _FIGURES + r"\s+(?:time\s*:?\s*)?" + _CLOCK, re.I),
+    re.compile(r"(?<!\d)" + _CLOCK + r"\s+" + _FIGURES, re.I),
+    re.compile(r"\b(?P<name>[A-Z]{3})\s+(?P<day>\d{1,2}),\s?(?P<year>\d{4}|\d{2})\s+" + _CLOCK, re.I),
+    re.compile(r"(?<!\d)(?P<day>\d{1,2})\s+(?P<name>[A-Z]{3,9})\s+(?P<year>\d{4})\s+" + _CLOCK, re.I),
+)
 # Other ways to read a scan, tried in turn until the pump's line adds up: (dots per inch, tesseract page layout).
-_REREADS = ((350, 6), (200, 4), (400, 6))
+_REREADS = ((200, 4), (300, 6))
 
 
 def fuel_figures(text):
     """-> (litres, price per litre in dollars) from a pump's line, or None. Only figures that multiply out to
     an amount printed somewhere in `text` (within 2 cents) are believed: a misread digit gives no answer."""
     printed = {Decimal(f) for f in _ANY_FIGURE.findall(text.replace(",", "."))}
-    for pattern, scale in ((_PUMP_LINE, 1), (_PUMP_LINE_CENTS, 100)):
+    for pattern, scale in ((_PUMP_LINE, 1), (_PUMP_LINE_PRICE_FIRST, 1), (_PUMP_LINE_CENTS, 100)):
         for m in pattern.finditer(text):
             litres = Decimal(m.group(1).replace(",", "."))
             price = Decimal(m.group(2).replace(",", ".").replace(" ", "").replace("B", "8")) / scale
@@ -659,6 +679,17 @@ def fuel_figures(text):
 def _fuel_brand(text):
     head = "\n".join([line for line in text.splitlines() if line.strip()][:6])
     return next((b for b in FUEL_BRANDS if re.search(r"(?<![\w-])" + re.escape(b) + r"(?![\w-])", head, re.I)), None)
+
+
+# A till's payment lines ("EFTPOS: $80.00", "SALE AUD $80.00", "PURCHASE $77.00").
+_PAID_LINE = re.compile(r"^\W*(?:eftpos|purchase|sale(?:\s+aud)?|credit|debit|visa|mastercard|amex)\b[^\d\n$]*"
+                        r"\$?\s*([\d,]+\.\d{2})\s*$", re.I | re.M)
+
+
+def _paid_by_card(text):
+    """What a receipt with no total line was paid: the figure its payment lines give most often. None without."""
+    paid = Counter(Decimal(f.replace(",", "")) for f in _PAID_LINE.findall(text))
+    return paid.most_common(1)[0][0] if paid else None
 
 
 def _is_fuel_receipt(text):
@@ -748,13 +779,24 @@ def reread_fuel(pdf, text):
 
 def _receipt_stamp(text):
     """-> (date, "HH:MM") of the first date printed beside a time, as a till prints them; (None, None)."""
-    for m in _RECEIPT_STAMP.finditer(text):
-        day, hour, minute = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(6), m.group(4), m.group(5))
-        when = _parse_date(day)
-        # "05/03/26" also parses as the year 26 with %Y, so a year this century is asked for.
-        if when and when.year >= 2000 and int(hour) < 24 and int(minute) < 60:
-            return when, f"{int(hour):02d}:{minute}"
-    return None, None
+    found = [(m.start(), read) for pattern in _RECEIPT_STAMPS for m in pattern.finditer(text)
+             if (read := _stamp(m.groupdict()))[0]]
+    return min(found, key=lambda f: f[0])[1] if found else (None, None)
+
+
+def _stamp(g):
+    """-> (date, "HH:MM") of one stamp's pieces; (None, None) when they aren't a real moment."""
+    year = _full_year(g["year"])
+    when = (_parse_date(f"{g['day']} {g['name']} {year}") if g.get("name")
+            else _valid(year, int(g["month"]), int(g["day"])))
+    hour, minute = int(g["hour"]), int(g["minute"])
+    if g["half"]:                       # 12-hour clock: 12:05 AM is 00:05, 5:45 PM is 17:45
+        if not 1 <= hour <= 12:
+            return None, None
+        hour = hour % 12 + (12 if g["half"].upper() == "P" else 0)
+    if not when or hour > 23 or minute > 59:
+        return None, None
+    return when, f"{hour:02d}:{minute:02d}"
 
 
 def propose(folder, name, text, categories, learned=None, multi_amount=None, fuel_category=None, fuel_text=""):
@@ -785,6 +827,8 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None, fue
     kind, amount = learned_value("amount")
     if kind == "none":
         amount = _amount(text, multi_amount or "max")
+        if amount is None and fuel_receipt:
+            amount = _paid_by_card(text)
 
     kind, odo_value = learned_value("odometer_km")
     if kind == "none":
