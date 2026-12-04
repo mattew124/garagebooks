@@ -408,6 +408,19 @@ def load_or_404(conn, expense_id):
     return or_404(db.get_expense(conn, expense_id))
 
 
+@routes.get("/<int:expense_id>")
+def view_expense(ctx, expense_id):
+    """One expense, read-only: what a click on the list's row or tile opens. Edit and Delete are on it."""
+    view = list_view(ctx)
+    with ctx.connect() as conn:
+        row = load_or_404(conn, expense_id)
+        after = after_tax_view(db.after_tax_facts(conn, ctx.tz, expense_ids=[expense_id]), db.any_tax_choice(conn))
+        page = {"e": row, "view": view, "after_cost": after["costs"].get(expense_id),
+                "services": db.expense_services(conn, [expense_id]).get(expense_id, []),
+                "documents": db.documents(conn, expense_id), "claim": claim_summary(ctx, conn, row)}
+    return render_template("expense_view.html", **page)
+
+
 @routes.get("/<int:expense_id>/edit")
 def edit(ctx, expense_id):
     with ctx.connect() as conn:

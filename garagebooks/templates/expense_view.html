@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Expense{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<h1>Expense <small>{{ e.occurred_at|day }}</small></h1>
+<section class="card stack" id="expense-facts">
+  <h2 class="card-title">{{ e.vendor or e.category }} · {{ e.amount|money }}</h2>
+  <dl class="facts">
+    <dt>Car</dt><dd>{{ e.car_name }}</dd>
+    <dt>Category</dt><dd><span class="chip hue-{{ e.category_id % 10 }}">{{ e.category }}</span>{% if services %} · {{ services|join(', ') }}{% endif %}{% if e.wheels %} · {{ wheels_text(e.wheels) }}{% endif %}</dd>
+    <dt>When</dt><dd>{{ e.occurred_at|when }}</dd>
+    <dt>Amount</dt><dd>{{ e.amount|money }}{% if after_cost is not none %} <small>({{ after_cost|money }} after tax)</small>{% endif %}{% if e.gst_amount is not none %} <small>· GST {{ e.gst_amount|money }}</small>{% endif %}</dd>
+    {% if e.vendor %}<dt>Vendor</dt><dd>{{ e.vendor }}</dd>{% endif %}
+    {% if e.place %}<dt>Location</dt><dd>{{ e.place }}</dd>{% endif %}
+    {% if e.period_start or e.period_end %}<dt>Period</dt><dd>{{ (e.period_start|day) if e.period_start else '…' }} to {{ (e.period_end|day) if e.period_end else '…' }}</dd>{% endif %}
+    <dt>Odometer</dt><dd>{{ e.odometer_km|km }}</dd>
+    {% if e.litres is not none %}
+    <dt>Fuel</dt><dd>{{ '{:.2f}'.format(e.litres) }} L{% if e.price_per_litre is not none %} at ${{ '{:.3f}'.format(e.price_per_litre) }}/L{% endif %}{% if not e.full_tank %} · partial fill{% endif %}{% if e.missed_fill %} · after a missed fuel-up{% endif %}
+      {% if e.fuel_distance_km is not none %}<br><small>{{ '{:,.0f}'.format(e.fuel_distance_km) }} km since the last fuel-up{% if e.fuel_l_per_100km is not none %} · {{ '{:.1f}'.format(e.fuel_l_per_100km) }} L/100 km{% endif %}</small>{% endif %}</dd>
+    {% endif %}
+    {% if e.notes %}<dt>Notes</dt><dd>{{ e.notes }}</dd>{% endif %}
+    {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path else e.invoice_url %}
+    <dt>Invoice</dt><dd>{% if inv %}<a href="{{ inv }}" target="_blank" rel="noopener noreferrer">Open the invoice ↗</a>{% else %}none{% endif %}
+      {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, e.occurred_at) %}{% if charge %} · <a href="{{ charge }}" target="_blank" rel="noopener noreferrer">This charge in TeslaMate's Grafana ↗</a>{% endif %}</dd>
+  </dl>
+</section>
+{% if documents %}
+<section class="card stack" id="documents">
+  <h2 class="card-title">Attached documents</h2>
+  <ul class="plain">{% for d in documents %}
+    <li><a href="{{ d.invoice_url if d.invoice_url else url_for('document', document_id=d.id) }}" target="_blank" rel="noopener noreferrer">{{ d.name }} ↗</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if claim and claim.claim %}
+<section class="card stack" id="claim-record">
+  <h2 class="card-title">Claim</h2>
+  <p>{{ 'Renewal requested from' if claim.claim.claim_method == 'renewal' else 'Claimed from' }} {{ claim.claim.claim_provider or 'the provider' }}: reference <strong>{{ claim.claim.claim_reference or 'not known' }}</strong>{% if claim.claim.claim_status %}, status <strong>{{ claim.claim.claim_status }}</strong>{% endif %}.</p>
+</section>
+{% endif %}
+<div class="row">
+  <a class="button" href="{{ url_for('edit', expense_id=e.id, **view) }}">Edit</a>
+  <a href="{{ url_for('index', **view) }}">Back to the list</a>
+</div>
+{% endblock %}

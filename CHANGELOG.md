@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Open an expense by clicking it; Cars first in the menu; one TeslaMate fix.** A click on a row or tile in the
+  expense list opens a read-only page for the expense (with **Edit** on it). The menu now starts with **Cars**, then
+  **Expenses** (was "All"), **Reminders**, and keeps Cars and Reminders in the bar on a phone. **Fill from TeslaMate**
+  is no longer shown beside the odometer for a car TeslaMate doesn't track.
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
