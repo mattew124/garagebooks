@@ -55,7 +55,7 @@ def add_worktree(repo, tmp_path, name, branch, locked=False):
     return path
 
 
-def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker=True):
+def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker_containers="", docker=True):
     env = {**os.environ, **GIT_ENV, "SWEEP_MIN_AGE_DAYS": "3", "SWEEP_DOCKER": "1" if docker else "0"}
     if now is not None:
         env["SWEEP_NOW"] = str(now)
@@ -66,12 +66,13 @@ def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker=True):
     stub.write_text(
         "#!/bin/sh\n"
         'echo "docker $*" >> "$DOCKER_LOG"\n'
-        'case "$*" in *"volume ls"*) printf "%s" "$DOCKER_DANGLING";; esac\n'
+        'case "$*" in *"volume ls"*) printf "%s" "$DOCKER_DANGLING";; *"ps -a"*) printf "%s" "$DOCKER_CONTAINERS";; esac\n'
     )
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     env["PATH"] = f"{stubs}{os.pathsep}{env['PATH']}"
     env["DOCKER_LOG"] = str(log)
     env["DOCKER_DANGLING"] = docker_dangling
+    env["DOCKER_CONTAINERS"] = docker_containers
     r = subprocess.run(["bash", str(SCRIPT), *args], cwd=repo, capture_output=True, text=True, env=env)
     docker_calls = log.read_text() if log.exists() else ""
     return r, docker_calls
@@ -173,3 +174,21 @@ def test_docker_dry_run_removes_nothing(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "docker volume rm" not in calls
     assert f"would remove volume {anon}" in r.stdout
+
+
+def test_docker_removes_exited_one_off_containers_of_dev_stacks_with_their_volumes(tmp_path):
+    repo = make_repo(tmp_path)
+    listing = "garagebooks-dev-dev-dashboards-owner-1\tgaragebooks-dev-bridge-cse-013frtasbz\nn8n-volume-init-1\tn8n\n"
+    r, calls = sweep(repo, tmp_path, "--apply", docker_containers=listing)
+    assert r.returncode == 0, r.stderr
+    assert "docker rm -v garagebooks-dev-dev-dashboards-owner-1" in calls
+    assert "n8n-volume-init-1" not in calls
+
+
+def test_docker_dry_run_reports_one_off_containers_without_removing(tmp_path):
+    repo = make_repo(tmp_path)
+    listing = "garagebooks-dev-dev-dashboards-owner-1\tgaragebooks-dev\n"
+    r, calls = sweep(repo, tmp_path, docker_containers=listing)
+    assert r.returncode == 0, r.stderr
+    assert "docker rm" not in calls
+    assert "would remove container garagebooks-dev-dev-dashboards-owner-1" in r.stdout

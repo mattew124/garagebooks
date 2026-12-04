@@ -74,9 +74,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   runs pytest, CodeQL and the docs preview. Every `scripts/dev.sh` command has a target, options are variables
   (`make up IMAGE=<ref>`), and the documentation uses `make` throughout. `scripts/dev.sh` stays as the engine behind
   the stack targets. Nothing for installers to do.
-- **Development:** `scripts/sweep.sh` reports, and with `--apply` removes, the worktrees, branches and dangling
-  anonymous Docker volumes that merged work leaves behind. It is a dry run unless `--apply` is given. Nothing for
-  installers to do.
+- **Development:** `scripts/sweep.sh` reports, and with `--apply` removes, the worktrees, branches, dangling
+  anonymous Docker volumes and exited one-off containers of the dev stacks that merged work and finished runs leave
+  behind. It is a dry run unless `--apply` is given. Nothing for installers to do.
 
 - **aCar fill-ups import their litres and price per litre.** Each fill-up's litres, **$/L**, partial fill and missed
   fuel-up come across, so the list and the **Fuel** dashboard show L/100 km for your history. The preview shows them
