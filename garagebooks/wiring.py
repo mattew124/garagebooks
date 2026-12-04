@@ -246,6 +246,10 @@ def add_template_helpers(ctx):
     def money(value):
         return f"-${-value:,.2f}" if value < 0 else f"${value:,.2f}"
 
+    @app.template_filter("charge_link")
+    def charge_link(charge_id, grafana_url):
+        return db.grafana_charge_url(grafana_url, charge_id)
+
     @app.template_filter("km")
     def km(value):
         return "—" if value is None else f"{float(value):,.0f} km"

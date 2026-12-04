@@ -7,6 +7,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
+  `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
+  in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
+  on its edit page. A new charging expense's vendor is **Tesla**, with the site in its notes (it was the site name).
+  Expenses already brought in keep their old vendor. Upgrade: pull the new image.
+
 - **Claims: the provider's sign-in code can be read from your mailbox.** On the Sign in card choose
   **Email** and optionally a word to look for in the sender or subject (default smartsalary). The choice goes to the connector with the sign-in
   request and, with the mailbox connected, GarageBooks finds the code email in the Inbox and sends it on. Left on

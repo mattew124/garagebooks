@@ -31,6 +31,16 @@ def dsn():
 
 
 DASHBOARD_UID = "garagebooks-tco"   # uid in grafana/cost-of-ownership.json
+TESLAMATE_CHARGE_DASHBOARD = "BHhxFeZRz/charge-details"   # TeslaMate's own "Charge Details" dashboard (uid/slug)
+
+
+def grafana_charge_url(grafana_url, charge_id):
+    """Address of TeslaMate's Charge Details dashboard for one charge, on the same Grafana as the saved dashboard link
+    (Settings). None without either. The dashboard is TeslaMate's, so it exists only where TeslaMate's dashboards do."""
+    if not grafana_url or not charge_id:
+        return None
+    base = grafana_url.split("/d/")[0].rstrip("/")
+    return f"{base}/d/{TESLAMATE_CHARGE_DASHBOARD}?orgId=1&var-charge_id={int(charge_id)}"
 
 
 def default_urls(env=os.environ):
@@ -570,7 +580,7 @@ def add_category(conn, name):
 _SELECT = """
     SELECT e.id, e.car_id, c.name AS car_name, e.category_id, cat.name AS category,
            cat.kind, e.occurred_at, e.amount, e.odometer_km, e.vendor, e.notes,
-           e.invoice_url, e.invoice_path, e.packaged, e.period_start, e.period_end,
+           e.invoice_url, e.invoice_path, e.teslamate_charge_id, e.packaged, e.period_start, e.period_end,
            e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, cat.has_period, cat.has_litres,
            e.litres, e.full_tank, e.missed_fill, e.unit_price, e.latitude, e.longitude, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
            ff.tank_litres AS fuel_tank_litres, ff.l_per_100km AS fuel_l_per_100km, ff.price_per_litre,

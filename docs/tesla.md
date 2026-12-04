@@ -12,6 +12,13 @@ Nothing is sent to a car, and Tesla's account is never written to.
 
 <!-- screenshot: tesla-page - The Tesla invoices and service history page with an app saved and Tesla connected, showing what has been brought in -->
 
+## Finding what was brought in
+
+The **Charging sessions** line on the Tesla page has a **View the expenses** link: the All expenses page, showing only
+what the sync created (charging sessions and service visits). A charging expense that matched a TeslaMate charge has a
+**Charge** link beside its invoice, which opens that charge in TeslaMate's *Charge Details* dashboard. It uses the Grafana
+address saved in Settings (everything before `/d/`), so it works where TeslaMate's own dashboards are on that Grafana.
+
 ## What happens to a charge
 
 Each run starts by asking Tesla which vehicles are on the account and matching each to a car by VIN. A vehicle goes to
