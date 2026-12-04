@@ -1711,3 +1711,10 @@ ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS registered_at tim
 -- are found from it on OpenStreetMap, for the Fuel dashboard's map.
 ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS place text
     CHECK (place IS NULL OR char_length(place) BETWEEN 1 AND 300);
+
+-- When a Tesla charge's invoice was last read for the GST-inclusive total and the full address (the sync puts right
+-- a charge brought in before it did that, once).
+ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS checked_at timestamptz;
+-- What the Tesla page's check corrected: the amount the sync first kept (before GST) and when it was put right.
+ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS corrected_from numeric(12, 2);
+ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS corrected_at timestamptz;

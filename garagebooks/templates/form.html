@@ -254,7 +254,8 @@
   </div>
   {% endif %}
 
-  {% set charge = charge_id|charge_link(grafana_url, charge_car, charge_when) if charge_id else None %}
+  {% set charge = charge_id|charge_link(grafana_url, charge_car, charge_when, charge_end) if charge_id else None %}
+  {% if charge_check %}<p class="charge-check {{ charge_check.state }}" role="status">{{ charge_check.text }}</p>{% endif %}
   {% if charge %}<p><a href="{{ charge }}" target="_blank" rel="noopener noreferrer">This charge in TeslaMate's Grafana ↗</a></p>{% endif %}
   <label>Notes <textarea name="notes" rows="3" maxlength="2000">{{ values.notes }}</textarea>{{ err('notes') }}</label>
 

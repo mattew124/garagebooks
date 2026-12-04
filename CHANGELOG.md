@@ -7,6 +7,16 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Tesla charging: GST, the full address and the right times.** A charge's amount is Tesla's `totalDue`, which
+  includes the GST and equals the invoice's *Total Amount* (the app read `netDue`, which is before GST), and its Location is the full address the invoice prints, both in the Tesla sync
+  and when importing a charging invoice. Charges synced before are **not** changed by the sync: the Tesla page offers
+  one **Check them against their invoices** press, which corrects each (the expense, its note, and TeslaMate's cost
+  where it is still what the sync set) and keeps what it was corrected from. Every Tesla expense now shows the invoice's
+  figure beside TeslaMate's cost (*Invoice $24.50 · TeslaMate $24.50 ✓*, or flagged when they differ). The **Charge**
+  link now spans the charge's own start and end in TeslaMate. The litres, $/L and tank fields on the Add and edit pages
+  showed under every category; they now show only for a category that records litres. **Restricted database role:**
+  re-run `scripts/provision-db.sh` so the role may also read `charging_processes.end_date`; without it the link
+  falls back to a window from the start.
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and

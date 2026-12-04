@@ -496,6 +496,9 @@ td .muted { color: var(--muted); }
 /* Cost after tax: what a packaged expense costs, small beside its invoice amount. */
 /* Wraps rather than being cut off: the list's columns have fixed widths. */
 small.fuel-note { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+small.charge-check { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+small.charge-check.differs, p.charge-check.differs { color: var(--bad, #b3261e); font-weight: 600; }
+p.charge-check { margin: 0; font-size: .9rem; color: var(--muted); }
 small.fuel-note.economy { font-weight: 600; color: inherit; }
 .fuel-summary { margin: 0; display: grid; gap: .25rem; }
 .fuel-summary:empty { display: none; }
@@ -503,7 +506,7 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 #after-tax-total small { text-transform: none; letter-spacing: 0; }
 
 /* Fields shown only for some categories (period, GST, service items, car details): `hidden` must win over their layout. */
-#period-fields[hidden], #gst-field[hidden], #service-fields[hidden], [data-period-fields][hidden], [data-gst-fields][hidden],
+#period-fields[hidden], #gst-field[hidden], #service-fields[hidden], #litres-fields[hidden], #fuel-after[hidden], [data-period-fields][hidden], [data-gst-fields][hidden],
 [data-service-fields][hidden] { display: none; }
 .service-items { border: 0; padding: 0; margin: .25rem 0; }
 .service-items label.inline { display: inline-flex; margin-right: .6rem; }

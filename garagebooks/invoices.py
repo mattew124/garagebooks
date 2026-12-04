@@ -876,3 +876,47 @@ def place_in_filename(name, charging=False):
     if not dash or not head or not head[0].isalpha() or "-" in head or not place:
         return None
     return place[:300]
+
+
+# ---- a Tesla charging invoice: where it was, and what it cost with GST -------------------------------------------
+
+LOCATION_HEADING = "charging location"
+_COUNTRY_SUFFIX = ", AU"
+
+
+def _street_first(street):
+    """Tesla prints a street as "Example Highway 253"; a map finds "253 Example Highway". Only a trailing house
+    number is moved: a street without one is used as printed."""
+    name, _, number = street.rpartition(" ")
+    return f"{number} {name}" if name and number[:1].isdigit() and len(number) <= 6 else street
+
+
+def _charging_location(text):
+    """The "Charging Location" block of a Tesla invoice (the site's name, its street, then "2450 Suburb State, AU"),
+    read from the column the heading sits in -> "253 Example Highway, Suburb State 2450", or None when the block is
+    missing or has no street and suburb."""
+    lines = (text or "").replace("\r\n", "\n").split("\n")
+    for i, line in enumerate(lines):
+        column = line.lower().find(LOCATION_HEADING)
+        if column < 0:
+            continue
+        block = []
+        for below in lines[i + 1:i + 6]:
+            cell = below[column:].strip() if column and len(below) > column else below.strip() if not column else ""
+            if not cell or cell.upper().startswith("S/N"):
+                break
+            block.append(cell)
+        if len(block) < 3:
+            return None
+        street, locality = _street_first(block[1]), block[2].removesuffix(_COUNTRY_SUFFIX)
+        postcode, _, rest = locality.partition(" ")
+        if postcode.isdigit() and rest:
+            locality = f"{rest} {postcode}"
+        return f"{street}, {locality}"[:300]
+    return None
+
+
+def charging_details(text):
+    """What a Tesla charging invoice says -> {location, total}: where the charge was (the full address) and the Total
+    Amount, which includes the GST (the table above it is before GST). Either is None when the text doesn't give it."""
+    return {"location": _charging_location(text), "total": _amount(text or "", "max")}
