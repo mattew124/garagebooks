@@ -367,7 +367,7 @@ def test_a_charge_becomes_an_expense_with_its_invoice(admin, car):
     up = kept(admin)
     sync(admin, FakeTesla([session()]), up)
     e = admin.execute("SELECT * FROM garagebooks.expense").fetchone()
-    assert e["amount"] == Decimal("12.50") and e["vendor"] == "Tesla" and "Example Supercharger" in e["notes"] and e["invoice_path"] == "/Charging/1.pdf"
+    assert e["amount"] == Decimal("12.50") and e["vendor"] == "Tesla" and e["place"] == "Example Supercharger" and e["invoice_path"] == "/Charging/1.pdf"
     assert e["category_id"] == category_id(admin, "Charging") and "30.500 kWh" in e["notes"] and "1234567" in e["notes"]
     assert up.calls[0][4] == PDF and up.calls[0][2] == "Tesla"
     link = admin.execute("SELECT * FROM garagebooks.tesla_charge").fetchone()
@@ -667,6 +667,38 @@ def test_a_412_on_the_vehicle_list_doesnt_stop_charging_from_syncing(web, admin,
     assert b"1 new charges" in page.data and b"refused its vehicle list" in page.data
 
 
+def test_a_charges_site_is_its_location_found_on_openstreetmap(admin, car):
+    asked = []
+
+    def locate(text):
+        asked.append(text)
+        return Decimal("-26.567000"), Decimal("152.950000")
+    tesla.sync_charging(admin, fleet(FakeTesla([session()])), "NA", "access", kept(admin), NO_TESLAMATE, True, locate=locate)
+    e = admin.execute("SELECT vendor, place, latitude, longitude FROM garagebooks.expense").fetchone()
+    assert e == {"vendor": "Tesla", "place": "Example Supercharger", "latitude": Decimal("-26.567000"), "longitude": Decimal("152.950000")}
+    assert asked == ["Example Supercharger"]
+
+
+def test_a_site_that_isnt_found_is_still_the_location(admin, car):
+    tesla.sync_charging(admin, fleet(FakeTesla([session()])), "NA", "access", kept(admin), NO_TESLAMATE, True, locate=lambda t: None)
+    e = admin.execute("SELECT place, latitude FROM garagebooks.expense").fetchone()
+    assert e == {"place": "Example Supercharger", "latitude": None}
+    sync(admin, FakeTesla([session(sid=222, start="2026-11-25T10:00:00+10:00", total=20.0)]), kept(admin))                      # and with no lookup at all
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense WHERE place = 'Example Supercharger'").fetchone()["n"] == 2
+
+
+def test_charges_brought_in_earlier_get_their_location_and_vendor_put_right(admin, car):
+    """Before, the site name was the vendor. Only an expense still showing exactly that is changed."""
+    sync(admin, FakeTesla([session(), session(sid=222, start="2026-11-25T10:00:00+10:00", total=20.0)]), kept(admin))
+    admin.execute("UPDATE garagebooks.expense SET vendor = 'Example Supercharger', place = NULL")
+    admin.execute("UPDATE garagebooks.expense SET vendor = 'My own name' WHERE id = (SELECT min(id) FROM garagebooks.expense)")
+    tesla.sync_charging(admin, fleet(FakeTesla([session(), session(sid=222, start="2026-11-25T10:00:00+10:00", total=20.0)])), "NA", "access", kept(admin), NO_TESLAMATE, True,
+                        locate=lambda t: (Decimal("-26.5"), Decimal("152.9")))
+    rows = admin.execute("SELECT vendor, place, latitude FROM garagebooks.expense ORDER BY id").fetchall()
+    assert rows == [{"vendor": "My own name", "place": "Example Supercharger", "latitude": Decimal("-26.500000")},
+                    {"vendor": "Tesla", "place": "Example Supercharger", "latitude": Decimal("-26.500000")}]
+
+
 def test_the_tesla_page_links_to_the_expenses_it_brought_in(web, admin, car):
     client, _ = web
     admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor) VALUES (1, %s, %s, 9.00, 'Plain Garage')",
@@ -681,11 +713,17 @@ def test_the_tesla_page_links_to_the_expenses_it_brought_in(web, admin, car):
 
 
 def test_grafana_charge_link_is_built_from_the_dashboard_setting():
+    """TeslaMate's Charge Details dashboard (uid BHhxFeZRz, read from TeslaMate's own source): its charge variable is
+    charging_process_id, and it needs the car and a time range round the charge (it opens on the last 12 hours)."""
     from garagebooks import db
-    want = "https://example.com/grafana/d/BHhxFeZRz/charge-details?orgId=1&var-charge_id=42"
-    assert db.grafana_charge_url("https://example.com/grafana/d/garagebooks-tco", 42) == want
-    assert db.grafana_charge_url("https://example.com/grafana/", 42) == want
-    assert db.grafana_charge_url(None, 42) is None and db.grafana_charge_url("https://example.com/grafana/", None) is None
+    when = datetime(2026, 3, 13, 1, 0, tzinfo=UTC)
+    want = ("https://example.com/grafana/d/BHhxFeZRz/charge-details?orgId=1&from=1773360000000&to=1773406800000"
+            "&var-car_id=7&var-charging_process_id=42")
+    assert db.grafana_charge_url("https://example.com/grafana/d/garagebooks-tco", 42, 7, when) == want
+    assert db.grafana_charge_url("https://example.com/grafana/", 42, 7, when) == want
+    assert db.grafana_charge_url("https://example.com/grafana/", 42, None, when).endswith("&var-charging_process_id=42")
+    assert "var-car_id" not in db.grafana_charge_url("https://example.com/grafana/", 42, None, when)
+    assert db.grafana_charge_url(None, 42, 7, when) is None and db.grafana_charge_url("https://example.com/grafana/", None, 7, when) is None
 
 
 def test_an_expense_matched_to_a_teslamate_charge_links_to_it_in_grafana(web, admin, car):
@@ -696,17 +734,17 @@ def test_an_expense_matched_to_a_teslamate_charge_links_to_it_in_grafana(web, ad
     assert "charge-details" not in client.get("/").get_data(as_text=True)          # no Grafana address saved
     admin.execute("UPDATE garagebooks.setting SET grafana_url = 'https://example.com/grafana/d/garagebooks-tco'")
     page = client.get("/").get_data(as_text=True)
-    assert 'href="https://example.com/grafana/d/BHhxFeZRz/charge-details?orgId=1&amp;var-charge_id=42"' in page
+    assert "/d/BHhxFeZRz/charge-details?orgId=1&amp;from=" in page and "&amp;var-charging_process_id=42" in page
     eid = admin.execute("SELECT id FROM garagebooks.expense WHERE teslamate_charge_id = 42").fetchone()["id"]
-    assert "var-charge_id=42" in client.get(f"/{eid}/edit").get_data(as_text=True)
+    assert "var-charging_process_id=42" in client.get(f"/{eid}/edit").get_data(as_text=True)
 
 
 def test_a_synced_charge_shows_no_fuel_fields_and_keeps_the_site_out_of_the_vendor(web, admin, car):
     client, _ = web
     connect_tesla(client)
     assert b"1 new charges" in client.post("/tesla/sync", headers=ORIGIN).data
-    row = admin.execute("SELECT id, vendor, notes FROM garagebooks.expense").fetchone()
-    assert row["vendor"] == "Tesla" and "Example Supercharger" in row["notes"]
+    row = admin.execute("SELECT id, vendor, place FROM garagebooks.expense").fetchone()
+    assert row["vendor"] == "Tesla" and row["place"] == "Example Supercharger"
     page = client.get(f"/{row['id']}/edit").get_data(as_text=True)
     assert 'id="litres-fields"' in page and re.search(r'id="litres-fields"[^>]*hidden', page)
     assert re.search(r'id="fuel-after"[^>]*hidden', page)

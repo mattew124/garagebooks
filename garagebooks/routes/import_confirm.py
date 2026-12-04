@@ -41,7 +41,7 @@ def _form_row(n):
     services = request.form.getlist(f"service_item_{n}")
     return import_row(n, include=bool(f("include")), skip=bool(f("skip")), rename=bool(f("rename")),
                       action=f("action") or "new", date=f("date"), category_id=f("category_id"),
-                      vendor=f("vendor"), amount=f("amount"), odometer_km=f("odometer_km"),
+                      vendor=f("vendor"), location=f("location"), amount=f("amount"), odometer_km=f("odometer_km"),
                       notes=f("notes"), period_start=f("period_start"), period_end=f("period_end"),
                       services=services, gst_amount=f("gst_amount"),
                       wheels=request.form.getlist(f"wheels_{n}"),
@@ -71,7 +71,7 @@ def _new_expense(ctx, row, n, car, car_id, ref_field, look):
     values, row_errors = validation.parse_expense_form({
         "car_id": car_id, "category_id": row["category_id"], "date": row["date"], "time": "12:00",
         "amount": row["amount"], "odometer_km": row["odometer_km"], "vendor": row["vendor"],
-        "notes": row["notes"], "period_start": row["period_start"] if dated else "",
+        "location": row["location"], "notes": row["notes"], "period_start": row["period_start"] if dated else "",
         "period_end": row["period_end"] if dated else "",
         "gst_amount": row["gst_amount"], "card_payment_ref": row["card_payment_ref"],
         "bpay_biller_code": row["bpay_biller_code"], "bpay_ref": row["bpay_ref"],

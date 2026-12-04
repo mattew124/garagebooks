@@ -226,16 +226,12 @@ def test_delete_can_be_cancelled(shop, admin):
 
 
 def test_fuel_receipt(shop, admin):
-    """A service station receipt fills the Add form, litres and price sit before the odometer, Use my location fills
-    the location (the browser's position is faked), and all of it is kept."""
+    """A service station receipt fills the Add form, litres and price sit before the odometer, the Location is typed
+    (coordinates here, so nothing is looked up), and all of it is kept."""
     page = shop
     receipt = readable_pdf("SHELL PUMP #1 PREMIUM 95) Tj 0 -30 Td (40.00L @ $2.000/L 80.00) Tj 0 -30 Td (TOTAL $77.00) "
                            "Tj 0 -30 Td (05/03/26 07:45")
     pdf = [{"name": "receipt.pdf", "mimeType": "application/pdf", "buffer": receipt}]
-    page.add_init_script(
-        "Object.defineProperty(window, 'isSecureContext', {get: () => true});"
-        "Object.defineProperty(navigator, 'geolocation', {value: {getCurrentPosition: (ok) =>"
-        " ok({coords: {latitude: -30.123456, longitude: 150.654321, accuracy: 8}})}});")
     try:
         page.goto(page.base + "/new")
         # An electric car doesn't take fuel: the category stays unchosen.
@@ -252,14 +248,13 @@ def test_fuel_receipt(shop, admin):
         expect(page.locator("input[name=date]")).to_have_value("2026-03-05")
         expect(page.locator("input[name=time]")).to_have_value("07:45")
         expect(page.locator("select[name=category_id] option:checked")).to_have_text("Fuel")
-        # This receipt has no address, so nothing is looked up and the current location is offered instead.
-        expect(page.locator("#location-hint")).to_contain_text("Use my location")
+        # This receipt has no address, so nothing is looked up and the person is asked to type the place.
+        expect(page.locator("#location-hint")).to_contain_text("type the station")
 
         def top(name):
             return page.locator(f"input[name={name}]").bounding_box()["y"]
         assert top("litres") < top("odometer_km") < top("location")
-        page.click("#use-location")
-        expect(page.locator("input[name=location]")).to_have_value("-30.123456, 150.654321")
+        page.fill("input[name=location]", "-30.123456, 150.654321")
         page.fill("input[name=odometer_km]", "90000")
         expect(page.locator("#fuel-summary")).not_to_be_empty()
         page.fill("input[name=vendor]", "Example Fuel Stop")

@@ -508,7 +508,7 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 .service-items { border: 0; padding: 0; margin: .25rem 0; }
 .service-items label.inline { display: inline-flex; margin-right: .6rem; }
 .payment-refs { margin-top: .5rem; }
-.period-note, .service-note { display: block; color: var(--muted, #667); }
+.period-note, .service-note, .place-note { display: block; color: var(--muted, #667); }
 
 /* The import row's Notes cell holds several fields (notes, period, and more further up the stack): one block that
    stacks them full width, also on a phone where the row is a tile and its cells are flex rows. */

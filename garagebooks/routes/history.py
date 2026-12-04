@@ -23,7 +23,7 @@ history_fields = {
                 ("amount", "Amount"), ("odometer_km", "Odometer"), ("wheels", "Wheels"), ("vendor", "Vendor"), ("notes", "Notes"),
                 ("invoice_url", "Invoice link"), ("invoice_path", "Invoice file"), ("packaged", "Paid from"),
                 ("period_start", "Period start"), ("period_end", "Period end"), ("gst_amount", "GST"),
-                ("litres", "Litres"), ("unit_price", "Price per litre"), ("latitude", "Latitude"), ("longitude", "Longitude"), ("full_tank", "Filled the tank"), ("missed_fill", "Missed a fuel-up")),
+                ("litres", "Litres"), ("unit_price", "Price per litre"), ("place", "Location"), ("latitude", "Latitude"), ("longitude", "Longitude"), ("full_tank", "Filled the tank"), ("missed_fill", "Missed a fuel-up")),
     "category": (("name", "Name"), ("kind", "Kind"), ("sort_order", "Sort order"),
                  ("upload_folder", "Invoice subfolder"), ("gst_free", "GST only partly applies"), ("has_period", "Has a period"),
                  ("has_litres", "Records litres")),

@@ -31,7 +31,7 @@ vehicle that matches no car is reported in the job's message on the Jobs page an
 
 1. downloads the invoice PDF and keeps it in the car's invoice folder, if the car has one (without a folder the
    expense is still made, without the file);
-2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the vendor Tesla, the session's time, invoice, and its site and kWh in the notes. An expense you already
+2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the vendor Tesla, the session's time, invoice, its site as the Location and its kWh in the notes. An expense you already
    entered for the same amount within a day gets the invoice instead of a twin;
 3. if the car is tracked by TeslaMate and **Set the cost in TeslaMate** is on, finds TeslaMate's charge that started
    within 20 minutes of Tesla's, and sets its cost to the invoiced amount. TeslaMate's charge then carries the cost, so

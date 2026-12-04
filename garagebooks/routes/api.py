@@ -91,13 +91,11 @@ def api_prefill(ctx):
     if guess["time"] or guess["litres"] is not None:
         place = ctx.stations.find(invoices.station_queries(text + again))
         if place:
-            location = place["location"]
-            location_note = (f"Looked up from the receipt's address, {place['query']}"
-                             f"{'' if place['exact'] else ' (the street, not the exact spot)'}. "
-                             "Map data © OpenStreetMap contributors.")
+            location = place["query"]
+            location_note = (f"From the receipt's address{'' if place['exact'] else ' (the street, not the exact spot)'}. "
+                             "Map data © OpenStreetMap contributors. ")
         else:
-            location_note = ("The receipt's address wasn't looked up or found. At the pump, press Use my location; "
-                             "otherwise paste the coordinates.")
+            location_note = "The receipt's address wasn't looked up or found: type the station's town or address. "
     have, missing = docinfo.found(guess)
     ctx.log.debug("prefill file=%s bytes=%d sha256=%s found=%s missing=%s ms=%d", docinfo.quote(filename), len(pdf),
               docinfo.sha12(pdf), have, missing, timer.ms)

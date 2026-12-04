@@ -148,12 +148,6 @@ def test_the_location_is_kept_shown_again_on_edit_and_can_be_cleared(client, adm
     assert stored(admin)["latitude"] is None and stored(admin)["longitude"] is None
 
 
-@pytest.mark.parametrize("bad", ["-30.1", "91, 10", "10, 181", "here", "nan, 1"])
-def test_a_location_must_be_latitude_and_longitude(client, admin, ute, bad):
-    resp = post(admin, client, location=bad)
-    assert resp.status_code == 400 and "latitude" in resp.data.decode()
-
-
 def test_the_fuel_dashboard_has_a_heat_map_of_where_fuel_was_bought(admin, ute):
     panels = json.loads((dashboard.SOURCE.parent / "fuel.json").read_text())["panels"]
     heat = [p for p in panels if p["type"] == "geomap"]

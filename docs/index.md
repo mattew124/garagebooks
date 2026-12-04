@@ -132,12 +132,12 @@ figures and the Fuel dashboard's price chart then show for that fill-up (without
 Leave the litres blank and they're worked out from the amount and the price. After a discount that gives too few
 litres, so enter the litres from the receipt instead.
 
-**Location** is optional too, and draws the heat map on the Fuel dashboard. When you choose a fuel receipt, the
-station's address on it is looked up on [OpenStreetMap](https://www.openstreetmap.org/copyright) and the
-location is filled in, with a note of the address used (see [Address lookup](reference.md#address-lookup)). If
-the receipt has no address that can be read and found, press **Use my location** while you're at the pump and
-allow it (browsers only offer this over HTTPS). It records where you are *now*, so if you're adding the receipt
-later, paste the station's `latitude, longitude` from a map app instead.
+**Location** is optional, on every expense: type a place or an address (*Exampleton, QLD*, or a street address). When
+you save, it is found on [OpenStreetMap](https://www.openstreetmap.org/copyright) so it can be drawn on a map (the Fuel
+dashboard's heat map uses the fill-ups that have one); if it isn't found, the expense is still saved with the place as
+typed. When you choose a fuel receipt, the station's address on it is filled in for you. Tesla charging sessions have
+their site as the location. Coordinates pasted from a map app are kept as they are. See
+[Address lookup](reference.md#address-lookup).
 
 Fuel entered before litres existed keeps counting in the totals; add the litres by editing it. The
 [Fuel dashboard](dashboard.md#fuel-dashboard) charts all of this.

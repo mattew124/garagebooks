@@ -352,7 +352,7 @@ def test_settings_lists_the_scheduled_jobs(page, demo, live_server):
     assert section.locator("h2").text_content() == "Scheduled jobs", section.locator("h2").text_content()
     assert section.locator("#jobs-where").inner_text().strip(), "it says where the jobs run"
     names = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.job)")
-    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "tesla_charging", "tesla_service", "teslamate"], names
+    assert names == ["ato_rates", "dashboard", "mail", "notifications", "onedrive_folders", "places", "tesla_charging", "tesla_service", "teslamate"], names
     states = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.state)")
     assert set(states) <= {"never", "ok", "failed", "running"}, states
     assert "every hour" in section.locator('li[data-job="teslamate"]').inner_text()

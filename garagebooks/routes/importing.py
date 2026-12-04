@@ -120,7 +120,7 @@ def render_browse(ctx, store, car, folder_id, error=None, status=200):
 def import_row(n, **fields):
     return {"n": n, "include": False, "skip": False, "date": "", "category_id": "", "vendor": "",
             "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
-            "note": "", "id": "", "attach": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
+            "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
             "car_body_type": "", "car_make": "", "car_model": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "lease": None,
             "candidates": [], "action": "new", **fields}
@@ -324,6 +324,8 @@ def read_file(ctx, store, car, imp, n, f):
             car=car["name"], amount=guess["amount"])
         row["new_name"] = "" if target == f["name"] else target
     # What was proposed, sent back with the form so confirming can tell what the owner changed.
+    if guessed and guessed["kind"] == "energy" and not guessed["has_litres"]:       # a charging invoice's file name says where
+        row["location"] = invoices.place_in_filename(f["name"], charging=True) or ""
     row["guess"] = {k: row[k] for k in LEARN_FIELDS}
     return row
 

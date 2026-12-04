@@ -1005,22 +1005,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (litresFields) {
     const summary = document.getElementById("fuel-summary");
     const fuelAfter = document.getElementById("fuel-after");
-    // Where the fuel was bought: the browser's position, only when asked for (it needs HTTPS and a yes).
-    const useLocation = document.getElementById("use-location");
-    const locationHint = document.getElementById("location-hint");
-    if (navigator.geolocation && window.isSecureContext) {
-      useLocation.hidden = false;
-      useLocation.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        locationHint.textContent = "Finding where you are…";
-        navigator.geolocation.getCurrentPosition((at) => {
-          form.elements.location.value = at.coords.latitude.toFixed(6) + ", " + at.coords.longitude.toFixed(6);
-          locationHint.textContent = `Filled in, to within about ${Math.round(at.coords.accuracy)} m.`;
-        }, () => {
-          locationHint.textContent = "Your location couldn't be read. Allow it for this site, or paste the coordinates.";
-        }, { enableHighAccuracy: true, timeout: 15000 });
-      });
-    }
     const editing = /\/(\d+)\/edit\/?$/.exec(window.location.pathname);
     let pending = 0;
     const show = (lines) => {
@@ -1058,7 +1042,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     form.elements.category_id.addEventListener("change", () => {
       const chosen = form.elements.category_id.selectedOptions[0];
-      const kept = ["litres", "unit_price", "location"].some((name) => form.elements[name].value);
+      const kept = ["litres", "unit_price"].some((name) => form.elements[name].value);
       litresFields.hidden = fuelAfter.hidden = !((chosen && chosen.dataset.litres === "1") || kept);
       soon();
     });
