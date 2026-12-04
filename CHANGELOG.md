@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Tesla: charging invoices no longer wait on Tesla's vehicle list.** Tesla can answer *412* to that request for an
+  app that isn't registered while the charging history still works. The sync now matches cars by the VINs TeslaMate has
+  when the list is refused, and says so beside the result. Upgrade: pull the new image.
+
 - **Tesla: a 412 now names the endpoint that returned it, and `LOG_LEVEL=debug` logs every Tesla call** (method, path,
   status, size and Tesla's short reason; never tokens, queries or bodies). A failure matching vehicles by VIN no longer
   stops charging or service history from syncing: it is reported beside the result. Upgrade: pull the new image.

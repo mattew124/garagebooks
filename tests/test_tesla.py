@@ -645,12 +645,25 @@ def test_the_sync_button_finds_the_car_by_teslamates_vin_when_none_is_stored(web
     assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
 
 
+@pytest.mark.teslamate
+def test_when_tesla_refuses_the_vehicle_list_cars_are_linked_from_teslamates_vin(web, admin):
+    """/api/1/vehicles can answer 412 while the charging history works (the CLI never calls it)."""
+    client, fake = web
+    fake.fail["/api/1/vehicles"] = 412
+    admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
+    admin.execute("UPDATE garagebooks.car SET vin = NULL WHERE id = 1")
+    connect_tesla(client)
+    page = client.post("/tesla/sync", headers=ORIGIN)
+    assert b"1 new charges" in page.data and b"1 cars matched by VIN" in page.data
+    assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
+
+
 def test_a_412_on_the_vehicle_list_doesnt_stop_charging_from_syncing(web, admin, car):
     client, fake = web
     fake.fail["/api/1/vehicles"] = 412
     connect_tesla(client)
     page = client.post("/tesla/sync", headers=ORIGIN)
-    assert b"1 new charges" in page.data and b"/api/1/vehicles" in page.data
+    assert b"1 new charges" in page.data and b"refused its vehicle list" in page.data
 
 
 def test_register_on_the_page_saves_the_domain_and_clears_the_412(web, admin, car):
