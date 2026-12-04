@@ -67,6 +67,8 @@ jobs:
           python-version: "3.15"
       - run: pip install -r requirements-dev.txt
       - run: playwright install --with-deps chromium
+      # The app reads an uploaded PDF with poppler's pdftotext (the Dockerfile installs it too); the PDF steps need it.
+      - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Browser tests
         run: pytest -m e2e tests/e2e -q -n auto --tracing retain-on-failure --screenshot only-on-failure --output test-results
         env:
