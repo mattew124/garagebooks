@@ -122,9 +122,11 @@ shows L/100 km of the tank. The expense list shows the same under the amount and
 
 **From the receipt.** Choose a scan or PDF of a service station's receipt on the Add page and it fills in the
 date and time, the fuel category, the station's brand, the amount you paid, the litres and the pump's price per
-litre. A scan is read with OCR, which makes mistakes: the litres and price are only filled in when they multiply
-out to an amount printed on the receipt, otherwise they're left blank for you to type. Check everything before
-saving. The receipt has no odometer, so enter that yourself. A PDF is needed, so save a photo as a PDF first (a
+litre. While it reads, a box under the file says so and counts the seconds, and **Save** waits for it; then the
+box lists what it filled in. A scan is read with OCR, usually in a few seconds, and OCR makes mistakes: the litres
+and price are only filled in when they multiply out to an amount printed on the receipt, otherwise they're left
+blank for you to type. When a receipt prints no total, the amount is the one its card payment lines agree on.
+Check everything before saving. The receipt has no odometer, so enter that yourself. A PDF is needed, so save a photo as a PDF first (a
 phone's document scanner does this). Importing receipts from storage doesn't record litres: add them by editing.
 
 **$/L** is optional. Enter the pump's price, before any discount: it's the price the list's

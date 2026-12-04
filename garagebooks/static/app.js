@@ -1050,9 +1050,23 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fillButton) fillButton.addEventListener("click", () => setTimeout(soon, 1500));
     refresh();
   }
-  // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it.
+  // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it. A scan can take
+  // seconds: until then the hint is a box with a spinner and the seconds so far, and Save waits, so a half-filled
+  // form isn't saved. The seconds are hidden from screen readers, which would otherwise announce every tick.
   async function prefillFrom(body) {
+    const saves = [...form.querySelectorAll("button[type=submit]")].map((b) => [b, b.disabled]);
+    const started = Date.now();
+    const elapsed = document.createElement("span");
+    elapsed.className = "elapsed";
+    elapsed.setAttribute("aria-hidden", "true");
+    const tick = setInterval(() => { elapsed.textContent = ` ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+    let outcome = "failed";
+    prefillHint.classList.remove("done", "failed");
+    prefillHint.classList.add("reading");
     prefillHint.textContent = "Reading the invoice…";
+    prefillHint.append(elapsed);
+    form.setAttribute("aria-busy", "true");
+    saves.forEach(([b]) => { b.disabled = true; });
     try {
       const res = await fetch(form.dataset.prefillUrl, { method: "POST", body });
       const data = await res.json();
@@ -1098,8 +1112,14 @@ document.addEventListener("DOMContentLoaded", () => {
         ? "Filled from the invoice: " + filled.join(", ") + ". Check them before saving."
         : "Couldn't read anything from that PDF; fill the fields in.";
       if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
+      if (filled.length) outcome = "done";
     } catch (e) {
       prefillHint.textContent = "Couldn't read the invoice.";
+    } finally {
+      clearInterval(tick);
+      prefillHint.classList.replace("reading", outcome);
+      form.removeAttribute("aria-busy");
+      saves.forEach(([b, was]) => { b.disabled = was; });
     }
   }
   if (pdfInput && prefillHint && form.dataset.prefillUrl) {

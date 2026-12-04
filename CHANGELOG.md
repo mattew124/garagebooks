@@ -7,6 +7,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Scanned receipts are read in seconds, and more of them is read.** A scan was rendered as a compressed image
+  three times over, which took about a minute for a phone's long receipt scan; it now takes a few seconds. Fuel
+  receipts that print the price before `$/L` (`40.00L @ 2.000 $/L`), the total as `SALE TOTAL` or only on the card
+  slip (`EFTPOS`, `SALE AUD`), and dates with a two-digit year or as `Date: 05/12/26 Time: 5:45 PM` or
+  `DEC 05,26 17:45` now fill in the amount, date, time, litres and price per litre. While a PDF is read on the
+  Add page, a box says so with the seconds so far, and **Save** waits for it.
 - **Tesla charging: GST, the full address and the right times.** A charge's amount is Tesla's `totalDue`, which
   includes the GST and equals the invoice's *Total Amount* (the app read `netDue`, which is before GST), and its Location is the full address the invoice prints, both in the Tesla sync
   and when importing a charging invoice. Charges synced before are **not** changed by the sync: the Tesla page offers
