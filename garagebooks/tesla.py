@@ -93,6 +93,11 @@ def http(method, url, data=None, headers=None, timeout=60):
         raise TeslaError(f"Couldn't reach Tesla: {type(exc).__name__}") from None
 
 
+def _log_call(method, path, status, body, note=""):
+    size = len(body) if isinstance(body, bytes | str) else 0
+    log.debug("Tesla API: %s %s%s -> %s (%d bytes)", method, path, f" ({note})" if note else "", status, size)
+
+
 def _json(body):
     try:
         return json.loads(body or b"{}")
@@ -139,22 +144,18 @@ class Fleet:
                                                 "prompt": "login", "require_requested_scopes": "true",
                                                 "prompt_missing_scopes": "true"})
 
-    def _send(self, method, url, data=None, headers=None, timeout=60, note=""):
-        """Every call to Tesla goes through here, so each is logged at debug: method, path, status, size and, when
-        Tesla refuses, see `get`. Never the query, the headers, the body or any token (see logs.py)."""
-        path = urlparse(url).path
+    def _send(self, method, url, data=None, headers=None, timeout=60):
+        """Every call to the Fleet API goes through here, so each is logged at debug: method, path, status and size
+        (Tesla's reason for a refusal is logged by `get`). Never the query, the headers, the body or any token."""
         status, body = self.transport(method, url, data, headers, timeout)
-        size = len(body) if isinstance(body, bytes | str) else 0
-        log.debug("Tesla API: %s %s%s -> %s (%d bytes)", method, path, f" ({note})" if note else "", status, size)
+        _log_call(method, urlparse(url).path, status, body)
         return status, body
 
-    def _token(self, form):
-        # the note names the grant and audience from fixed lists, never a value copied out of the form (it holds the secret)
-        grant = next((g for g in ("authorization_code", "refresh_token", "client_credentials") if g == form.get("grant_type")), "?")
-        audience = next((h for h in API_HOSTS.values() if h == form.get("audience")), "none")
-        note = f"grant_type={grant} audience={audience}"
-        status, body = self._send("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
-                                  {"Content-Type": "application/x-www-form-urlencoded"}, note=note)
+    def _token(self, form, note):
+        # `note` is written by the caller (grant and audience only), never built from the form, which holds the secret
+        status, body = self.transport("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
+                                      {"Content-Type": "application/x-www-form-urlencoded"})
+        _log_call("POST", "/oauth2/v3/" + "token", status, body, note)
         got = _json(body) if isinstance(body, bytes | str) else body
         if status != 200 or not got.get("access_token"):
             if form.get("grant_type") == "refresh_token" and status in (400, 401):
@@ -165,7 +166,8 @@ class Fleet:
     def partner_token(self, client_id, client_secret, region):
         """A token for the app itself (client credentials), which registering needs."""
         return self._token({"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
-                            "audience": API_HOSTS[region], "scope": "openid vehicle_device_data vehicle_charging_cmds"})["access_token"]
+                            "audience": API_HOSTS[region], "scope": "openid vehicle_device_data vehicle_charging_cmds"},
+                           f"grant_type=client_credentials audience={API_HOSTS[region]}")["access_token"]
 
     def register(self, region, partner_token, domain):
         """Register the app in a region (POST /api/1/partner_accounts): Tesla fetches the public key from
@@ -182,10 +184,12 @@ class Fleet:
 
     def redeem_code(self, client_id, client_secret, code, redirect_uri, region):
         return self._token({"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret,
-                            "code": code, "redirect_uri": redirect_uri, "audience": API_HOSTS[region]})
+                            "code": code, "redirect_uri": redirect_uri, "audience": API_HOSTS[region]},
+                           f"grant_type=authorization_code audience={API_HOSTS[region]}")
 
     def refresh(self, client_id, refresh_token):
-        return self._token({"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh_token})
+        return self._token({"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh_token},
+                           "grant_type=refresh_token audience=none")
 
     # ---- the API --------------------------------------------------------------------
 
