@@ -402,7 +402,14 @@ def link_vehicles(conn, client, region, token, teslamate):
     by name or model. -> (cars given a VIN, notes on what couldn't be matched)."""
     theirs = _teslamate_vins(conn, teslamate)
     linked, notes = 0, []
-    for v in client.vehicles(region, token):
+    try:
+        vehicles = client.vehicles(region, token)
+    except NotRegistered:
+        # Tesla can refuse the vehicle list (it needs the app registered) while the charging history still works,
+        # so fall back to the VINs TeslaMate has: a wrong one just gets no charges back from Tesla.
+        vehicles = [{"vin": vin, "display_name": "TeslaMate's car"} for vin in dict.fromkeys(theirs.values())]
+        notes.append("Tesla refused its vehicle list (the app isn't registered): cars were matched by TeslaMate's VINs instead")
+    for v in vehicles:
         vin = str(v.get("vin") or "").strip().upper()
         if not vin:
             continue
