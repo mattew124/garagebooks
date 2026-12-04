@@ -95,7 +95,7 @@ def job(ctx, what):
             linked, notes = match_vehicles(conn, ctx, region, token, found)
             if what == "charging":
                 said = tesla.sync_charging(conn, ctx.fleet, region, token, lambda *a: keep_invoice(ctx, *a),
-                                           found, db.tesla_account(conn)["write_cost"])
+                                           found, db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)
             else:
                 said = tesla.sync_service(conn, ctx.fleet, region, token, found)
             extra = ([f"{linked} cars matched by VIN"] if linked else []) + notes

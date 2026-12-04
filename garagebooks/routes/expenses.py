@@ -357,6 +357,19 @@ def import_message():
     return text
 
 
+def locate(ctx, values, current=None):
+    """Find the map point of the place typed as the Location (OpenStreetMap), unless the expense already has it for
+    this very place. A place that isn't found is kept as typed, with no point. Typed coordinates have nothing to find."""
+    place = values.get("place")
+    if not place:
+        return
+    if current and current["place"] == place and current["latitude"] is not None:
+        values["latitude"], values["longitude"] = current["latitude"], current["longitude"]
+        return
+    found = ctx.stations.find_place(place)
+    values["latitude"], values["longitude"] = found if found else (None, None)
+
+
 @routes.get("/new")
 def new(ctx):
     now = datetime.now(ZoneInfo(ctx.tz))
@@ -377,6 +390,7 @@ def create(ctx):
                                had_file=bool(upload and upload.filename)), 409
     if errors:
         return render_template("form.html", **form_context(ctx, form_values(request.form), errors)), 400
+    locate(ctx, values)
     with ctx.connect() as conn:
         expense_id = db.insert_expense(conn, values)
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
@@ -414,7 +428,7 @@ def edit(ctx, expense_id):
         "bpay_ref": row["bpay_ref"] or "",
         "litres": "" if row["litres"] is None else f"{row['litres']:.2f}",
         "unit_price": "" if row["unit_price"] is None else f"{row['unit_price']:.3f}",
-        "location": "" if row["latitude"] is None else f"{row['latitude']:.6f}, {row['longitude']:.6f}",
+        "location": row["place"] or ("" if row["latitude"] is None else f"{row['latitude']:.6f}, {row['longitude']:.6f}"),
         "partial": "" if row["full_tank"] else "1", "missed": "1" if row["missed_fill"] else "",
     }
     with ctx.connect() as conn:
@@ -424,7 +438,8 @@ def edit(ctx, expense_id):
         values["item_wheels"] = {str(i): w for i, w in db.expense_service_wheels(conn, expense_id).items()}
         values["wheels"] = row["wheels"] or []
     return render_template("form.html", **form_context(ctx, values, expense_id=expense_id), reminder_offer=offer,
-                           claim=claim, charge_id=row["teslamate_charge_id"])
+                           claim=claim, charge_id=row["teslamate_charge_id"], charge_car=row["teslamate_car_id"],
+                           charge_when=row["occurred_at"])
 
 
 @routes.post("/<int:expense_id>/edit")
@@ -436,6 +451,7 @@ def update(ctx, expense_id):
     if errors:
         page = form_context(ctx, form_values(request.form), errors, expense_id)
         return render_template("form.html", **page), 400
+    locate(ctx, values, current)
     with ctx.connect() as conn:
         or_404(db.update_expense(conn, expense_id, values))
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),

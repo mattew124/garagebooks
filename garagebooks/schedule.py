@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, jobs, notices, onedrive, outlook, storage, tax
+from . import ato, db, jobs, notices, onedrive, outlook, places, storage, tax
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -81,6 +81,9 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
     scheduler.add("mail", timedelta(minutes=30), lambda conn: check_mail(ctx, conn),
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice. It only reads: importing is done on the import page.")
+    scheduler.add("places", timedelta(minutes=10), lambda conn: places.locate_places(conn, ctx.stations),
+                  "Finds the map point of expenses saved with a Location but no point yet (an import, say), on "
+                  "OpenStreetMap: a few at a time, never faster than a request a second. Does nothing if address lookup is off.")
     scheduler.add("tesla_charging", timedelta(hours=1), tesla_job(ctx, "charging"),
                   "Brings in new Tesla charging sessions with their invoices, adds each as a charging expense, and sets the "
                   "cost of the matching TeslaMate charge. Says no Tesla connected until Tesla is.")

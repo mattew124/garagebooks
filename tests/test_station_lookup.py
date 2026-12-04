@@ -111,15 +111,15 @@ def prefill(client, monkeypatch, text, reply):
 
 def test_prefill_gives_the_location_of_the_receipts_address(client, monkeypatch):
     got, asked = prefill(client, monkeypatch, HEADED, found())
-    assert got["location"] == "-30.123456, 150.654322" and len(asked) == 1
-    assert "12 Sample Creek Road" in got["location_note"] and "OpenStreetMap" in got["location_note"]
+    assert got["location"] == "12 Sample Creek Road, Exampleton, QLD" and len(asked) == 1     # the address; the point is found on save
+    assert "receipt's address" in got["location_note"] and "OpenStreetMap" in got["location_note"]
 
 
 def test_prefill_points_to_the_current_location_when_the_address_isnt_found(client, monkeypatch):
     got, _ = prefill(client, monkeypatch, HEADED, [])
-    assert got["location"] is None and "Use my location" in got["location_note"]
+    assert got["location"] is None and "type the station" in got["location_note"]
     got, asked = prefill(client, monkeypatch, RECEIPT, found())
-    assert got["location"] is None and "Use my location" in got["location_note"] and asked == []
+    assert got["location"] is None and "type the station" in got["location_note"] and asked == []
 
 
 def test_the_lookup_can_be_switched_off(pg, admin, monkeypatch):

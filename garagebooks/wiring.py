@@ -247,8 +247,8 @@ def add_template_helpers(ctx):
         return f"-${-value:,.2f}" if value < 0 else f"${value:,.2f}"
 
     @app.template_filter("charge_link")
-    def charge_link(charge_id, grafana_url):
-        return db.grafana_charge_url(grafana_url, charge_id)
+    def charge_link(charge_id, grafana_url, car_id=None, when=None):
+        return db.grafana_charge_url(grafana_url, charge_id, car_id, when)
 
     @app.template_filter("km")
     def km(value):

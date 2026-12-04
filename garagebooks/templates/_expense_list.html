@@ -63,7 +63,8 @@
   <tr data-expense="{{ e.id }}"{% if ledger %} data-state="{{ e.state }}"{% endif %}>
     <td class="date" data-label="Date" title="{{ e.occurred_at|when }}">{{ e.occurred_at|day }}</td>
     <td class="cat" data-label="Category"><span class="chip hue-{{ e.category_id % 10 }}">{{ e.category }}</span>{% if e.car_name and expenses|map(attribute='car_id')|unique|list|length > 1 %} <small>({{ e.car_name }})</small>{% endif %}</td>
-    <td class="vendor" data-label="Vendor" title="{{ e.vendor or '' }}">{{ e.vendor or '–' }}{% if e.period_start or e.period_end %}
+    <td class="vendor" data-label="Vendor" title="{{ e.vendor or '' }}">{{ e.vendor or '–' }}{% if e.place %}
+      <small class="place-note">{{ e.place }}</small>{% endif %}{% if e.period_start or e.period_end %}
       <small class="period-note">{{ (e.period_start|day) if e.period_start else '…' }} to {{ (e.period_end|day) if e.period_end else '…' }}</small>{% endif %}{% if services and services.get(e.id) %}
       <small class="service-note">{{ services[e.id]|join(', ') }}</small>{% endif %}{% if e.wheels %}
       <small class="service-note">{{ wheels_text(e.wheels) }}</small>{% endif %}</td>
@@ -79,7 +80,7 @@
       <small class="fuel-note">After a fuel-up missed</small>{% endif %}{% endif %}</td>
     {# A stored invoice is served by the app; anything else is the link that was pasted or uploaded. #}
     {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path else e.invoice_url %}
-    {% set charge = e.teslamate_charge_id|charge_link(grafana_url) %}
+    {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, e.occurred_at) %}
     <td class="inv{{ '' if inv or charge else ' none' }}" data-label="Invoice">{% if inv %}<a href="{{ inv }}" target="_blank" rel="noopener noreferrer">PDF ↗</a>{% endif %}{% if inv and charge %} · {% endif %}{% if charge %}<a href="{{ charge }}" target="_blank" rel="noopener noreferrer" title="This charge in TeslaMate's Grafana dashboard">Charge ↗</a>{% endif %}{% if not inv and not charge %}–{% endif %}</td>
     {# Claiming has a column of its own, so a link or a badge never squeezes the other cells (on a phone, in
        the tiles layout, it gets a line to itself). The All page keeps it short; the Claims page says it all. #}

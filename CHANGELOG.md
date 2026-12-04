@@ -10,8 +10,15 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
-  on its edit page. A new charging expense's vendor is **Tesla**, with the site in its notes (it was the site name).
-  Expenses already brought in keep their old vendor. Upgrade: pull the new image.
+  on its edit page; it opens on the charge itself (TeslaMate's dashboard takes `charging_process_id`, the car and a
+  time range). A new charging expense's vendor is **Tesla** and its Location is the site; expenses brought in before
+  are put right the next time the sync runs, unless you changed them.
+- **Every expense can have a Location.** Type a place or address (*Exampleton, QLD*) and it is found on OpenStreetMap
+  when you save, so it can be mapped. It replaces the Fuel-only *latitude, longitude* box and **Use my location**
+  (pasted coordinates still work). Only the text of the place is sent; `ADDRESS_LOOKUP=0` switches it off. Importing
+  charging invoices offers the place in the file name (`240110 Charging - Exampleton, QLD.pdf`) as the Location, and a
+  new background job, **places**, finds its map point a few at a time. Upgrade: pull the new image; the schema gains
+  `expense.place`.
 
 - **Claims: the provider's sign-in code can be read from your mailbox.** On the Sign in card choose
   **Email** and optionally a word to look for in the sender or subject (default smartsalary). The choice goes to the connector with the sign-in

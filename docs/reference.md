@@ -38,11 +38,12 @@ release that replaces them. One on a stable release is only told about stable re
 
 ## Address lookup
 
-When a fuel receipt is chosen on the Add page, the app asks OpenStreetMap's public search
-(`nominatim.openstreetmap.org`) where the station is. It sends only the station's street, suburb, state and
-postcode as read from the receipt's heading: at most four tries, no faster than one a second. OpenStreetMap sees
-those, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing is sent for other documents.
-An answer is only used when it is on the street asked for, and the form shows the address it came from. Set
+The app asks OpenStreetMap's public search (`nominatim.openstreetmap.org`) where a place is, in two cases: when a
+fuel receipt is chosen on the Add page (only the station's street, suburb, state and postcode as read from the
+receipt's heading are sent, at most four tries; an answer is only used when it is on the street asked for), and when
+an expense with a **Location** is saved, or a Tesla charging session is brought in (only that place or address text is
+sent, once for each place, kept until the app restarts). Never faster than one request a second. OpenStreetMap sees
+the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 

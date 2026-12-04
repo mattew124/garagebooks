@@ -1706,3 +1706,8 @@ CREATE INDEX IF NOT EXISTS tesla_service_visit_car_idx ON garagebooks.tesla_serv
 ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS domain text
     CHECK (domain IS NULL OR domain ~ '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$');
 ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS registered_at timestamptz;
+
+-- Where an expense was: the place or address as typed (or as Tesla names the site). Its latitude and longitude (above)
+-- are found from it on OpenStreetMap, for the Fuel dashboard's map.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS place text
+    CHECK (place IS NULL OR char_length(place) BETWEEN 1 AND 300);

@@ -860,3 +860,13 @@ def refund_amount(text):
         except InvalidOperation:
             continue
     return None
+
+
+_NAMED_PLACE = re.compile(r"^(?:\d{6}\s+)?[A-Za-z][^-]*?\s+-\s+(.+?)\s*\.pdf$", re.IGNORECASE)
+
+
+def place_in_filename(name, charging=False):
+    """Where a charging invoice was, from a file name like "240110 Charging - Exampleton, QLD.pdf" (what the PDF
+    doesn't say). Only for a charging category: elsewhere the part after the dash is the vendor. -> the text, or None."""
+    found = _NAMED_PLACE.match(name or "") if charging else None
+    return found.group(1).strip()[:300] if found else None

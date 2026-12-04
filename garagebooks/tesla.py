@@ -457,18 +457,20 @@ def _charging_category(conn):
     return row["id"] if row else None
 
 
-def sync_charging(conn, client, region, token, upload, teslamate, write_cost=True, now=None, limit=500):
+def sync_charging(conn, client, region, token, upload, teslamate, write_cost=True, now=None, limit=500, locate=None):
     """Bring each car's Tesla charging sessions in. For a session not yet seen: download its invoice, keep it with
     `upload(car_id, when, vendor, amount, pdf)` -> (ref_field, ref) or None (no storage ready: the expense is
     still made), add the energy expense, and (write_cost, a TeslaMate car, TeslaMate readable) set the
     matching TeslaMate charge's cost to the invoiced amount. The expense of a charge TeslaMate now holds the
     cost of is then zero-valued and linked to it (teslamate_charge_id), so the totals count it once. A session TeslaMate hadn't
-    logged yet is matched on a later run. -> a few words for the Jobs page."""
+    logged yet is matched on a later run. `locate(text)` -> (latitude, longitude) or None finds a site's map point (its
+    name is the expense's Location); without it the Location is kept with no point. -> a few words for the Jobs page."""
     now = now or datetime.now(UTC)
     category = _charging_category(conn)
     if category is None:
         raise TeslaError("No charging category to keep the invoices in: add one on the Categories page.")
     counts = {"new": 0, "cost": 0, "invoices": 0}
+    _put_places_right(conn, locate)
     for car in _cars_with_vin(conn, teslamate):
         have = {r["session_id"] for r in conn.execute("SELECT session_id FROM garagebooks.tesla_charge WHERE car_id = %s",
                                                       (car["id"],))}
@@ -478,12 +480,30 @@ def sync_charging(conn, client, region, token, upload, teslamate, write_cost=Tru
             if charge is None or charge["session_id"] in have or (charge["vin"] and charge["vin"] != car["vin"]):
                 continue
             have.add(charge["session_id"])
-            _add_charge(conn, client, region, token, upload, car, charge, category, counts)
+            _add_charge(conn, client, region, token, upload, car, charge, category, counts, locate)
         counts["cost"] += _match_costs(conn, teslamate, car, write_cost, now)
     return f"{counts['new']} new charges, {counts['invoices']} invoices kept, {counts['cost']} costs set in TeslaMate"
 
 
-def _add_charge(conn, client, region, token, upload, car, charge, category, counts):
+def _point(site, locate):
+    """-> (latitude, longitude) for a site's name, or (None, None)."""
+    return (locate(site) if locate and site else None) or (None, None)
+
+
+def _put_places_right(conn, locate):
+    """A charge brought in before the site was its Location has the site as its vendor. Give it the Location (and its
+    map point), and Tesla as the vendor, but only where the vendor is still exactly the site: a name the person gave it
+    stays, and so does a Location they typed."""
+    for row in conn.execute(
+            "SELECT e.id, c.site, e.vendor FROM garagebooks.tesla_charge c JOIN garagebooks.expense e ON e.id = c.expense_id "
+            "WHERE e.place IS NULL AND btrim(coalesce(c.site, '')) <> ''").fetchall():
+        lat, lon = _point(row["site"], locate)
+        conn.execute("UPDATE garagebooks.expense SET place = %s, latitude = coalesce(latitude, %s), longitude = coalesce(longitude, %s), "
+                     "vendor = CASE WHEN vendor = %s THEN %s ELSE vendor END, updated_at = now() WHERE id = %s",
+                     (row["site"], lat, lon, row["site"], VENDOR, row["id"]))
+
+
+def _add_charge(conn, client, region, token, upload, car, charge, category, counts, locate=None):
     amount, ref_field, ref, expense_id = charge["amount"], None, None, None
     if charge["invoice"]:
         try:
@@ -501,7 +521,7 @@ def _add_charge(conn, client, region, token, upload, car, charge, category, coun
             ref_field, ref = kept
             counts["invoices"] += 1
     if amount is not None and amount > 0:
-        expense_id = _link_expense(conn, car, charge, category, amount, ref_field, ref)
+        expense_id = _link_expense(conn, car, charge, category, amount, ref_field, ref, locate)
     conn.execute(
         "INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, site, kwh, amount, currency, invoice_id, expense_id) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id) DO NOTHING",
@@ -510,7 +530,7 @@ def _add_charge(conn, client, region, token, upload, car, charge, category, coun
     counts["new"] += 1
 
 
-def _link_expense(conn, car, charge, category, amount, ref_field, ref):
+def _link_expense(conn, car, charge, category, amount, ref_field, ref, locate=None):
     """The expense for a charge: one already entered for the same amount close to its time gets the invoice (if it
     has none) rather than a twin; otherwise a new one. -> its id."""
     for twin in db.find_duplicates(conn, car["id"], charge["started_at"], amount, window_days=1):
@@ -519,10 +539,11 @@ def _link_expense(conn, car, charge, category, amount, ref_field, ref):
         return twin["id"]
     # The vendor is who was paid; where it was goes in the notes (the app has no place field for a charge, and Tesla's
     # history has a site name, not coordinates).
-    notes = "Tesla charging" + (f" at {charge['site']}" if charge["site"] else "") + (f", {charge['kwh']} kWh" if charge["kwh"] else "") \
-        + f" (session {charge['session_id']})"
+    notes = "Tesla charging" + (f", {charge['kwh']} kWh" if charge["kwh"] else "") + f" (session {charge['session_id']})"
+    lat, lon = _point(charge["site"], locate)
     values = {"car_id": car["id"], "category_id": category, "occurred_at": charge["started_at"], "amount": amount,
-              "odometer_km": None, "vendor": VENDOR, "notes": notes,
+              "odometer_km": None, "vendor": VENDOR, "notes": notes, "place": charge["site"] or None,
+              "latitude": lat, "longitude": lon,
               "invoice_url": ref if ref_field == "invoice_url" else None,
               "invoice_path": ref if ref_field == "invoice_path" else None}
     return db.insert_expense(conn, values)

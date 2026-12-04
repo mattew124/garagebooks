@@ -595,20 +595,26 @@ def parse_unit_price(raw):
     return value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
-def parse_location(raw):
-    """'latitude, longitude' as a map app copies it ('-30.123456, 150.654321'). -> (lat, lon), both None
-    when blank."""
-    cleaned = (raw or "").strip().strip("()")
+MAX_PLACE = 300
+
+
+def parse_place(raw):
+    """What was typed as an expense's Location -> (place, latitude, longitude). A place or address is kept as typed
+    and found on OpenStreetMap when the expense is saved, so its coordinates are None here. Coordinates as a map
+    app copies them ('-30.123456, 150.654321') are kept as they are, with no place. All None when blank."""
+    cleaned = " ".join((raw or "").split())
     if not cleaned:
-        return None, None
-    message = "Enter the location as latitude, longitude, e.g. -30.123456, 150.654321."
+        return None, None, None
+    if len(cleaned) > MAX_PLACE:
+        raise ValueError(f"The location is too long (at most {MAX_PLACE} characters).")
     try:
-        lat, lon = (Decimal(part) for part in cleaned.replace(",", " ").split())
+        lat, lon = (Decimal(part) for part in cleaned.strip("()").replace(",", " ").split())
     except (InvalidOperation, ValueError):
-        raise ValueError(message) from None
+        return cleaned, None, None
     if not (lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
-        raise ValueError(message)
-    return tuple(v.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP) for v in (lat, lon))
+        return cleaned, None, None
+    lat, lon = (v.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP) for v in (lat, lon))
+    return None, lat, lon
 
 
 def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category_ids=None):
@@ -645,7 +651,7 @@ def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category
         attempt("litres", parse_litres, str((paid / price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)))
         values["litres_worked_out"] = values.get("litres") is not None
     try:
-        values["latitude"], values["longitude"] = parse_location(form.get("location"))
+        values["place"], values["latitude"], values["longitude"] = parse_place(form.get("location"))
     except ValueError as exc:
         errors["location"] = str(exc)
     # Whether a fill-up was partial, or follows one that wasn't recorded, only means something with litres.
