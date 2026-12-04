@@ -692,7 +692,8 @@ def test_an_expense_matched_to_a_teslamate_charge_links_to_it_in_grafana(web, ad
     client, _ = web
     admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor, teslamate_charge_id) "
                   "VALUES (1, %s, %s, 0, 'Linked Supercharger', 42)", (category_id(admin, "Charging"), datetime(2026, 10, 1, 2, 0, tzinfo=UTC)))
-    assert "charge-details" not in client.get("/").get_data(as_text=True)          # no Grafana address saved yet
+    admin.execute("UPDATE garagebooks.setting SET grafana_url = NULL")             # whatever FQDN_TM filled in
+    assert "charge-details" not in client.get("/").get_data(as_text=True)          # no Grafana address saved
     admin.execute("UPDATE garagebooks.setting SET grafana_url = 'https://example.com/grafana/d/garagebooks-tco'")
     page = client.get("/").get_data(as_text=True)
     assert 'href="https://example.com/grafana/d/BHhxFeZRz/charge-details?orgId=1&amp;var-charge_id=42"' in page
