@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Duplicates of insurance and registration are caught.** The same bill imported twice (from an invoice, then from
+  aCar) was missed because one copy is dated when it was issued and the other when it was paid, weeks apart, and the
+  amount can differ by a little. For categories with a period, a match is now within 45 days and 1% of the amount, and
+  never a refund against a premium. Fuel and everything else keep 14 days and the exact amount.
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
