@@ -209,6 +209,13 @@
           <span>/L</span></span>{{ err('unit_price') }}
       </label>
     </div>
+    <label>Fuel type <small>(optional)</small>
+      <select name="fuel_type">
+        <option value="">Not recorded</option>
+        {% for t in fuel_types %}<option value="{{ t.id }}" {{ 'selected' if values.get('fuel_type')|string == t.id|string }}>{{ t.name }}</option>{% endfor %}
+      </select>{{ err('fuel_type') }}
+      <small><a href="{{ url_for('categories') }}#fuel-types">Edit the list</a></small>
+    </label>
     <small>The price is the pump's, before any discount. Leave the litres blank to work them out from the amount and the price.</small>
     <label class="inline"><input type="checkbox" name="partial" value="1" {{ 'checked' if values.partial }}>
       <span>Partial fill <small>(the tank wasn't filled up)</small></span></label>

@@ -64,6 +64,7 @@ def form_context(ctx, values=None, errors=None, expense_id=None):
             "teslamate_cars": {c["id"] for c in db.cars(conn) if c["teslamate_car_id"] is not None}
                               if ctx.teslamate(conn).usable else set(),
             "categories": db.categories(conn),
+            "fuel_types": db.fuel_types(conn),
             "values": values or {},
             "errors": errors or {},
             "view": list_view(ctx),
@@ -106,9 +107,16 @@ def parse(ctx, form, check_duplicates=False, stored=None):
         cars = {c["id"]: c for c in db.cars(conn)}
         cats = {c["id"]: c for c in db.categories(conn)}
         items = db.service_items(conn)
+        fuel_ids = {t["id"] for t in db.fuel_types(conn)}
     car_ids, cat_ids = set(cars), set(cats)
     values, errors = validation.parse_expense_form(form, ctx.tz, car_ids, cat_ids, ref_category_ids(cats.values()))
     values["wheels"] = category_wheels(cats, values.get("category_id"), form.getlist("wheels"))
+    try:
+        values["fuel_type_id"] = validation.parse_fuel_type(form.get("fuel_type"), fuel_ids)
+    except ValueError as exc:
+        errors["fuel_type"] = str(exc)
+    if values.get("litres") is None:       # a type says what the litres were: without litres there is nothing to say
+        values["fuel_type_id"] = None
     if not errors:
         car_now = values["car_id"]
         errors.update(powertrain_errors(cars[car_now].get("kind"), values["category_id"], form.getlist("service_item"),
@@ -219,7 +227,7 @@ def form_values(form):
             "item_wheels": wheels_from(form.getlist, "service_item", items), **{k: form.get(k, "") for k in (
         "car_id", "category_id", "date", "time", "amount", "odometer_km",
         "vendor", "notes", "invoice_url", "invoice_path", "packaged", "period_start", "period_end", "gst_amount",
-    "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "partial", "missed", "location")}}
+    "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "partial", "missed", "location", "fuel_type")}}
 
 
 def list_view(ctx):
@@ -430,6 +438,7 @@ def edit(ctx, expense_id):
         "unit_price": "" if row["unit_price"] is None else f"{row['unit_price']:.3f}",
         "location": row["place"] or ("" if row["latitude"] is None else f"{row['latitude']:.6f}, {row['longitude']:.6f}"),
         "partial": "" if row["full_tank"] else "1", "missed": "1" if row["missed_fill"] else "",
+        "fuel_type": "" if row["fuel_type_id"] is None else str(row["fuel_type_id"]),
     }
     with ctx.connect() as conn:
         offer = bool(db.stored_open_reminders(conn, row["car_id"]))
