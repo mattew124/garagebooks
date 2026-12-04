@@ -237,7 +237,10 @@ is more than $0, falls inside a lease of the car and has not been claimed yet.
 2. If the provider needs more, such as a description or the dates of an insurance policy, the page
    shows those boxes with the provider's own labels. Fill them in and choose **Check again**. You can
    also type the GST included in the amount, or leave it empty and let the provider work it out.
-3. If the provider has signed you out, the page offers **Sign in**, and a box for the code it sends you.
+3. If the provider has signed you out, the page offers **Sign in**, and a box for the code it sends you. Choose
+   whether the code comes by **SMS** or **Email**. For email, give a word to look for in the sender or subject
+   (smartsalary if left empty); with the [mailbox](mailbox.md) connected, the code is read from its Inbox and sent
+   for you, and otherwise you type it.
 4. A warning, such as one saying the invoice was already claimed, is shown in red and **Submit claim**
    is withheld. Otherwise choose **Submit claim**. This sends a real claim to the provider.
 5. You return to the list with a message giving the provider's reference. The expense now shows a small
