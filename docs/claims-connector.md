@@ -305,8 +305,8 @@ A provider that asks for a code (a text message, say) needs a person. The app dr
    app keeps polling.
    The sign-in card asks how the provider should send the code (**SMS** or **Email**) and, for email, a word to look for in the sender or subject (default `smartsalary`). Both are remembered, and the choice goes to the connector in the sign-in request:
    `POST /v1/signin` with `{"channel": "sms"}` or `{"channel": "email"}` (a connector that ignores `channel` sends
-   SMS). The state may also carry `since`, the UTC time the connector asked for the code. When the choice is email,
-   the [mailbox](mailbox.md) is connected, each poll (every 2 seconds) also makes one small
+   SMS). The state may also carry `since`, the UTC time the connector asked for the code. When the choice is email
+   and the [mailbox](mailbox.md) is connected, each poll (every 2 seconds) also makes one small
    call for the Inbox's emails received since `since`, with a short preview of each and no attachments. The first
    whose sender or subject mentions the chosen word (default `smartsalary`; spaces and case ignored, the match is
    loose on purpose) and whose text has exactly one six-digit number (an email is opened in full only when its preview
