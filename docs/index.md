@@ -97,6 +97,11 @@ Category, date, time, amount, odometer, vendor, notes and the invoice. The odome
 from TeslaMate's own position data for the chosen date and time: the **Fill from TeslaMate** button
 appears only for a car that TeslaMate tracks, and only while TeslaMate is connected. The amount field works out sums
 (`120.50+89.95`, `400/3`) when you leave it, press Enter or save, and has keys for the operators.
+On an expense you have already saved, an invoice shows as a link (with **Download** for one in the invoice
+folder), and **Replace the invoice** opens the file box and the OneDrive or folder picker; the link itself isn't a
+text field to retype, a new import is how it changes. A receipt or invoice chosen there is read as on the Add page,
+but only fills fields that are still empty (litres, price per litre, odometer, vendor, location); where it disagrees
+with what the expense has, a button offers the receipt's figure and nothing is changed until you press it.
 Editing an expense, then saving or cancelling, returns you to the category and order you were
 looking at.
 

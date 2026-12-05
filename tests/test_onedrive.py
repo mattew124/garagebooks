@@ -686,12 +686,13 @@ def test_the_pdf_field_follows_the_car_choice_and_leads_the_rest(client, ms, adm
     assert 'id="prefill-hint"' in page and "filled in from what can be read" in page
 
 
-def test_the_edit_page_has_the_pdf_field_too_but_doesnt_promise_prefill(client, ms, admin):
+def test_the_edit_page_has_the_pdf_field_too_and_reads_it_into_the_empty_fields(client, ms, admin):
     sign_in(client, ms)
     choose_folder(client)
     client.post("/new", data=form(admin), headers=ORIGIN)
     page = client.get("/1/edit").data.decode()
-    assert 'name="invoice_file"' in page and 'id="prefill-hint"' not in page and "data-prefill-url" not in page
+    assert 'name="invoice_file"' in page and 'id="prefill-hint"' in page and "data-prefill-url" in page and 'data-editing="1"' in page
+    assert "data-duplicates-url" not in page       # an edit isn't checked for duplicates of itself
     assert page.index('name="car_id"') < page.index('name="invoice_file"') < page.index('name="category_id"')
 
 
