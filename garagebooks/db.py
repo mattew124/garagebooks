@@ -34,20 +34,32 @@ DASHBOARD_UID = "garagebooks-tco"   # uid in grafana/cost-of-ownership.json
 TESLAMATE_CHARGE_DASHBOARD = "BHhxFeZRz/charge-details"   # TeslaMate's own "Charge Details" dashboard (uid/slug)
 
 
-def grafana_charge_url(grafana_url, charge_id, car_id=None, when=None):
+def grafana_charge_url(grafana_url, charge_id, car_id=None, when=None, end=None):
     """Address of TeslaMate's Charge Details dashboard for one charge, on the same Grafana as the saved dashboard link
     (Settings). None without either. The dashboard is TeslaMate's, so it exists only where TeslaMate's dashboards do.
     Its charge variable is charging_process_id (a textbox), it takes TeslaMate's car as car_id, and it opens on the last
-    12 hours unless given a range: from an hour before `when` (the charge's start) to 12 hours after."""
+    12 hours unless given a range: the charge itself (`when` to `end`) with ten minutes either side, or from an hour
+    before `when` to 12 hours after it where the end isn't known."""
     if not grafana_url or not charge_id:
         return None
     base = grafana_url.split("/d/")[0].rstrip("/")
     url = f"{base}/d/{TESLAMATE_CHARGE_DASHBOARD}?orgId=1"
     if when is not None:
-        url += f"&from={int((when - timedelta(hours=1)).timestamp() * 1000)}&to={int((when + timedelta(hours=12)).timestamp() * 1000)}"
+        lead, tail = (timedelta(minutes=10), end - when + timedelta(minutes=10)) if end else (timedelta(hours=1), timedelta(hours=12))
+        url += f"&from={int((when - lead).timestamp() * 1000)}&to={int((when + tail).timestamp() * 1000)}"
     if car_id:
         url += f"&var-car_id={int(car_id)}"
     return url + f"&var-charging_process_id={int(charge_id)}"
+
+
+def tesla_charges_by_expense(conn, expense_ids):
+    """The Tesla charge behind each of these expenses -> {expense id: {amount, currency, corrected_from}}: what the
+    invoice said, and what the Tesla page's check corrected it from (None if it wasn't)."""
+    if not expense_ids:
+        return {}
+    return {r["expense_id"]: r for r in conn.execute(
+        "SELECT expense_id, amount, currency, corrected_from FROM garagebooks.tesla_charge "
+        "WHERE expense_id = ANY(%s) AND amount IS NOT NULL", (list(expense_ids),))}
 
 
 def default_urls(env=os.environ):
@@ -472,6 +484,27 @@ def service_items(conn):
                         "ORDER BY sort_order, lower(name)").fetchall()
 
 
+def fuel_types(conn):
+    return conn.execute("SELECT id, name FROM garagebooks.fuel_type ORDER BY sort_order, lower(name)").fetchall()
+
+
+def add_fuel_type(conn, name):
+    """The new type, or None if the name exists (ignoring case)."""
+    return conn.execute("INSERT INTO garagebooks.fuel_type (name) VALUES (%s) ON CONFLICT DO NOTHING RETURNING id, name",
+                        (name,)).fetchone()
+
+
+def rename_fuel_type(conn, type_id, name):
+    """Whether it was renamed: False for a type that doesn't exist or a name another type has (ignoring case)."""
+    if conn.execute("SELECT 1 FROM garagebooks.fuel_type WHERE lower(name) = lower(%s) AND id <> %s", (name, type_id)).fetchone():
+        return False
+    return conn.execute("UPDATE garagebooks.fuel_type SET name = %s WHERE id = %s", (name, type_id)).rowcount == 1
+
+
+def delete_fuel_type(conn, type_id):
+    return conn.execute("DELETE FROM garagebooks.fuel_type WHERE id = %s", (type_id,)).rowcount == 1
+
+
 def service_item_named(conn, name):
     return conn.execute("SELECT id, name, per_wheel FROM garagebooks.service_item WHERE lower(name) = lower(%s)",
                         (name,)).fetchone()
@@ -589,7 +622,7 @@ _SELECT = """
            cat.kind, e.occurred_at, e.amount, e.odometer_km, e.vendor, e.notes,
            e.invoice_url, e.invoice_path, e.teslamate_charge_id, c.teslamate_car_id, e.packaged, e.period_start, e.period_end,
            e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, cat.has_period, cat.has_litres,
-           e.litres, e.full_tank, e.missed_fill, e.unit_price, e.latitude, e.longitude, e.place, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
+           e.litres, e.full_tank, e.missed_fill, e.unit_price, e.fuel_type_id, ft.name AS fuel_type, e.latitude, e.longitude, e.place, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
            ff.tank_litres AS fuel_tank_litres, ff.l_per_100km AS fuel_l_per_100km, ff.price_per_litre,
            c.make AS car_make, c.model AS car_model, cat.budget_pool,
            cl.provider AS claim_provider, cl.provider_id AS claim_provider_id, cl.reference AS claim_reference,
@@ -602,6 +635,7 @@ _SELECT = """
     JOIN garagebooks.category cat ON cat.id = e.category_id
     LEFT JOIN garagebooks.expense_claim cl ON cl.expense_id = e.id
     LEFT JOIN garagebooks.fuel_fill ff ON ff.id = e.id
+    LEFT JOIN garagebooks.fuel_type ft ON ft.id = e.fuel_type_id
 """
 
 # What the cost after tax needs of an expense (lease.effective_cost works it out): its own choice, its
@@ -686,9 +720,9 @@ def get_expense(conn, expense_id):
 _FIELDS = ("car_id", "category_id", "occurred_at", "amount", "odometer_km",
            "vendor", "notes", "invoice_url", "invoice_path", "packaged", "period_start", "period_end",
            "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "full_tank", "missed_fill",
-           "unit_price", "latitude", "longitude", "place", "wheels")
+           "unit_price", "latitude", "longitude", "place", "wheels", "fuel_type_id")
 
-_DEFAULTS = {"unit_price": None, "latitude": None, "longitude": None, "place": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
+_DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longitude": None, "place": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
              "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None}
 
 

@@ -99,7 +99,7 @@ def test_nothing_is_uploaded_to_onedrive_before_the_owner_has_decided(client, ms
     seed(admin)
     resp = client.post("/new", data=with_pdf(form(admin, invoice_url="")), headers=ORIGIN)
     assert resp.status_code == 409 and ms.uploads() == []
-    assert "choose the pdf again" in resp.data.decode().lower()                  # a file input can't be refilled
+    assert "choose the file again" in resp.data.decode().lower()                  # a file input can't be refilled
     ok = client.post("/new", data=with_pdf({**form(admin, invoice_url=""), "confirm_duplicate": "1"}), headers=ORIGIN)
     assert ok.status_code == 303 and len(ms.uploads()) == 1
 

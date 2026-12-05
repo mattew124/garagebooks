@@ -36,12 +36,13 @@ def teslamate_car_has_the_vin_tesla_reports(admin):
         admin.execute("UPDATE public.cars SET vin = 'TESTVIN' WHERE id = 1")
 
 
-def session(sid=1234567, start=STARTED, total=12.5, kwh=30.5, invoice="abc-123-efg", vin=VIN):
-    """A charging session as Tesla's documentation shows one (invented values)."""
+def session(sid=1234567, start=STARTED, total=12.5, kwh=30.5, invoice="abc-123-efg", vin=VIN, net=None):
+    """A charging session as Tesla's documentation shows one (invented values). `total` is totalDue; netDue is `net`, which
+    in Tesla's real records is the total before GST (default: the same)."""
     return {"sessionId": sid, "vin": vin, "siteLocationName": "Example Supercharger", "chargeStartDateTime": start,
             "chargeStopDateTime": "2026-11-20T12:08:35+10:00", "countryCode": "AU",
             "fees": [{"sessionFeeId": 7654321, "feeType": "CHARGING", "currencyCode": "AUD", "pricingType": "PAYMENT",
-                      "usageBase": kwh, "totalDue": total, "netDue": total, "uom": "kwh", "isPaid": True, "status": "PAID"},
+                      "usageBase": kwh, "totalDue": total, "netDue": total if net is None else net, "uom": "kwh", "isPaid": True, "status": "PAID"},
                      {"sessionFeeId": 87654321, "feeType": "PARKING", "currencyCode": "AUD", "pricingType": "NO_CHARGE",
                       "usageBase": 0, "totalDue": 0, "netDue": 0, "uom": "min", "isPaid": True, "status": "PAID"}],
             "billingType": "IMMEDIATE",

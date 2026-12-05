@@ -118,7 +118,9 @@ def render_tesla(ctx, errors=None, status=200, notice=None):
         counts = conn.execute(
             "SELECT (SELECT count(*) FROM garagebooks.tesla_charge) AS charges,"
             " (SELECT count(*) FROM garagebooks.tesla_charge WHERE teslamate_charge_id IS NOT NULL) AS costs,"
+            " (SELECT count(*) FROM garagebooks.tesla_charge WHERE corrected_at IS NOT NULL) AS corrected,"
             " (SELECT count(*) FROM garagebooks.tesla_service_visit) AS visits").fetchone()
+        counts["unchecked"] = tesla.unchecked_charges(conn)
         vins = conn.execute("SELECT count(*) AS n FROM garagebooks.car WHERE btrim(coalesce(vin, '')) <> ''").fetchone()["n"]
         job_rows = {j["name"]: j for j in ctx.scheduler.status(conn) if j["name"].startswith("tesla_")}
     return render_template("tesla.html", enabled=ctx.fleet is not None, account=account, connected=bool(account and account["refresh_token"]),
@@ -257,6 +259,22 @@ def tesla_disconnect(ctx):
     ctx.kept["tesla"].clear()
     ctx.log.info("Tesla disconnected")
     return redirect(url_for("tesla_page", msg="disconnected"), 303)
+
+
+@routes.post("/tesla/check")
+def tesla_check_now(ctx):
+    """Check the charges brought in before the sync read their invoice's GST-inclusive total, once, when asked."""
+    need_tesla(ctx)
+    try:
+        with ctx.connect() as conn:
+            token, region = access_token(ctx)
+            corrected, agreed = tesla.check_charges(conn, ctx.fleet, region, token, ctx.teslamate(conn),
+                                                    db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)
+    except (tesla.TeslaError, storage.StorageError) as exc:
+        return render_tesla(ctx, status=502, notice=exc.user_message)
+    said = f"Checked {corrected + agreed} charges against their invoices: {corrected} corrected, {agreed} already right."
+    ctx.log.info("Tesla invoice check: %s", said)
+    return render_tesla(ctx, notice=said)
 
 
 @routes.post("/tesla/sync")

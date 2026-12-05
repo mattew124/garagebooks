@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from . import leaseform
+from . import images, leaseform
 
 MAX_AMOUNT = Decimal("9999999999.99")  # numeric(12,2)
 MAX_ODOMETER = 9_999_999.9  # numeric(9,1)
@@ -128,10 +128,37 @@ def parse_invoice_pdf(filename, data):
     if not data:
         raise ValueError("That file is empty.")
     if len(data) > MAX_PDF_BYTES:
-        raise ValueError("Invoice PDF is too large (max 20 MB).")
+        raise ValueError("Invoice file is too large (max 20 MB).")
     if b"%PDF-" not in data[:1024]:
         raise ValueError("Only PDF invoices can be uploaded.")
     return data
+
+
+def parse_invoice_upload(filename, data):
+    """The Add and Edit form's invoice: a PDF, or a photo (JPEG, PNG, WebP, HEIC) made into one. -> the PDF's
+    bytes, or None when no file was chosen. The kind is read from the bytes, never the name. Other places
+    that take an invoice (a storage folder, Outlook, the lease) use parse_invoice_pdf and stay PDF-only."""
+    if images.kind_of(data or b"") is None:
+        if data and len(data) <= MAX_PDF_BYTES and b"%PDF-" not in data[:1024]:
+            raise ValueError("Only a PDF or a photo (JPEG, PNG, WebP or HEIC) can be uploaded as an invoice.")
+        return parse_invoice_pdf(filename, data)
+    if len(data) > MAX_PDF_BYTES:
+        raise ValueError("Invoice file is too large (max 20 MB).")
+    try:
+        pdf = images.to_pdf(data)
+    except images.ImageRefused as exc:
+        raise ValueError(str(exc)) from exc
+    if len(pdf) > MAX_PDF_BYTES:
+        raise ValueError("Invoice file is too large (max 20 MB).")
+    return pdf
+
+
+def pdf_name(filename):
+    """A chosen file's name as the PDF made from it is called: IMG_0001.HEIC is IMG_0001.pdf."""
+    if not filename:
+        return "invoice.pdf"
+    stem, dot, ext = filename.rpartition(".")
+    return filename if ext.lower() == "pdf" and dot else f"{stem if dot and stem else filename}.pdf"
 
 
 TESLA_CLIENT_ID = re.compile(r"[A-Za-z0-9._-]{8,100}")
@@ -343,6 +370,9 @@ def parse_category_name(raw):
 MAX_SERVICE_ITEM_LEN = 60
 
 
+MAX_FUEL_TYPE_LEN = 40
+
+
 def parse_service_item_name(raw):
     name = " ".join((raw or "").split())
     if not name:
@@ -352,6 +382,30 @@ def parse_service_item_name(raw):
     if len(name) > MAX_SERVICE_ITEM_LEN:
         raise ValueError(f"The name is too long (max {MAX_SERVICE_ITEM_LEN} characters).")
     return name
+
+
+def parse_fuel_type_name(raw):
+    name = " ".join((raw or "").split())
+    if not name:
+        raise ValueError("Enter a name for the fuel type.")
+    if "\x00" in name:
+        raise ValueError("The name can't contain that character.")
+    if len(name) > MAX_FUEL_TYPE_LEN:
+        raise ValueError(f"The name is too long (max {MAX_FUEL_TYPE_LEN} characters).")
+    return name
+
+
+def parse_fuel_type(raw, valid_ids):
+    """The id of the fuel type chosen, None for none. A value that isn't on the list is refused."""
+    if not (raw or "").strip():
+        return None
+    try:
+        chosen = int(raw)
+    except ValueError:
+        raise ValueError("Choose a fuel type from the list.") from None
+    if chosen not in valid_ids:
+        raise ValueError("Choose a fuel type from the list.")
+    return chosen
 
 
 WHEELS = {"FL": "Front left", "FR": "Front right", "RL": "Rear left", "RR": "Rear right"}
