@@ -7,6 +7,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Reading documents with AI (optional, off by default).** When the Add page's built-in rules leave the date,
+  amount, vendor, category or fuel figures blank, they can be asked of Google Gemini. Only the document's text is
+  sent, with card, terminal, approval and account numbers taken out, and an answer is only used if its figures are
+  printed in the document and add up. The box under the file names what the AI read, and those fields are outlined
+  until edited. Turn it on in **Settings → Reading documents with AI** with an API key from Google AI Studio; it
+  needs `GARAGEBOOKS_ENCRYPTION_KEY`, which keeps the key encrypted. See *Reading documents with AI* in the docs.
 - **A photo works as an invoice on the Add and Edit pages.** Choose or drop a JPEG, PNG, WebP or HEIC (an iPhone's
   photo) where a PDF goes: it is turned upright as the camera says, made into a one-page PDF at upload, and read
   and stored like any other PDF. A photo over 20 MB, or one that isn't what its bytes say, is refused with a message.

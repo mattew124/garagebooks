@@ -5,6 +5,7 @@ MESSAGES = {
     "updated": "Expense updated.",
     "deleted": "Expense deleted.",
     "notify_saved": "Notification settings saved.",
+    "ai_saved": "Reading with AI saved.",
     "saved_uploaded": "Expense saved. The invoice was saved in the car's folder and linked.",
     "updated_uploaded": "Expense updated. The invoice was saved in the car's folder and linked.",
     "updated_replaced": "Expense updated. It now points to the new invoice; the previous file is still "

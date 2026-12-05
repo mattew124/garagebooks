@@ -1075,10 +1075,19 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       const filled = [];
+      // What an AI read (Settings) is named apart, and its fields are marked until they are edited.
+      const ai = new Set(data.ai_fields || []);
+      const byAi = [];
+      form.querySelectorAll(".from-ai").forEach((input) => input.classList.remove("from-ai"));
       const set = (name, label, value) => {
         if (value == null || value === "" || touched.has(name)) return;
         form.elements[name].value = value;
         filled.push(label);
+        if (ai.has(name)) {
+          byAi.push(label);
+          form.elements[name].classList.add("from-ai");
+          form.elements[name].addEventListener("input", () => form.elements[name].classList.remove("from-ai"), { once: true });
+        }
       };
       // A category the chosen car doesn't offer (fuel for an electric car) would leave Save silently blocked.
       const offered = [...form.elements.category_id.options].find((o) => o.value === String(data.category_id));
@@ -1108,9 +1117,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (gstField && form.elements.gst_amount.value) gstField.hidden = false;
       if (data.odometer_km && filled.includes("odometer")) hint.textContent = "Read from the invoice.";
       else if (!data.odometer_km && !touched.has("odometer_km")) await fill(false);
+      const byRules = filled.filter((label) => !byAi.includes(label));
+      const said = [];
+      if (byRules.length) said.push("Filled from the invoice: " + byRules.join(", ") + ".");
+      if (byAi.length) said.push(`Read by ${data.ai_by || "AI"} (marked): ${byAi.join(", ")}.`);
       prefillHint.textContent = filled.length
-        ? "Filled from the invoice: " + filled.join(", ") + ". Check them before saving."
+        ? said.join(" ") + " Check them before saving."
         : "Couldn't read anything from that file; fill the fields in.";
+      if (data.ai_note) prefillHint.textContent += " " + data.ai_note;
       if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
       if (filled.length) outcome = "done";
     } catch (e) {
