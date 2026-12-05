@@ -21,9 +21,10 @@ address saved in Settings (everything before `/d/`), so it works where TeslaMate
 
 ## What happens to a charge
 
-Cars are matched to Tesla's records by VIN, and Tesla is never asked for its vehicle list. A car with no VIN is given the one
-TeslaMate has for it (`cars.vin`); add the VIN on the Cars page for a car TeslaMate doesn't track. Nothing is matched by name
-or model. For a car TeslaMate tracks, the VIN stored on the car must equal TeslaMate's, or the car is skipped (the reason
+Tesla is never asked for its vehicle list. Like [tesla_invoice_downloader](https://github.com/deece/tesla_invoice_downloader),
+the sync reads the charging history with no VIN, and every record carries its own. While a car has no VIN, a VIN seen there is
+given to the car TeslaMate has it for (`cars.vin`); one that matches no car is reported on the Jobs page and the Tesla page: add
+it on the Cars page. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal TeslaMate's, or the car is skipped (the reason
 goes in the application log), so an invoice is never matched to the wrong car. For each car with a VIN, the
 `tesla_charging` job (hourly) reads the charging history and, for each session it hasn't seen:
 

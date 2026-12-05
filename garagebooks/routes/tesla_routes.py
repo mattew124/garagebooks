@@ -80,13 +80,13 @@ def job(ctx, what):
         try:
             token, region = access_token(ctx)
             found = ctx.teslamate(conn)
-            linked = tesla.store_vins(conn, found)
+            linked, notes = tesla.store_vins(conn, ctx.fleet, region, token, found)
             if what == "charging":
                 said = tesla.sync_charging(conn, ctx.fleet, region, token, lambda *a: keep_invoice(ctx, *a),
                                            found, db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)
             else:
                 said = tesla.sync_service(conn, ctx.fleet, region, token, found)
-            return "; ".join([said, *([f"{linked} cars matched by VIN"] if linked else [])])
+            return "; ".join([said, *([f"{linked} cars matched by VIN"] if linked else []), *notes])
         except (tesla.TeslaError, storage.StorageError) as exc:
             raise jobs.JobError(exc.user_message) from None
     return run

@@ -353,16 +353,28 @@ def _cars_with_vin(conn, teslamate=None):
     return cars
 
 
-def store_vins(conn, teslamate):
-    """Store the VIN TeslaMate has for a car on the GarageBooks car that has none (the same VINs the CLI uses; Tesla
-    is never asked for its vehicle list). A car whose stored VIN differs is left alone. -> the number of cars given a VIN."""
-    linked = 0
-    for car_id, vin in _teslamate_vins(conn, teslamate).items():
+def store_vins(conn, client, region, token, teslamate):
+    """Give a car with no VIN its VIN, the way the CLI this is based on finds them: Tesla's charging history asked for
+    with no VIN, each record carrying its own `vin` (the vehicle list is never asked for). A VIN Tesla's records show goes
+    to the car TeslaMate has it for (`cars.vin`), never by name or model; one TeslaMate has but Tesla hasn't shown yet is
+    stored too, which is all the service history needs. A stored VIN that differs is left alone.
+    -> (cars given a VIN, notes on VINs that match no car). Asks Tesla only while some car has no VIN."""
+    if not conn.execute("SELECT 1 FROM garagebooks.car WHERE btrim(coalesce(vin, '')) = '' AND sold_at IS NULL").fetchone():
+        return 0, []
+    theirs = _teslamate_vins(conn, teslamate)
+    seen = {str(r.get("vin") or "").strip().upper() for r in client.charging_history(region, token)} - {""}
+    linked, notes = 0, []
+    for vin in sorted(seen | set(theirs.values())):
         if conn.execute("SELECT 1 FROM garagebooks.car WHERE upper(btrim(vin)) = %s", (vin,)).fetchone():
             continue
-        linked += conn.execute("UPDATE garagebooks.car SET vin = %s WHERE id = %s AND btrim(coalesce(vin, '')) = ''",
-                               (vin, car_id)).rowcount
-    return linked
+        match = [car_id for car_id, their in theirs.items() if their == vin]
+        if len(match) == 1:
+            linked += conn.execute("UPDATE garagebooks.car SET vin = %s WHERE id = %s AND btrim(coalesce(vin, '')) = ''",
+                                   (vin, match[0])).rowcount
+        elif vin in seen:
+            notes.append(f"Tesla's charging history has a vehicle ending {vin[-4:]} that matches no car "
+                         "(TeslaMate has no car with that VIN; add it on the Cars page)")
+    return linked, notes
 
 
 def teslamate_match(conn, teslamate_car_id, when, kwh=None):

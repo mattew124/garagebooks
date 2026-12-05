@@ -223,15 +223,16 @@ TM_OK = sources.TeslaMate(sources.OK, charging=True)
 
 
 def link(admin, teslamate=TM_OK):
-    return tesla.store_vins(admin, teslamate)
+    """-> (cars given a VIN, notes). Tesla's charging records (each carries its own `vin`) are where its VINs come from."""
+    return tesla.store_vins(admin, fleet(FakeTesla([session()])), "NA", "access", teslamate)
 
 
 @pytest.mark.teslamate
 def test_a_car_is_given_the_vin_teslamate_has_for_it(admin):
     admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
-    assert link(admin) == 1
+    assert link(admin) == (1, [])
     assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] == VIN
-    assert link(admin) == 0        # already has it: nothing more to do
+    assert link(admin) == (0, [])        # already has it: nothing more to do
 
 
 @pytest.mark.teslamate
@@ -245,21 +246,28 @@ def test_a_car_given_teslamates_vin_is_then_synced(admin):
 @pytest.mark.teslamate
 def test_the_vin_is_matched_whatever_its_case_or_spacing(admin):
     admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (" " + VIN.lower(),))
-    assert link(admin) == 1
+    assert link(admin)[0] == 1
 
 
 @pytest.mark.teslamate
 def test_a_stored_vin_that_disagrees_with_teslamate_is_left_alone_and_not_synced(admin):
     admin.execute("UPDATE public.cars SET vin = %s WHERE id = 1", (VIN,))
     admin.execute("UPDATE garagebooks.car SET vin = '5YJ3E1EA7KF999999' WHERE id = 1")
-    assert link(admin) == 0
+    assert link(admin)[0] == 0
     fake = FakeTesla([session()])
     sync(admin, fake, kept(admin), TM_OK)
     assert not fake.calls and admin.execute("SELECT count(*) AS n FROM garagebooks.tesla_charge").fetchone()["n"] == 0
 
 
 def test_without_teslamate_a_vin_stored_on_the_car_is_enough(admin, car):
-    assert link(admin, NO_TESLAMATE) == 0
+    assert link(admin, NO_TESLAMATE) == (0, [])
+
+
+def test_a_vin_in_teslas_charging_records_that_matches_no_car_is_reported(admin):
+    """The sync asks for the history with no VIN, as the CLI does, and reads each record's own `vin`."""
+    linked, notes = link(admin, NO_TESLAMATE)
+    assert linked == 0 and len(notes) == 1 and "ending 0000" in notes[0] and "Cars page" in notes[0]
+    assert admin.execute("SELECT vin FROM garagebooks.car WHERE id = 1").fetchone()["vin"] is None
 
 
 # ---- syncing into the database --------------------------------------------------------
