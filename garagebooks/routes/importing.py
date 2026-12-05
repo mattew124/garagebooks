@@ -324,10 +324,16 @@ def read_file(ctx, store, car, imp, n, f):
             car=car["name"], amount=guess["amount"])
         row["new_name"] = "" if target == f["name"] else target
     # What was proposed, sent back with the form so confirming can tell what the owner changed.
-    if guessed and guessed["kind"] == "energy" and not guessed["has_litres"]:       # a charging invoice's file name says where
-        row["location"] = invoices.place_in_filename(f["name"], charging=True) or ""
+    if guessed and guessed["kind"] == "energy" and not guessed["has_litres"]:       # a charging invoice says where it was
+        row["location"] = charging_location(f["name"], text)
     row["guess"] = {k: row[k] for k in LEARN_FIELDS}
     return row
+
+
+def charging_location(name, text):
+    """Where a charge was: the full address the invoice itself prints, else the place in its file name
+    ("240110 Charging - Exampleton, QLD.pdf"), else '' for the person to type."""
+    return invoices.charging_details(text)["location"] or invoices.place_in_filename(name, charging=True) or ""
 
 
 def file_entry(f):

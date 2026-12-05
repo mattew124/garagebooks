@@ -102,5 +102,5 @@ owns the database; Grafana already reads it the same way.
 
 To give the app less than that, run `scripts/provision-db.sh` once. It creates a role that
 can write expenses and read only `cars`, `schema_migrations`, `positions(car_id, date, odometer)` and
-`charging_processes(car_id, start_date, cost)`. Point
+`charging_processes(car_id, start_date, end_date, cost)`. Point
 `DATABASE_USER`/`DATABASE_PASS` at it and set `SKIP_MIGRATE=1`. Re-run the script on upgrades (the scheduled jobs' table needs it).

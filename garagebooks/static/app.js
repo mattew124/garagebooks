@@ -1058,9 +1058,23 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fillButton) fillButton.addEventListener("click", () => setTimeout(soon, 1500));
     refresh();
   }
-  // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it.
+  // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it. A scan can take
+  // seconds: until then the hint is a box with a spinner and the seconds so far, and Save waits, so a half-filled
+  // form isn't saved. The seconds are hidden from screen readers, which would otherwise announce every tick.
   async function prefillFrom(body) {
+    const saves = [...form.querySelectorAll("button[type=submit]")].map((b) => [b, b.disabled]);
+    const started = Date.now();
+    const elapsed = document.createElement("span");
+    elapsed.className = "elapsed";
+    elapsed.setAttribute("aria-hidden", "true");
+    const tick = setInterval(() => { elapsed.textContent = ` ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+    let outcome = "failed";
+    prefillHint.classList.remove("done", "failed");
+    prefillHint.classList.add("reading");
     prefillHint.textContent = "Reading the invoice…";
+    prefillHint.append(elapsed);
+    form.setAttribute("aria-busy", "true");
+    saves.forEach(([b]) => { b.disabled = true; });
     try {
       const res = await fetch(form.dataset.prefillUrl, { method: "POST", body });
       const data = await res.json();
@@ -1104,10 +1118,16 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (!data.odometer_km && !touched.has("odometer_km")) await fill(false);
       prefillHint.textContent = filled.length
         ? "Filled from the invoice: " + filled.join(", ") + ". Check them before saving."
-        : "Couldn't read anything from that PDF; fill the fields in.";
+        : "Couldn't read anything from that file; fill the fields in.";
       if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
+      if (filled.length) outcome = "done";
     } catch (e) {
       prefillHint.textContent = "Couldn't read the invoice.";
+    } finally {
+      clearInterval(tick);
+      prefillHint.classList.replace("reading", outcome);
+      form.removeAttribute("aria-busy");
+      saves.forEach(([b, was]) => { b.disabled = was; });
     }
   }
   if (pdfInput && prefillHint && form.dataset.prefillUrl) {
@@ -1239,11 +1259,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // A box that takes a file by dropping it as well as by the button: `<div class="drop" data-drop-ext=".csv">` with its
 // file input and a hidden `<small class="drop-hint">`. The hint is shown here, so without JavaScript it never promises
-// a drop that can't work. The extension (default .pdf) is what is accepted; anything else dropped is ignored.
+// a drop that can't work. The extensions (comma-separated, default .pdf) are what is accepted; anything else dropped is ignored.
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".drop[data-drop-ext]").forEach((box) => {
     const input = box.querySelector("input[type=file]");
-    const ext = (box.dataset.dropExt || ".pdf").toLowerCase();
+    const exts = (box.dataset.dropExt || ".pdf").toLowerCase().split(",");
+    const photoTypes = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
     const hint = box.querySelector(".drop-hint");
     if (!input) return;
     if (hint) hint.hidden = false;
@@ -1255,7 +1276,9 @@ document.addEventListener("DOMContentLoaded", () => {
     box.addEventListener("drop", (ev) => {
       ev.preventDefault();
       const file = [...((ev.dataTransfer && ev.dataTransfer.files) || [])]
-        .find((f) => f.name.toLowerCase().endsWith(ext) || (ext === ".pdf" && f.type === "application/pdf"));
+        .find((f) => exts.some((e) => f.name.toLowerCase().endsWith(e))
+          || (exts.includes(".pdf") && f.type === "application/pdf")
+          || (exts.includes(".jpg") && photoTypes.includes(f.type)));
       if (!file) return;
       const chosen = new DataTransfer();
       chosen.items.add(file);

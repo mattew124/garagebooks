@@ -525,7 +525,7 @@ def test_other_errors_mean_no_upload(client, ms, admin):
     sign_in(client, ms)
     choose_folder(client)
     resp = client.post("/new", data=with_pdf(form(admin, amount="abc")), headers=ORIGIN)
-    assert resp.status_code == 400 and b"choose the PDF again" in resp.data
+    assert resp.status_code == 400 and b"choose the file again" in resp.data
     assert ms.uploads() == []
 
 

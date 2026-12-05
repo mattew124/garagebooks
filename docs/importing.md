@@ -32,17 +32,19 @@ you. An amount is never guessed without a clear total, and
 rows missing a date, category or amount start unticked. The image includes `poppler-utils` and
 `tesseract-ocr` for this; without them the app still runs and simply proposes less.
 
-For a charging category, the **Location** is taken from the file name when it says where
-(`240110 Charging - Exampleton, QLD.pdf`: the PDF itself doesn't). Its place on the map is found afterwards by the
+For a charging category, the **Location** is the full address a Tesla invoice prints under *Charging Location*
+(street, suburb, state and postcode). Where the PDF has none, the file name is used when it says where
+(`240110 Charging - Exampleton, QLD.pdf`). The amount is the invoice's *Total Amount*, which includes the GST. Its place on the map is found afterwards by the
 background **places** job, so the import never waits on OpenStreetMap.
 
 A blank odometer is filled from TeslaMate's last position before the invoice date. Each row can also
 be **renamed** where it is (in OneDrive, or in the folder on the server) to the [file name template](onedrive.md#file-names), built from the values
 you confirm; a name already taken leaves the file as it is, and the expense is still imported.
 
-The same reading works on a single invoice: on **+ Add**, choosing the invoice PDF fills in the date,
+The same reading works on a single invoice: on **+ Add**, choosing the invoice (a PDF, or a photo of one: JPEG, PNG, WebP or HEIC) fills in the date,
 amount, vendor, category (when the file name or a learned vendor says) and odometer it can read,
-without touching anything you've already typed.
+without touching anything you've already typed. Only the Add and Edit pages take photos: importing from a
+storage folder or Outlook reads PDFs only.
 
 ## Skipping, notes and periods
 
