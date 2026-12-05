@@ -102,15 +102,20 @@ detach() {
     fi
 }
 
-case "${1:-}" in
-    "") die "usage: ship.sh PR | ship.sh --wait SHA" ;;
-    --wait) [ -n "${2:-}" ] || die "--wait needs a commit"; wait_and_deploy "$2" ;;
-    *)
-        pr="$1"
-        gh pr checks "$pr" --required >/dev/null || die "pull request $pr has required checks that have not passed"
-        gh pr merge "$pr" --squash
-        sha="$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)"
-        [ -n "$sha" ] || die "pull request $pr merged, but GitHub has no merge commit for it yet; run: ship.sh --wait <commit>"
-        detach "$sha"
-        ;;
-esac
+# Everything below is one function and the last line runs it and exits, so bash has read the whole script before it
+# starts: a waiter keeps working when this file changes under it (a git pull in the main checkout, say).
+ship() {
+    case "${1:-}" in
+        "") die "usage: ship.sh PR | ship.sh --wait SHA" ;;
+        --wait) [ -n "${2:-}" ] || die "--wait needs a commit"; wait_and_deploy "$2" ;;
+        *)
+            pr="$1"
+            gh pr checks "$pr" --required >/dev/null || die "pull request $pr has required checks that have not passed"
+            gh pr merge "$pr" --squash
+            sha="$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)"
+            [ -n "$sha" ] || die "pull request $pr merged, but GitHub has no merge commit for it yet; run: ship.sh --wait <commit>"
+            detach "$sha"
+            ;;
+    esac
+}
+ship "$@"; exit $?
