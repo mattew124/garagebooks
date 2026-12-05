@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Duplicates of insurance and registration are caught.** The same bill imported twice (from an invoice, then from
+  aCar) was missed because one copy is dated when it was issued and the other when it was paid, weeks apart, and the
+  amount can differ by a little. For categories with a period, a match is now within 45 days and 1% of the amount, and
+  never a refund against a premium. Fuel and everything else keep 14 days and the exact amount.
 - **Fuel: types, a vendor pie, after tax, and links.** Fill-ups can carry a **fuel type** from a list you edit on the
   Categories page (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with), read from a receipt's pump line. The Fuel
   dashboard gains a **Fuel by vendor** pie, a **Cost shown** choice at the top (Invoice or After tax) for its cost panels, and the

@@ -24,7 +24,7 @@
 {% if errors %}<p class="notice bad">Please fix the highlighted fields.</p>{% endif %}
 {% if not expense_id %}
 <div id="duplicate-warning" class="notice bad" role="alert" {{ '' if duplicates else 'hidden' }}>
-  <p><strong>This looks like an expense you've already recorded</strong> (same car and amount, within two weeks):</p>
+  <p><strong>This looks like an expense you've already recorded</strong> (same car and amount, within two weeks; for insurance and registration, within about six weeks and 1% of the amount, as one is dated when issued and the other when paid):</p>
   <ul class="plain" id="duplicate-list">{% for d in duplicates or [] %}
     <li>{{ d.date }} · {{ d.category }}{% if d.vendor %} · {{ d.vendor }}{% endif %} · {{ d.amount_text }}
       — <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">open it</a></li>{% endfor %}
