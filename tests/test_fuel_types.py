@@ -80,11 +80,11 @@ def test_the_grade_on_a_receipt_names_the_fuel_type(text, expected):
     assert invoices.fuel_grade(text) == expected
 
 
-def test_the_prefill_proposes_the_type_by_its_id(client, admin, ute):
+def test_the_prefill_proposes_the_type_by_its_id(client, admin, ute, monkeypatch):
+    """The receipt's text is stood in for (CI has no poppler); the route turns the grade it names into the type's id."""
     import io
-    from tests.e2e.test_forms import readable_pdf
-    pdf = readable_pdf("SHELL PUMP #1 PREMIUM 95) Tj 0 -30 Td (40.00L @ $2.000/L 80.00) Tj 0 -30 Td (TOTAL $77.00) Tj 0 -30 Td (05/03/26 07:45")
-    got = client.post("/api/prefill", data={"invoice_file": (io.BytesIO(pdf), "r.pdf")}, headers=ORIGIN).get_json()
+    monkeypatch.setattr(invoices, "extract_text", lambda pdf: RECEIPT)
+    got = client.post("/api/prefill", data={"invoice_file": (io.BytesIO(b"%PDF-1.4 stand-in"), "r.pdf")}, headers=ORIGIN).get_json()
     assert got["fuel_type_id"] == type_id(admin, "Premium 95")
 
 
