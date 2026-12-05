@@ -10,11 +10,11 @@ RUN apt-get update \
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 TMPDIR=/dev/shm
 
 # PDF text (poppler) and OCR for scanned invoices (tesseract), used when importing
-# existing invoices from OneDrive.
+# existing invoices from OneDrive. The osd data lets tesseract tell a sideways scan or photo from an upright one.
 # Not version-pinned: Debian removes superseded versions, which would break later builds.
 # hadolint ignore=DL3008
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv

@@ -70,7 +70,8 @@
       <small class="service-note">{{ wheels_text(e.wheels) }}</small>{% endif %}</td>
     <td class="num amount{{ ' credit' if e.amount < 0 }}" data-label="Amount">{{ e.amount|money }}{% if e.litres is not none %}
       <small class="fuel-note">{{ '{:.2f}'.format(e.litres) }} L{% if e.fuel_type %} · {{ e.fuel_type }}{% endif %}</small>{% if e.price_per_litre is not none %}
-      <small class="fuel-note">${{ '{:.3f}'.format(e.price_per_litre) }}/L</small>{% endif %}{% endif %}{% set cost = after.costs.get(e.id) %}{% if cost is not none %}
+      <small class="fuel-note">${{ '{:.3f}'.format(e.price_per_litre) }}/L</small>{% endif %}{% endif %}{% set check = charge_checks.get(e.id) %}{% if check %}
+      <small class="charge-check {{ check.state }}">{{ check.text }}</small>{% endif %}{% set cost = after.costs.get(e.id) %}{% if cost is not none %}
       <small class="after-tax" title="After tax: {{ cost|money }}. Paid from the package, so the GST is claimed back and the rest comes from pre-tax salary (at the marginal rate for its income year, from Settings). Not tax advice.">{{ cost|money }} after tax</small>{% if e.id in after.needs_gst %}
       <small class="gst-hint" title="This category's GST only partly applies, so none is counted until the GST is entered on the expense.">enter its GST</small>{% endif %}{% endif %}</td>
     <td class="num odo" data-label="Odometer">{{ e.odometer_km|km }}{% if e.litres is not none %}{% if e.fuel_distance_km is not none %}
@@ -80,7 +81,8 @@
       <small class="fuel-note">After a fuel-up missed</small>{% endif %}{% endif %}</td>
     {# A stored invoice is served by the app; anything else is the link that was pasted or uploaded. #}
     {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path else e.invoice_url %}
-    {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, e.occurred_at) %}
+    {% set span = charge_times.get(e.teslamate_charge_id) or (e.occurred_at, none) %}
+    {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, span[0], span[1]) %}
     <td class="inv{{ '' if inv or charge else ' none' }}" data-label="Invoice">{% if inv %}<a href="{{ inv }}" target="_blank" rel="noopener noreferrer">PDF ↗</a>{% endif %}{% if inv and charge %} · {% endif %}{% if charge %}<a href="{{ charge }}" target="_blank" rel="noopener noreferrer" title="This charge in TeslaMate's Grafana dashboard">Charge ↗</a>{% endif %}{% if not inv and not charge %}–{% endif %}</td>
     {# Claiming has a column of its own, so a link or a badge never squeezes the other cells (on a phone, in
        the tiles layout, it gets a line to itself). The All page keeps it short; the Claims page says it all. #}

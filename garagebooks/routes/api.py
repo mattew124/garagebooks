@@ -55,7 +55,7 @@ def category_json(c):
 
 @routes.post("/api/prefill")
 def api_prefill(ctx):
-    """Read an invoice PDF and propose the form's fields, for the Add page: the one just chosen
+    """Read an invoice (a PDF, or a photo of one) and propose the form's fields, for the Add page: the one just chosen
     on the computer, or one already in a storage (onedrive_id or local_id, and name)."""
     timer = docinfo.Timer()
     upload = request.files.get("invoice_file")
@@ -70,18 +70,20 @@ def api_prefill(ctx):
             ctx.log.warning("prefill from %s failed: %s", STORES[kind]["label"], exc)
             return jsonify(error=exc.user_message), 502
     try:
-        pdf = validation.parse_invoice_pdf(filename, data)
+        # A chosen file may be a photo; one already in a storage is a PDF, or it wouldn't be there.
+        pdf = (validation.parse_invoice_upload if upload else validation.parse_invoice_pdf)(filename, data)
     except ValueError as exc:
         ctx.log.debug("prefill file=%s refused: %s", docinfo.quote(filename), exc)
         return jsonify(error=str(exc)), 400
     if pdf is None:
         ctx.log.debug("prefill refused: no file sent")
-        return jsonify(error="Choose a PDF first."), 400
+        return jsonify(error="Choose a PDF or a photo first."), 400
     with ctx.connect() as conn:
         categories = db.categories(conn)
         fuel_types = db.fuel_types(conn)
         learned = db.learned(conn, invoices.LEARN_AFTER)
         multi_amount = db.get_settings(conn)["multi_amount"]
+    filename = validation.pdf_name(filename) if upload else filename
     text = invoices.extract_text(pdf)
     again = invoices.reread_fuel(pdf, text)
     guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,

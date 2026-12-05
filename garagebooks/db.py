@@ -34,20 +34,32 @@ DASHBOARD_UID = "garagebooks-tco"   # uid in grafana/cost-of-ownership.json
 TESLAMATE_CHARGE_DASHBOARD = "BHhxFeZRz/charge-details"   # TeslaMate's own "Charge Details" dashboard (uid/slug)
 
 
-def grafana_charge_url(grafana_url, charge_id, car_id=None, when=None):
+def grafana_charge_url(grafana_url, charge_id, car_id=None, when=None, end=None):
     """Address of TeslaMate's Charge Details dashboard for one charge, on the same Grafana as the saved dashboard link
     (Settings). None without either. The dashboard is TeslaMate's, so it exists only where TeslaMate's dashboards do.
     Its charge variable is charging_process_id (a textbox), it takes TeslaMate's car as car_id, and it opens on the last
-    12 hours unless given a range: from an hour before `when` (the charge's start) to 12 hours after."""
+    12 hours unless given a range: the charge itself (`when` to `end`) with ten minutes either side, or from an hour
+    before `when` to 12 hours after it where the end isn't known."""
     if not grafana_url or not charge_id:
         return None
     base = grafana_url.split("/d/")[0].rstrip("/")
     url = f"{base}/d/{TESLAMATE_CHARGE_DASHBOARD}?orgId=1"
     if when is not None:
-        url += f"&from={int((when - timedelta(hours=1)).timestamp() * 1000)}&to={int((when + timedelta(hours=12)).timestamp() * 1000)}"
+        lead, tail = (timedelta(minutes=10), end - when + timedelta(minutes=10)) if end else (timedelta(hours=1), timedelta(hours=12))
+        url += f"&from={int((when - lead).timestamp() * 1000)}&to={int((when + tail).timestamp() * 1000)}"
     if car_id:
         url += f"&var-car_id={int(car_id)}"
     return url + f"&var-charging_process_id={int(charge_id)}"
+
+
+def tesla_charges_by_expense(conn, expense_ids):
+    """The Tesla charge behind each of these expenses -> {expense id: {amount, currency, corrected_from}}: what the
+    invoice said, and what the Tesla page's check corrected it from (None if it wasn't)."""
+    if not expense_ids:
+        return {}
+    return {r["expense_id"]: r for r in conn.execute(
+        "SELECT expense_id, amount, currency, corrected_from FROM garagebooks.tesla_charge "
+        "WHERE expense_id = ANY(%s) AND amount IS NOT NULL", (list(expense_ids),))}
 
 
 def default_urls(env=os.environ):

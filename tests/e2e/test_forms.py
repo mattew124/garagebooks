@@ -225,6 +225,24 @@ def test_delete_can_be_cancelled(shop, admin):
         admin.execute("DELETE FROM garagebooks.expense WHERE vendor = %s", (VENDOR,))
 
 
+def test_the_fuel_fields_show_only_for_a_category_that_records_litres(shop):
+    """Litres, $/L and the tank's figures are for fuel: no other category shows them (the grid layout of the card
+    once overrode `hidden`, so they sat under every category)."""
+    page = shop
+    page.goto(page.base + "/new")
+    page.select_option("select[name=car_id]", label="Demo Hatchback")
+    for fields in ("#litres-fields", "#fuel-after"):
+        expect(page.locator(fields)).to_be_hidden()
+    page.select_option("select[name=car_id]", label="Demo Model 3")           # an electric car takes charging, not fuel
+    page.select_option("select[name=category_id]", label="Charging")
+    expect(page.locator("#litres-fields")).to_be_hidden()
+    page.select_option("select[name=car_id]", label="Demo Hatchback")
+    page.select_option("select[name=category_id]", label="Fuel")
+    expect(page.locator("#litres-fields")).to_be_visible()
+    page.select_option("select[name=category_id]", label="Service")
+    expect(page.locator("#litres-fields")).to_be_hidden()
+
+
 def test_fuel_receipt(shop, admin):
     """A service station receipt fills the Add form, litres and price sit before the odometer, the Location is typed
     (coordinates here, so nothing is looked up), and all of it is kept."""
@@ -337,6 +355,8 @@ def test_editing_an_expense_with_an_invoice_shows_it_as_a_link(shop, admin):
         assert admin.execute("SELECT invoice_url FROM garagebooks.expense WHERE id = %s", (expense,)).fetchone()["invoice_url"] == INVOICE
     finally:
         admin.execute("DELETE FROM garagebooks.expense WHERE id = %s", (expense,))
+
+
 @pytest.mark.teslamate
 def test_fill_from_teslamate_is_only_visible_for_a_teslamate_car(page, admin, demo, live_server):
     """The button is hidden for a car added by hand even though another car is tracked: a plain `hidden`
