@@ -63,6 +63,15 @@
   <small>Opens Tesla's sign-in, then returns here. The app only reads: it never sends a command to a car.</small>
   {% endif %}
 </section>
+{% if counts.unchecked %}
+<section class="card stack">
+  <h2>Earlier charges</h2>
+  <p>{{ counts.unchecked }} charge{{ '' if counts.unchecked == 1 else 's' }} came in before the sync read the invoice's
+    total, which includes the GST (Tesla's fee table leaves it out), and its full address. Check them against their
+    invoices once; it is never done by the sync. Each corrected expense says so, and what it was corrected from.</p>
+  <form method="post" action="{{ url_for('tesla_check_now') }}"><button type="submit" class="secondary">Check them against their invoices</button></form>
+</section>
+{% endif %}
 <section class="card stack">
   <h2>What it does</h2>
   <form method="post" action="{{ url_for('tesla_settings') }}" class="stack">
@@ -72,8 +81,9 @@
     <button type="submit" class="secondary">Save</button>
   </form>
   <dl class="facts compact">
-    <div><dt>Charging sessions</dt><dd>{{ counts.charges }}</dd></div>
+    <div><dt>Charging sessions</dt><dd>{{ counts.charges }}{% if counts.charges or counts.visits %} <a href="{{ url_for('index', source='tesla') }}">View the expenses</a>{% endif %}</dd></div>
     <div><dt>Costs set in TeslaMate</dt><dd>{{ counts.costs }}</dd></div>
+    <div><dt>Corrected for GST</dt><dd>{{ counts.corrected }}{% if counts.corrected %} (each says so on its expense){% endif %}</dd></div>
     <div><dt>Service visits</dt><dd>{{ counts.visits }}</dd></div>
     <div><dt>Cars with a VIN</dt><dd>{{ vins }} of {{ cars | length }}</dd></div>
   </dl>

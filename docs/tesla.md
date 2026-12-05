@@ -12,18 +12,26 @@ Nothing is sent to a car, and Tesla's account is never written to.
 
 <!-- screenshot: tesla-page - The Tesla invoices and service history page with an app saved and Tesla connected, showing what has been brought in -->
 
+## Finding what was brought in
+
+The **Charging sessions** line on the Tesla page has a **View the expenses** link: the All expenses page, showing only
+what the sync created (charging sessions and service visits). A charging expense that matched a TeslaMate charge has a
+**Charge** link beside its invoice (and on its edit page), which opens that charge in TeslaMate's *Charge Details* dashboard. It uses the Grafana
+address saved in Settings (everything before `/d/`), so it works where TeslaMate's own dashboards are on that Grafana.
+
 ## What happens to a charge
 
 Each run starts by asking Tesla which vehicles are on the account and matching each to a car by VIN. A vehicle goes to
 the car that already has its VIN, otherwise to the car TeslaMate has that VIN for (`cars.vin`), and the car is given
-the VIN. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal
+the VIN. If Tesla refuses the matching request (it can answer 412 for an app that isn't registered), the run carries on, matching cars by the VINs TeslaMate has, and says so beside
+the result. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal
 TeslaMate's, or the car is skipped (the reason goes in the application log), so an invoice is never matched to the wrong car. A
 vehicle that matches no car is reported in the job's message on the Jobs page and the Tesla invoices and service history page: add its VIN on the Cars page. Then, for each matched car, the
 `tesla_charging` job (hourly) reads the charging history and, for each session it hasn't seen:
 
 1. downloads the invoice PDF and keeps it in the car's invoice folder, if the car has one (without a folder the
    expense is still made, without the file);
-2. adds an expense in the **Charging** category (the amount is the fees' `netDue`, what was owed after any credit) with the session's site, time, kWh and invoice. An expense you already
+2. adds an expense in the **Charging** category (the amount is the fees' `totalDue`, which includes the GST and equals the invoice's *Total Amount*; Tesla's `netDue` is that before GST, and is what earlier versions used) with the vendor Tesla, the session's time, invoice, the address the invoice gives for the site as the Location (the site's name where it gives none) and its kWh in the notes. An expense you already
    entered for the same amount within a day gets the invoice instead of a twin;
 3. if the car is tracked by TeslaMate and **Set the cost in TeslaMate** is on, finds TeslaMate's charge that started
    within 20 minutes of Tesla's, and sets its cost to the invoiced amount. TeslaMate's charge then carries the cost, so
@@ -33,6 +41,17 @@ vehicle that matches no car is reported in the job's message on the Jobs page an
 A session TeslaMate hasn't logged yet is matched on later runs for two weeks, and counts at its invoiced amount until
 then. Two charges equally close to the session are not guessed between: nothing is written. A car TeslaMate doesn't
 track keeps the expense at the invoiced amount. A session with nothing to pay makes no expense.
+
+**Does TeslaMate agree with the invoice?** A charging expense says so under its amount and on its edit page:
+*Invoice $24.50 AUD · TeslaMate $24.50 ✓*, or *TeslaMate $22.27 ≠ invoice* in red when TeslaMate's cost for the
+charge isn't the invoice's. (An expense matched to a TeslaMate charge is held at $0, so the figures are what to look at.)
+
+A charge brought in by an earlier version has the fees' figure (before GST) and only the site's name. The sync never
+changes a charge it has already brought in. Instead the Tesla page offers **Check them against their invoices** while
+any are unchecked: one press reads each invoice once and corrects the amount (on the expense, or in its note when
+TeslaMate holds the cost), the Location, and TeslaMate's cost, but only where it is still what the sync wrote. A figure or
+Location you changed is left as it is. A corrected expense says *corrected from $22.27 (GST added)*, and the page
+counts them under **Corrected for GST**.
 
 !!! note "This is the one thing GarageBooks writes to TeslaMate"
     Only the `cost` column of a charge it matched, and only with **Set the cost in TeslaMate** on (the default).
@@ -66,7 +85,7 @@ browser does. The app has no login of its own, so it stays behind your forward-a
 
 ### Registering the app
 
-Until the app is registered, Tesla answers every request with **412 Precondition Failed** ("Unregistered account").
+Until the app is registered, Tesla can answer some requests (the vehicle list, for one) with **412 Precondition Failed** ("Unregistered account"), while the charging history and invoices still work.
 Each app registers once per region. Registering needs a public key that Tesla can fetch from the internet:
 
 1. Make a key pair (P-256, which Tesla calls `secp256r1`). The app only ever needs the public half:

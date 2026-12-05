@@ -5,6 +5,19 @@
   <p>The provider needs you to sign in before it can take a claim. This is done once, and the connector keeps the sign-in.</p>
   <p class="notice" role="status" data-signin-message hidden></p>
   <p class="notice bad" role="alert" data-signin-error hidden></p>
+  {% set choice = claims_code_choice() %}
+  <div class="stack" data-signin-options>
+    <label>Send the code by
+      <select name="channel">
+        <option value="sms"{% if choice.channel == 'sms' %} selected{% endif %}>SMS</option>
+        <option value="email"{% if choice.channel == 'email' %} selected{% endif %}>Email</option>
+      </select>
+    </label>
+    <label data-signin-from{% if choice.channel != 'email' %} hidden{% endif %}>Word in the email's sender or subject
+      <input name="mail_from" maxlength="200" value="{{ choice.mail_from or 'smartsalary' }}">
+    </label>
+    <p class="hint" data-signin-from-hint{% if choice.channel != 'email' %} hidden{% endif %}>{% if choice.mail_connected %}With this filled in, the code is read from your connected mailbox's Inbox and sent for you.{% else %}Connect your mailbox (Settings) and the code is read from its Inbox for you; until then, type it below.{% endif %}</p>
+  </div>
   <div class="row"><button type="button" class="button" data-signin-start>Sign in</button></div>
   <form class="stack" data-signin-code hidden>
     <label>Code from the provider

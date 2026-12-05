@@ -19,7 +19,7 @@ Every call goes through the OneDrive object's transport, so tests replace Micros
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 from .onedrive import GRAPH, MAX_PDF_BYTES, OneDriveError
@@ -142,6 +142,16 @@ class Mailbox:
         url = (f"{GRAPH}/me/mailFolders/{_id(folder_id)}/messages?$top={PAGE}&$select={MESSAGE_FIELDS}"
                f"&$expand=attachments($select={ATTACHMENT_FIELDS})&$orderby=receivedDateTime%20desc")
         return self._pages(access_token, url, MAX_MESSAGES)
+
+    def recent(self, access_token, folder_id, since, limit=10):
+        """Emails in a folder received at or after `since` (an aware datetime), newest first, each with a
+        short text preview and no attachments: one small call, for something that is looked for every
+        couple of seconds (a sign-in code that has just been sent)."""
+        floor = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        url = (f"{GRAPH}/me/mailFolders/{_id(folder_id)}/messages?$top={int(limit)}"
+               f"&$select=id,subject,from,receivedDateTime,bodyPreview"
+               f"&$filter={quote('receivedDateTime ge ' + floor)}&$orderby=receivedDateTime%20desc")
+        return self._get(access_token, url).get("value", [])
 
     def pdfs(self, access_token, folder_id):
         """What can be imported from a folder, as the import page lists files: [{id, name, size, web_url,

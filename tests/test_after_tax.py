@@ -315,9 +315,9 @@ def test_paid_from_is_saved_and_edited(app):
         tyres = category(conn, "Insurance")
     assert new_expense(client, car_id, tyres).status_code == 303
     assert stored_expense(url)["packaged"] is None                          # automatic by default
-    assert new_expense(client, car_id, tyres, packaged="package", amount="1101.00").status_code == 303
+    assert new_expense(client, car_id, tyres, packaged="package", amount="1300.00").status_code == 303
     assert stored_expense(url)["packaged"] is True
-    assert new_expense(client, car_id, tyres, packaged="personal", amount="1102.00").status_code == 303
+    assert new_expense(client, car_id, tyres, packaged="personal", amount="1500.00").status_code == 303
     row = stored_expense(url)
     assert row["packaged"] is False
     assert re.search(r'value="personal"\s+selected', client.get(f"/{row['id']}/edit").data.decode())
@@ -325,7 +325,7 @@ def test_paid_from_is_saved_and_edited(app):
                                                   "time": "09:00", "amount": "1100.00", "packaged": "auto"},
                        headers=ORIGIN).status_code == 303
     assert stored_expense(url)["packaged"] is None
-    refused = new_expense(client, car_id, tyres, packaged="tax", amount="1103.00")
+    refused = new_expense(client, car_id, tyres, packaged="tax", amount="1700.00")
     assert refused.status_code == 400 and "paid from" in text(refused).lower()
 
 

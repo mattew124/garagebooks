@@ -36,6 +36,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return { ok: false, error: "The connector can't be reached." };
     }
   };
+  const channelBox = box.querySelector("[name=channel]");
+  const showFrom = () => box.querySelectorAll("[data-signin-from], [data-signin-from-hint]").forEach((el) => { el.hidden = channelBox.value !== "email"; });
+  channelBox.addEventListener("change", showFrom);
   let timer = null;
   let giveUp = 0;
   const poll = async () => {
@@ -77,7 +80,9 @@ document.addEventListener("DOMContentLoaded", () => {
   start.addEventListener("click", async () => {
     show(failure, "");
     start.disabled = true;
-    const out = await send(box.dataset.startUrl);
+    const channel = box.querySelector("[name=channel]");
+    const from = box.querySelector("[name=mail_from]");
+    const out = await send(box.dataset.startUrl, { channel: channel.value, mail_from: from.value });
     if (!out.ok) { show(failure, out.error || "Signing in couldn't be started."); start.disabled = false; return; }
     show(message, "Signing in…");
     watch();

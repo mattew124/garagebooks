@@ -81,6 +81,9 @@ nav.crowded .drop-toggle { padding-left: .5rem; }
   html:not(.js) header nav { display: flex; order: 3; flex-basis: 100%; margin: 0 -.5rem; }
   html:not(.js) .dropdown { display: contents; }
   html.js header nav a:not(.keep), html.js .drop-panel { display: none; }
+  .bar { column-gap: .6rem; }
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* the icon is the home link on a phone: Cars and Reminders need the room */
+  html.js header nav a.keep { padding: .4rem .45rem; }   /* Cars and Reminders both stay in the bar on a phone */
   .drop-toggle { display: none; }
   .drop-panel { display: contents; position: static; }
   html.js header.menu-open nav a:not(.keep), html.js .menu-open .drop-panel a { display: block; order: 4; }
@@ -106,6 +109,7 @@ footer a.update { font-weight: 600; }
 /* ---- buttons, fields, cards ---- */
 .button, button { font: inherit; font-weight: 600; background: var(--accent); color: var(--on-accent); border: 0;
   border-radius: var(--r-small); padding: .5rem 1rem; cursor: pointer; text-decoration: none; display: inline-block; }
+button[hidden] { display: none; }   /* the rule above would otherwise win over the hidden attribute */
 .button:hover { text-decoration: none; filter: brightness(1.08); }
 button:hover:not(:disabled):not(.linklike) { filter: brightness(1.08); }
 button.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
@@ -496,6 +500,9 @@ td .muted { color: var(--muted); }
 /* Cost after tax: what a packaged expense costs, small beside its invoice amount. */
 /* Wraps rather than being cut off: the list's columns have fixed widths. */
 small.fuel-note { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+small.charge-check { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+small.charge-check.differs, p.charge-check.differs { color: var(--bad, #b3261e); font-weight: 600; }
+p.charge-check { margin: 0; font-size: .9rem; color: var(--muted); }
 small.fuel-note.economy { font-weight: 600; color: inherit; }
 .fuel-summary { margin: 0; display: grid; gap: .25rem; }
 .fuel-summary:empty { display: none; }
@@ -503,12 +510,12 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 #after-tax-total small { text-transform: none; letter-spacing: 0; }
 
 /* Fields shown only for some categories (period, GST, service items, car details): `hidden` must win over their layout. */
-#period-fields[hidden], #gst-field[hidden], #service-fields[hidden], [data-period-fields][hidden], [data-gst-fields][hidden],
+#period-fields[hidden], #gst-field[hidden], #service-fields[hidden], #litres-fields[hidden], #fuel-after[hidden], [data-period-fields][hidden], [data-gst-fields][hidden],
 [data-service-fields][hidden] { display: none; }
 .service-items { border: 0; padding: 0; margin: .25rem 0; }
 .service-items label.inline { display: inline-flex; margin-right: .6rem; }
 .payment-refs { margin-top: .5rem; }
-.period-note, .service-note { display: block; color: var(--muted, #667); }
+.period-note, .service-note, .place-note { display: block; color: var(--muted, #667); }
 
 /* The import row's Notes cell holds several fields (notes, period, and more further up the stack): one block that
    stacks them full width, also on a phone where the row is a tile and its cells are flex rows. */
@@ -572,3 +579,33 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 
 /* The provider's declaration on a registration renewal request: its own lines, read before it is accepted. */
 .declaration { white-space: pre-line; font-size: .9rem; }
+
+/* A row or tile that opens the expense when clicked (app.js); links and buttons inside it keep their own action. */
+.expense-table tr[data-expense] { cursor: pointer; }
+.expense-table tr[data-expense]:hover td { background: var(--hover, rgba(127, 127, 127, .08)); }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.25rem; margin: 0; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+a.plain-link { color: inherit; text-decoration: none; }
+a.plain-link:hover { text-decoration: underline; }
+
+/* The sign-in card hides the email-only parts for SMS. Labels are display: grid above, which beats the browser's own
+   [hidden] rule, so say it here. */
+#claim-signin [hidden] { display: none; }
+
+/* ---- reading an invoice on the Add form: a box that can't be missed while it reads, then what it found ---- */
+#prefill-hint.reading, #prefill-hint.done, #prefill-hint.failed {
+  display: block; margin: .5rem 0; padding: .55rem .8rem; border-radius: var(--r-small);
+  font-size: .95rem; color: var(--text); background: var(--accent-soft); border: 1px solid var(--accent);
+}
+#prefill-hint.done { background: var(--good-soft); border-color: var(--good); }
+#prefill-hint.failed { background: var(--warn-soft); border-color: var(--warn); }
+#prefill-hint.reading::before {
+  content: ""; display: inline-block; width: .9em; height: .9em; margin-right: .55em; vertical-align: -.12em;
+  border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite;
+}
+#prefill-hint .elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #prefill-hint.reading::before { animation: none; } }
+/* a field an AI read (Settings → Reading documents with AI), until it is edited */
+#expense-form .from-ai { outline: 2px dashed var(--warn); outline-offset: 1px; }

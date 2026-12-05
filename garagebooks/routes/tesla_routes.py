@@ -1,6 +1,7 @@
 """Tesla (tesla.py): the page, signing in and out, and the jobs that bring in charging invoices and service history."""
 
 import hmac
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -14,6 +15,8 @@ from .expenses import upload_invoice
 from .onedrive_routes import SIGN_IN_MINUTES
 from .registry import Routes
 from .stores import upload_ready
+
+log = logging.getLogger("garagebooks.app")
 
 routes = Routes()
 
@@ -69,6 +72,18 @@ def keep_invoice(ctx, car_id, when, vendor, amount, pdf):
     return store.ref_field, ref
 
 
+def match_vehicles(conn, ctx, region, token, found):
+    """Match the account's vehicles to cars by VIN -> (cars linked, notes). That is a convenience: when Tesla refuses it
+    (a 412, say) the sync still runs and the note says what was refused. A lost sign-in still stops everything."""
+    try:
+        return tesla.link_vehicles(conn, ctx.fleet, region, token, found)
+    except (tesla.SignInExpired, tesla.NotConnected):
+        raise
+    except tesla.TeslaError as exc:
+        log.warning("Tesla vehicle matching failed: %s", exc)
+        return 0, [f"couldn't match vehicles by VIN: {exc.user_message}"]
+
+
 def job(ctx, what):
     """The scheduled job that syncs `what` ("charging" or "service"), as a function of a connection."""
     def run(conn):
@@ -77,10 +92,10 @@ def job(ctx, what):
         try:
             token, region = access_token(ctx)
             found = ctx.teslamate(conn)
-            linked, notes = tesla.link_vehicles(conn, ctx.fleet, region, token, found)
+            linked, notes = match_vehicles(conn, ctx, region, token, found)
             if what == "charging":
                 said = tesla.sync_charging(conn, ctx.fleet, region, token, lambda *a: keep_invoice(ctx, *a),
-                                           found, db.tesla_account(conn)["write_cost"])
+                                           found, db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)
             else:
                 said = tesla.sync_service(conn, ctx.fleet, region, token, found)
             extra = ([f"{linked} cars matched by VIN"] if linked else []) + notes
@@ -103,7 +118,9 @@ def render_tesla(ctx, errors=None, status=200, notice=None):
         counts = conn.execute(
             "SELECT (SELECT count(*) FROM garagebooks.tesla_charge) AS charges,"
             " (SELECT count(*) FROM garagebooks.tesla_charge WHERE teslamate_charge_id IS NOT NULL) AS costs,"
+            " (SELECT count(*) FROM garagebooks.tesla_charge WHERE corrected_at IS NOT NULL) AS corrected,"
             " (SELECT count(*) FROM garagebooks.tesla_service_visit) AS visits").fetchone()
+        counts["unchecked"] = tesla.unchecked_charges(conn)
         vins = conn.execute("SELECT count(*) AS n FROM garagebooks.car WHERE btrim(coalesce(vin, '')) <> ''").fetchone()["n"]
         job_rows = {j["name"]: j for j in ctx.scheduler.status(conn) if j["name"].startswith("tesla_")}
     return render_template("tesla.html", enabled=ctx.fleet is not None, account=account, connected=bool(account and account["refresh_token"]),
@@ -242,6 +259,22 @@ def tesla_disconnect(ctx):
     ctx.kept["tesla"].clear()
     ctx.log.info("Tesla disconnected")
     return redirect(url_for("tesla_page", msg="disconnected"), 303)
+
+
+@routes.post("/tesla/check")
+def tesla_check_now(ctx):
+    """Check the charges brought in before the sync read their invoice's GST-inclusive total, once, when asked."""
+    need_tesla(ctx)
+    try:
+        with ctx.connect() as conn:
+            token, region = access_token(ctx)
+            corrected, agreed = tesla.check_charges(conn, ctx.fleet, region, token, ctx.teslamate(conn),
+                                                    db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)
+    except (tesla.TeslaError, storage.StorageError) as exc:
+        return render_tesla(ctx, status=502, notice=exc.user_message)
+    said = f"Checked {corrected + agreed} charges against their invoices: {corrected} corrected, {agreed} already right."
+    ctx.log.info("Tesla invoice check: %s", said)
+    return render_tesla(ctx, notice=said)
 
 
 @routes.post("/tesla/sync")

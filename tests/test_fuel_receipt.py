@@ -59,6 +59,8 @@ def test_a_fuel_receipt_fills_the_whole_expense():
     "40,001 @ «$2. 0004 80.00 p",                      # L read as 1, a space in the price
     "40.00L @ = $2.0B0/ £0.00\n 83.20",                # B for 8, the pump's figure garbled but read elsewhere
     "40.00 L  @  200.0 c/L   80.00",                   # cents per litre
+    "40.00L @ 2.000 $/L\nSALE TOTAL: $80.00",          # the price before "$/L", the cost on another line
+    "40,00L @ 2.000 /L\nEFTPOS: $80.00",
 ])
 def test_ocr_slips_in_the_pump_line_are_read_through(line):
     got = invoices.fuel_figures("PUMP #1\n" + line)
@@ -74,6 +76,98 @@ def test_a_second_reading_supplies_the_pump_line_and_nothing_else():
     got = read(GARBLED, extra="40,001 @ $2.000/t 80.00\nTOTAL $177.00")
     assert (got["litres"], got["unit_price"], got["amount"]) == (Decimal("40.00"), Decimal("2.000"), Decimal("77.00"))
     assert read(GARBLED)["litres"] is None and read(GARBLED)["category"] == "Fuel"
+
+
+# Another till: the price before "$/L", the total as "SALE TOTAL", and the card slip's own date and time
+# stamps, as OCR reads a phone's scan of it.
+TILL = """\
+Example Fuels Pty Ltd
+ABN: 11 111 111 111
+T/A Liberty Exampleton
+10 Example Highway
+EXAMPLETON, QLD 4000
+PH:07 0000 0000
+
+TAX INVOICE
+
+#P:2 Premium 95 $80.00
+40.00L @ 2.000 $/L
+
+SALE TOTAL: $80.00
+
+EFTPOS: $80.00
+
+GST total in sales $7.27
+
+EFTPOS FROM EXAMPLE BANK
+CUSTOMER COPY
+
+DEC 05,26 17:45
+ACCOUNT TYPE: CREDIT
+
+SALE AUD $80.00
+APPROVED 00
+
+Receipt #: 1000/01
+Date: 05/12/26 Time: 5:45:10 PM
+"""
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param(TILL, id="sale-total"),
+    pytest.param(TILL.replace("SALE TOTAL: $80.00", ""), id="paid-by-card-only"),
+])
+def test_a_till_receipt_with_the_price_before_dollars_per_litre_is_read_whole(text):
+    got = read(text)
+    assert (got["category"], got["vendor"], got["amount"]) == ("Fuel", "Liberty", Decimal("80.00"))
+    assert (got["date"], got["time"]) == (date(2026, 12, 5), "17:45")
+    assert (got["litres"], got["unit_price"]) == (Decimal("40.00"), Decimal("2.000"))
+    assert got["missing"] == []
+
+
+@pytest.mark.parametrize(("stamp", "when"), [
+    ("Date: 05/12/26 Time: 5:45:10 PM", (date(2026, 12, 5), "17:45")),
+    ("Date: 05/12/26 Time: 12:05 AM", (date(2026, 12, 5), "00:05")),
+    ("Date: 05/12/26 Time: 12:30 PM", (date(2026, 12, 5), "12:30")),
+    ("DEC 05,26 08:17", (date(2026, 12, 5), "08:17")),
+    ("05 Dec 2026 08:17", (date(2026, 12, 5), "08:17")),
+    ("05/03/26 07:45    000001", (date(2026, 3, 5), "07:45")),
+    ("07:45 05/03/2026", (date(2026, 3, 5), "07:45")),
+    ("Date: 05/12/26 Time: 13:45 PM", (None, None)),          # not a time
+    ("DEC 32,26 08:17", (None, None)),
+])
+def test_a_tills_date_and_time_stamp(stamp, when):
+    assert invoices._receipt_stamp("PUMP #1\n" + stamp) == when
+
+
+@pytest.mark.parametrize(("text", "when"), [
+    ("Invoice date: 05/12/26", date(2026, 12, 5)),
+    ("Date: 5-3-26", date(2026, 3, 5)),
+    ("Date: 05/12/2026", date(2026, 12, 5)),
+    ("Date: 05/12/202", None),
+])
+def test_a_labelled_date_may_have_a_two_digit_year(text, when):
+    assert invoices._date_from_text(text) == when
+
+
+def test_a_scan_is_rendered_uncompressed(monkeypatch):
+    """PNG compression of a tall receipt took 12 s a page; a raw greyscale image takes under one."""
+    cmds = []
+
+    def run(cmd, timeout):
+        cmds.append(cmd)
+        return ""
+
+    monkeypatch.setattr(invoices, "_run", run)
+    monkeypatch.setattr(invoices.shutil, "which", lambda name: "/usr/bin/" + name)
+    invoices.extract_text(b"%PDF-1.4")
+    invoices._ocr(b"%PDF-1.4", 300, 4)
+    renders = [cmd for cmd in cmds if cmd[0] == "pdftoppm"]
+    assert len(renders) == 2 and all("-png" not in cmd and "-gray" in cmd for cmd in renders)
+
+
+def test_rereads_stay_at_a_resolution_a_receipt_can_afford():
+    assert max(dpi for dpi, _ in invoices._REREADS) <= 300
 
 
 def test_oil_by_the_litre_on_a_service_invoice_is_not_a_fill_up():
@@ -146,12 +240,6 @@ def test_the_location_is_kept_shown_again_on_edit_and_can_be_cleared(client, adm
             "amount": "80.00", "litres": "40", "location": ""}
     assert client.post(f"/{eid}/edit", data=form, headers=ORIGIN).status_code == 303
     assert stored(admin)["latitude"] is None and stored(admin)["longitude"] is None
-
-
-@pytest.mark.parametrize("bad", ["-30.1", "91, 10", "10, 181", "here", "nan, 1"])
-def test_a_location_must_be_latitude_and_longitude(client, admin, ute, bad):
-    resp = post(admin, client, location=bad)
-    assert resp.status_code == 400 and "latitude" in resp.data.decode()
 
 
 def test_the_fuel_dashboard_has_a_heat_map_of_where_fuel_was_bought(admin, ute):

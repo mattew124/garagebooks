@@ -888,6 +888,12 @@ ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_url text
     CHECK (notify_url IS NULL OR (notify_url ~* '^https?://[^[:space:]]+$' AND length(notify_url) <= 500));
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_format text
     CHECK (notify_format IS NULL OR notify_format IN ('ntfy', 'json'));
+--   claims_code_channel    where the claims provider sends its sign-in code: 'sms' or 'email'; NULL = sms
+--   claims_code_mail_from  with 'email': part of the sender's name or address, to find the code email in the mailbox
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS claims_code_channel text
+    CHECK (claims_code_channel IS NULL OR claims_code_channel IN ('sms', 'email'));
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS claims_code_mail_from text
+    CHECK (claims_code_mail_from IS NULL OR length(claims_code_mail_from) <= 200);
 CREATE TABLE IF NOT EXISTS garagebooks.notification (
     key     text PRIMARY KEY CHECK (length(key) <= 200),
     sent_at timestamptz NOT NULL DEFAULT now(),
@@ -1700,3 +1706,43 @@ CREATE INDEX IF NOT EXISTS tesla_service_visit_car_idx ON garagebooks.tesla_serv
 ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS domain text
     CHECK (domain IS NULL OR domain ~ '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$');
 ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS registered_at timestamptz;
+
+-- Where an expense was: the place or address as typed (or as Tesla names the site). Its latitude and longitude (above)
+-- are found from it on OpenStreetMap, for the Fuel dashboard's map.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS place text
+    CHECK (place IS NULL OR char_length(place) BETWEEN 1 AND 300);
+
+-- Fuel types: the grade bought at a fill-up (Unleaded 91, Diesel, ...), a list the owner edits on the Categories page.
+-- Removing a type leaves the fill-ups that had it without one. Seeded once, when the table is first made.
+DO $$
+BEGIN
+    IF to_regclass('garagebooks.fuel_type') IS NULL THEN
+        CREATE TABLE garagebooks.fuel_type (
+            id         smallserial PRIMARY KEY,
+            name       text NOT NULL CHECK (btrim(name) <> '' AND length(name) <= 40),
+            sort_order integer NOT NULL DEFAULT 100
+        );
+        INSERT INTO garagebooks.fuel_type (name, sort_order) VALUES
+            ('Unleaded 91', 10), ('Premium 95', 20), ('Premium 98', 30), ('E10', 40), ('Diesel', 50), ('LPG', 60);
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS fuel_type_name_key ON garagebooks.fuel_type (lower(name));
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS fuel_type_id smallint
+    REFERENCES garagebooks.fuel_type (id) ON DELETE SET NULL;
+-- When a Tesla charge's invoice was last read for the GST-inclusive total and the full address (the sync puts right
+-- a charge brought in before it did that, once).
+ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS checked_at timestamptz;
+-- What the Tesla page's check corrected: the amount the sync first kept (before GST) and when it was put right.
+ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS corrected_from numeric(12, 2);
+ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS corrected_at timestamptz;
+
+-- Reading documents with an LLM (Settings, off unless turned on): what the built-in rules leave blank on the Add
+-- page is asked of the provider, with the text read from the document and card and account numbers taken out.
+--   llm_provider  NULL (off) or 'gemini'
+--   llm_model     the provider's model name; NULL = the app's default
+--   llm_api_key   the provider's API key, encrypted by the app with GARAGEBOOKS_ENCRYPTION_KEY
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_provider text
+    CHECK (llm_provider IS NULL OR llm_provider IN ('gemini'));
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_model text
+    CHECK (llm_model IS NULL OR llm_model ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$');
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_api_key text;

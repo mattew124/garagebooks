@@ -225,17 +225,31 @@ def test_delete_can_be_cancelled(shop, admin):
         admin.execute("DELETE FROM garagebooks.expense WHERE vendor = %s", (VENDOR,))
 
 
+def test_the_fuel_fields_show_only_for_a_category_that_records_litres(shop):
+    """Litres, $/L and the tank's figures are for fuel: no other category shows them (the grid layout of the card
+    once overrode `hidden`, so they sat under every category)."""
+    page = shop
+    page.goto(page.base + "/new")
+    page.select_option("select[name=car_id]", label="Demo Hatchback")
+    for fields in ("#litres-fields", "#fuel-after"):
+        expect(page.locator(fields)).to_be_hidden()
+    page.select_option("select[name=car_id]", label="Demo Model 3")           # an electric car takes charging, not fuel
+    page.select_option("select[name=category_id]", label="Charging")
+    expect(page.locator("#litres-fields")).to_be_hidden()
+    page.select_option("select[name=car_id]", label="Demo Hatchback")
+    page.select_option("select[name=category_id]", label="Fuel")
+    expect(page.locator("#litres-fields")).to_be_visible()
+    page.select_option("select[name=category_id]", label="Service")
+    expect(page.locator("#litres-fields")).to_be_hidden()
+
+
 def test_fuel_receipt(shop, admin):
-    """A service station receipt fills the Add form, litres and price sit before the odometer, Use my location fills
-    the location (the browser's position is faked), and all of it is kept."""
+    """A service station receipt fills the Add form, litres and price sit before the odometer, the Location is typed
+    (coordinates here, so nothing is looked up), and all of it is kept."""
     page = shop
     receipt = readable_pdf("SHELL PUMP #1 PREMIUM 95) Tj 0 -30 Td (40.00L @ $2.000/L 80.00) Tj 0 -30 Td (TOTAL $77.00) "
                            "Tj 0 -30 Td (05/03/26 07:45")
     pdf = [{"name": "receipt.pdf", "mimeType": "application/pdf", "buffer": receipt}]
-    page.add_init_script(
-        "Object.defineProperty(window, 'isSecureContext', {get: () => true});"
-        "Object.defineProperty(navigator, 'geolocation', {value: {getCurrentPosition: (ok) =>"
-        " ok({coords: {latitude: -30.123456, longitude: 150.654321, accuracy: 8}})}});")
     try:
         page.goto(page.base + "/new")
         # An electric car doesn't take fuel: the category stays unchosen.
@@ -248,18 +262,18 @@ def test_fuel_receipt(shop, admin):
         page.set_input_files("#invoice-file", files=pdf)
         expect(page.locator("input[name=litres]")).to_have_value("40.00")
         expect(page.locator("input[name=unit_price]")).to_have_value("2.000")
+        expect(page.locator("select[name=fuel_type] option:checked")).to_have_text("Premium 95")      # read from the pump line
         expect(page.locator("input[name=amount]")).to_have_value("77.00")
         expect(page.locator("input[name=date]")).to_have_value("2026-03-05")
         expect(page.locator("input[name=time]")).to_have_value("07:45")
         expect(page.locator("select[name=category_id] option:checked")).to_have_text("Fuel")
-        # This receipt has no address, so nothing is looked up and the current location is offered instead.
-        expect(page.locator("#location-hint")).to_contain_text("Use my location")
+        # This receipt has no address, so nothing is looked up and the person is asked to type the place.
+        expect(page.locator("#location-hint")).to_contain_text("type the station")
 
         def top(name):
             return page.locator(f"input[name={name}]").bounding_box()["y"]
         assert top("litres") < top("odometer_km") < top("location")
-        page.click("#use-location")
-        expect(page.locator("input[name=location]")).to_have_value("-30.123456, 150.654321")
+        page.fill("input[name=location]", "-30.123456, 150.654321")
         page.fill("input[name=odometer_km]", "90000")
         expect(page.locator("#fuel-summary")).not_to_be_empty()
         page.fill("input[name=vendor]", "Example Fuel Stop")
@@ -273,3 +287,86 @@ def test_fuel_receipt(shop, admin):
         expect(page.locator("input[name=unit_price]")).to_have_value("2.000")
     finally:
         admin.execute("DELETE FROM garagebooks.expense WHERE vendor = 'Example Fuel Stop'")
+
+
+FUEL_RECEIPT = ("SHELL PUMP #1 PREMIUM 95) Tj 0 -30 Td (40.00L @ $2.000/L 80.00) Tj 0 -30 Td (TOTAL $77.00) "
+                "Tj 0 -30 Td (05/03/26 07:45")
+
+
+def saved_fuel_expense(admin, **fields):
+    """A fuel expense for the hatchback with only its amount and date, as a quick entry would leave it."""
+    car = admin.execute("SELECT id FROM garagebooks.car WHERE name = 'Demo Hatchback'").fetchone()["id"]
+    cat = admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Fuel'").fetchone()["id"]
+    cols = {"car_id": car, "category_id": cat, "occurred_at": "2026-03-05 07:45+10", "amount": 77, "vendor": VENDOR, **fields}
+    return admin.execute(f"INSERT INTO garagebooks.expense ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING id",
+                         list(cols.values())).fetchone()["id"]
+
+
+def test_a_receipt_added_to_a_saved_fuel_expense_fills_what_is_empty(shop, admin):
+    """The receipt's litres and price go into the blanks of a saved expense; its amount, date and the odometer it has stay."""
+    page = shop
+    expense = saved_fuel_expense(admin, odometer_km=91000)
+    try:
+        page.goto(f"{page.base}/{expense}/edit")
+        page.set_input_files("#invoice-file", files=[{"name": "receipt.pdf", "mimeType": "application/pdf",
+                                                      "buffer": readable_pdf(FUEL_RECEIPT)}])
+        expect(page.locator("input[name=litres]")).to_have_value("40.00")
+        expect(page.locator("input[name=unit_price]")).to_have_value("2.000")
+        expect(page.locator("#prefill-hint")).to_contain_text("Filled from the invoice")
+        expect(page.locator("input[name=amount]")).to_have_value("77.00")
+        expect(page.locator("input[name=odometer_km]")).to_have_value("91000.0")
+        page.click("button[type=submit].button")
+        page.wait_for_url(re.compile(r"msg=updated"))
+        row = admin.execute("SELECT litres, unit_price, amount, odometer_km FROM garagebooks.expense WHERE id = %s", (expense,)).fetchone()
+        assert (float(row["litres"]), float(row["unit_price"]), float(row["amount"]), float(row["odometer_km"])) == (40.0, 2.0, 77.0, 91000.0)
+    finally:
+        admin.execute("DELETE FROM garagebooks.expense WHERE id = %s", (expense,))
+
+
+def test_a_receipt_that_disagrees_with_a_saved_expense_offers_its_figure(shop, admin):
+    """What the expense already has is never overwritten; where the receipt differs, a button offers its figure."""
+    page = shop
+    expense = saved_fuel_expense(admin, litres=35)
+    try:
+        page.goto(f"{page.base}/{expense}/edit")
+        page.set_input_files("#invoice-file", files=[{"name": "receipt.pdf", "mimeType": "application/pdf",
+                                                      "buffer": readable_pdf(FUEL_RECEIPT)}])
+        expect(page.locator("input[name=unit_price]")).to_have_value("2.000")
+        expect(page.locator("input[name=litres]")).to_have_value("35.00")
+        page.get_by_role("button", name="Use 40.00 for litres").click()
+        expect(page.locator("input[name=litres]")).to_have_value("40.00")
+    finally:
+        admin.execute("DELETE FROM garagebooks.expense WHERE id = %s", (expense,))
+
+
+def test_editing_an_expense_with_an_invoice_shows_it_as_a_link(shop, admin):
+    """The saved invoice is a link, not a file box or a text field; replacing it waits behind a disclosure, and the link is kept on save."""
+    page = shop
+    expense = saved_fuel_expense(admin, invoice_url=INVOICE)
+    try:
+        page.goto(f"{page.base}/{expense}/edit")
+        expect(page.locator("#invoice-current")).to_have_attribute("href", INVOICE)
+        expect(page.locator("input[name=invoice_url][type=text], input[name=invoice_url][type=url]")).to_have_count(0)
+        expect(page.locator("#invoice-file")).to_be_hidden()
+        page.locator(".replace-invoice summary").click()
+        expect(page.locator("#invoice-file")).to_be_visible()
+        page.click("button[type=submit].button")
+        page.wait_for_url(re.compile(r"msg=updated"))
+        assert admin.execute("SELECT invoice_url FROM garagebooks.expense WHERE id = %s", (expense,)).fetchone()["invoice_url"] == INVOICE
+    finally:
+        admin.execute("DELETE FROM garagebooks.expense WHERE id = %s", (expense,))
+
+
+@pytest.mark.teslamate
+def test_fill_from_teslamate_is_only_visible_for_a_teslamate_car(page, admin, demo, live_server):
+    """The button is hidden for a car added by hand even though another car is tracked: a plain `hidden`
+    attribute loses to a button's own display rule, so the page must really hide it."""
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = 1 WHERE name = 'Demo Model 3'")
+    try:
+        page.goto(live_server + "/new")
+        page.select_option("select[name=car_id]", label="Demo Hatchback")
+        expect(page.locator("#fill-odometer")).to_be_hidden()
+        page.select_option("select[name=car_id]", label="Demo Model 3")
+        expect(page.locator("#fill-odometer")).to_be_visible()
+    finally:
+        admin.execute("UPDATE garagebooks.car SET teslamate_car_id = NULL WHERE name = 'Demo Model 3'")

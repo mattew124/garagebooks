@@ -16,6 +16,7 @@ class Context(SimpleNamespace):
                               the places invoices live and are read from (None where not set up)
       connector               the claims connector (None when not set up)
       fleet                   Tesla's Fleet API client (None without the encryption key)
+      secret_box, llm_transport  the encryption key's box for the LLM's API key (None without it), and Gemini's transport
       icon_cache, stations, scheduler, jobs_mode, send_notice
       kept                    this worker's access tokens, per sign-in
       money, km, when         the template filters of those names, for views that format a value themselves

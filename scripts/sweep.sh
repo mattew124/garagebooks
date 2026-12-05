@@ -12,7 +12,7 @@
 # checkout are never touched. A remote branch goes only when it is merged, older than the same limit, and has
 # no open pull request (this needs gh; without gh remote branches are skipped). Docker volumes go only when
 # they are dangling (no container uses them) and named by a 64-character hash, so other projects' named volumes
-# are never touched.
+# are never touched. Exited one-off containers of the garagebooks-dev stacks are removed with their volumes.
 #
 # Environment: SWEEP_BASE (default origin/develop), SWEEP_MIN_AGE_DAYS, SWEEP_NOW (epoch seconds, for tests),
 # SWEEP_DOCKER=0 to skip Docker.
@@ -159,4 +159,18 @@ if [ "${SWEEP_DOCKER:-1}" != 0 ] && command -v docker >/dev/null 2>&1; then
             say "would remove volume $v (dangling, anonymous)"
         fi
     done < <(docker volume ls -q -f dangling=true 2>/dev/null)
+
+    # One-off containers that a dev stack's compose run left behind (exited, so nothing runs them). They are
+    # removed with -v so their anonymous volumes go too. Only the garagebooks-dev projects are touched.
+    while IFS=$'\t' read -r name project; do
+        [ -n "$name" ] || continue
+        case "$project" in garagebooks-dev*) ;; *) continue ;; esac
+        if [ "$apply" = 1 ]; then
+            docker rm -v "$name" >/dev/null
+            say "deleted container $name (exited one-off of $project)"
+        else
+            say "would remove container $name (exited one-off of $project)"
+        fi
+    done < <(docker ps -a --filter status=exited --filter label=com.docker.compose.oneoff=True \
+                --format '{{.Names}}	{{.Label "com.docker.compose.project"}}' 2>/dev/null)
 fi

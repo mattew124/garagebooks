@@ -16,13 +16,15 @@ from ..constants import MESSAGES
 from .registry import Routes
 from .common import local_day, or_404
 from .expenses import list_context, list_view, load_or_404
-from .stores import store_for
+from .stores import access_token, store_for
 
 routes = Routes()
 
 
 def register(app, ctx):
     routes.install(app, ctx)
+    app.jinja_env.globals["claims_code_choice"] = lambda: claims_code_choice(ctx)
+    ctx.mail_code_tried = set()   # (since, email id) already sent to the connector: a wrong code is not sent again
 
 
 def need_connector(ctx):
@@ -405,19 +407,72 @@ def connector_json(call):
     return reply, None
 
 
+def claims_code_choice(ctx):
+    """-> {channel, mail_from, mail_connected}: what the sign-in card shows (see code_from_mailbox)."""
+    with ctx.connect() as conn:
+        channel, mail_from = db.get_claims_code(conn)
+        connected = bool(ctx.mailbox and (db.onedrive_account(conn) or {}).get("mail_refresh_token"))
+    return {"channel": channel, "mail_from": mail_from, "mail_connected": connected}
+
+
+def code_from_mailbox(ctx, signin):
+    """When the sign-in card chose email and the mailbox is connected, look in its Inbox for the provider's code
+    (an email after the connector's `since` whose sender or subject mentions the chosen word, default smartsalary)
+    and send it on. True when one was sent. A mailbox that can't be read is logged and left alone: the page still
+    asks for the code."""
+    since = signin.get("since") if isinstance(signin, dict) else None
+    if not (since and ctx.mailbox):
+        return False
+    try:
+        with ctx.connect() as conn:
+            channel, hint = db.get_claims_code(conn)
+            hint = hint or "smartsalary"      # the provider's emails say so in the sender's name or the subject
+            if channel != "email" or not (db.onedrive_account(conn) or {}).get("mail_refresh_token"):
+                return False
+        token = access_token(ctx, mail=True)
+        floor = datetime.fromisoformat(since) - claim_lib.MAIL_CLOCK_SLACK
+        recent = ctx.mailbox.recent(token, "inbox", floor)
+        previews = {m.get("id"): str(m.get("bodyPreview") or "") for m in recent}
+        # the preview is the start of the text: usually the whole code email; open it only when it has no code
+        found = claim_lib.code_from_mail(
+            recent, since, hint, lambda mid: previews[mid] if claim_lib.CODE_IN_TEXT.search(previews[mid])
+            else ctx.mailbox.message(token, mid)["text"])
+        if not found or (since, found[0]) in ctx.mail_code_tried:
+            return False
+        ctx.mail_code_tried.add((since, found[0]))
+        reply = ctx.connector.signin_code(found[1])
+    except (onedrive.OneDriveError, claim_lib.ConnectorError, ValueError) as exc:
+        ctx.log.warning("sign-in code from the mailbox: %s", type(exc).__name__)   # never the email or the code
+        return False
+    ctx.log.info("sign-in code read from the mailbox and sent to the connector")
+    return reply.status == 200
+
+
 @routes.get("/claims/signin/status")
 def claims_signin_status(ctx):
     need_connector(ctx)
     reply, failed = connector_json(ctx.connector.health)
     if failed:
         return failed
-    return jsonify(ok=True, provider=claim_lib.text(reply.body.get("provider"), 100), signin=signin_view(reply.body))
+    view = signin_view(reply.body)
+    if view["state"] == "code_needed" and code_from_mailbox(ctx, reply.body.get("signin")):
+        view = {"state": "checking"}
+    return jsonify(ok=True, provider=claim_lib.text(reply.body.get("provider"), 100), signin=view)
 
 
 @routes.post("/claims/signin")
 def claims_signin(ctx):
     need_connector(ctx)
-    reply, failed = connector_json(ctx.connector.signin)
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    with ctx.connect() as conn:
+        channel, mail_from = db.get_claims_code(conn)
+        channel = data.get("channel", channel)
+        mail_from = data.get("mail_from", mail_from)
+        if channel not in ("sms", "email") or not isinstance(mail_from, str) or len(mail_from.strip()) > 200:
+            return jsonify(ok=False, error="Choose SMS or email, and give the word in 200 characters or fewer."), 400
+        db.save_claims_code(conn, channel, mail_from.strip())
+    reply, failed = connector_json(lambda: ctx.connector.signin(channel))
     if failed:
         return failed
     return jsonify(ok=True, state=signin_view({"signin": {"state": reply.body.get("state")}})["state"])

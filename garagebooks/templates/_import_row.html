@@ -43,7 +43,8 @@
           <option value="">Choose…</option>
           {{ choice.category_options(categories, r.category_id, car.get('kind') if car else none) }}
         </select></td>
-      <td data-label="Vendor"><input name="vendor_{{ n }}" maxlength="500" value="{{ r.vendor }}"></td>
+      <td data-label="Vendor"><input name="vendor_{{ n }}" maxlength="500" value="{{ r.vendor }}">
+        <input name="location_{{ n }}" maxlength="300" value="{{ r.location }}" placeholder="Location" aria-label="Location" autocomplete="off"></td>
       <td class="num" data-label="Amount"><input name="amount_{{ n }}" inputmode="decimal" value="{{ r.amount }}"></td>
       <td class="num" data-label="Odometer"><input name="odometer_km_{{ n }}" inputmode="decimal" value="{{ r.odometer_km }}">{% if r.odo_note %}<small>{{ r.odo_note }}</small>{% endif %}</td>
       {# By the category alone: a period read from the PDF waits in the hidden fields, and is saved only for a category that has one. #}

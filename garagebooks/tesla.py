@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlparse
 
 import psycopg
 from cryptography.fernet import InvalidToken
@@ -40,6 +40,7 @@ AUTHORIZE_URL = "https://auth.tesla.com/oauth2/v3/authorize"
 OAUTH_ENDPOINT = "https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token"
 API_HOSTS = {"NA": "https://fleet-api.prd.na.vn.cloud.tesla.com", "EU": "https://fleet-api.prd.eu.vn.cloud.tesla.com"}
 REGIONS = tuple(API_HOSTS)
+VENDOR = "Tesla"   # who a charging expense is paid to (Superchargers and Tesla-billed destination chargers alike)
 # Tesla's scope table (developer.tesla.com/docs/fleet-api/authentication/overview): vehicle_charging_cmds covers
 # "vehicle charging history, billed amount"; vehicle_device_data (Vehicle Information) covers "service history".
 # Both are ticked when the app is registered at developer.tesla.com (docs/tesla.md).
@@ -49,6 +50,7 @@ MAX_PAGES = 200          # a runaway "next" never makes this loop for ever
 MAX_PDF_BYTES = 10 * 1024 * 1024
 RETRIES = 3
 MATCH_WINDOW = timedelta(minutes=20)   # how far TeslaMate's start of a charge may be from Tesla's
+CHECK_LIMIT = 200        # charges checked against their invoice by one press of the button
 RECHECK_DAYS = 14        # a session TeslaMate hadn't logged yet is looked for again for this long
 CHARGING_CATEGORY = "Charging"
 PAGE = "Tesla invoices and service history"     # the settings page, as the menu names it
@@ -73,8 +75,9 @@ class NotConnected(TeslaError):
 class NotRegistered(TeslaError):
     """Tesla answered 412: the app isn't registered in this region yet (partner_accounts, see `Fleet.register`)."""
 
-    def __init__(self):
-        super().__init__(f"Tesla says this app isn't registered yet. Do step 2, Register, on the {PAGE} page.")
+    def __init__(self, path=""):
+        super().__init__(f"Tesla says this app isn't registered yet{f' (HTTP 412 on {path})' if path else ''}. "
+                         f"Do step 2, Register, on the {PAGE} page.")
 
 
 class SignInExpired(TeslaError):
@@ -90,6 +93,11 @@ def http(method, url, data=None, headers=None, timeout=60):
         return exc.code, exc.read(65536)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise TeslaError(f"Couldn't reach Tesla: {type(exc).__name__}") from None
+
+
+def _log_call(method, path, status, body, note=""):
+    size = len(body) if isinstance(body, bytes | str) else 0
+    log.debug("Tesla API: %s %s%s -> %s (%d bytes)", method, path, f" ({note})" if note else "", status, size)
 
 
 def _json(body):
@@ -138,9 +146,18 @@ class Fleet:
                                                 "prompt": "login", "require_requested_scopes": "true",
                                                 "prompt_missing_scopes": "true"})
 
-    def _token(self, form):
+    def _send(self, method, url, data=None, headers=None, timeout=60):
+        """Every call to the Fleet API goes through here, so each is logged at debug: method, path, status and size
+        (Tesla's reason for a refusal is logged by `get`). Never the query, the headers, the body or any token."""
+        status, body = self.transport(method, url, data, headers, timeout)
+        _log_call(method, urlparse(url).path, status, body)
+        return status, body
+
+    def _token(self, form, note):
+        # `note` is written by the caller (grant and audience only), never built from the form, which holds the secret
         status, body = self.transport("POST", OAUTH_ENDPOINT, urlencode(form).encode(),
                                       {"Content-Type": "application/x-www-form-urlencoded"})
+        _log_call("POST", "/oauth2/v3/" + "token", status, body, note)
         got = _json(body) if isinstance(body, bytes | str) else body
         if status != 200 or not got.get("access_token"):
             if form.get("grant_type") == "refresh_token" and status in (400, 401):
@@ -151,15 +168,16 @@ class Fleet:
     def partner_token(self, client_id, client_secret, region):
         """A token for the app itself (client credentials), which registering needs."""
         return self._token({"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
-                            "audience": API_HOSTS[region], "scope": "openid vehicle_device_data vehicle_charging_cmds"})["access_token"]
+                            "audience": API_HOSTS[region], "scope": "openid vehicle_device_data vehicle_charging_cmds"},
+                           f"grant_type=client_credentials audience={API_HOSTS[region]}")["access_token"]
 
     def register(self, region, partner_token, domain):
         """Register the app in a region (POST /api/1/partner_accounts): Tesla fetches the public key from
         https://<domain>/.well-known/appspecific/com.tesla.3p.public-key.pem. Each app must do this once per region
         before general API access, or Tesla answers 412. -> Tesla's name for the app."""
-        status, body = self.transport("POST", API_HOSTS[region] + "/api/1/partner_accounts",
-                                      json.dumps({"domain": domain}).encode(),
-                                      {"Authorization": f"Bearer {partner_token}", "Content-Type": "application/json"}, 60)
+        status, body = self._send("POST", API_HOSTS[region] + "/api/1/partner_accounts",
+                                  json.dumps({"domain": domain}).encode(),
+                                  {"Authorization": f"Bearer {partner_token}", "Content-Type": "application/json"}, 60)
         if status != 200:
             raise TeslaError(f"Tesla refused to register the app (HTTP {status}{error_text(body)}). "
                              f"Its public key must be reachable at https://{domain}{KEY_PATH} and the domain must match an allowed origin.")
@@ -168,10 +186,12 @@ class Fleet:
 
     def redeem_code(self, client_id, client_secret, code, redirect_uri, region):
         return self._token({"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret,
-                            "code": code, "redirect_uri": redirect_uri, "audience": API_HOSTS[region]})
+                            "code": code, "redirect_uri": redirect_uri, "audience": API_HOSTS[region]},
+                           f"grant_type=authorization_code audience={API_HOSTS[region]}")
 
     def refresh(self, client_id, refresh_token):
-        return self._token({"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh_token})
+        return self._token({"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh_token},
+                           "grant_type=refresh_token audience=none")
 
     # ---- the API --------------------------------------------------------------------
 
@@ -179,17 +199,19 @@ class Fleet:
         """GET a Fleet API path. Retries a 429 a few times, waiting longer each time."""
         url = urljoin(API_HOSTS[region], path) + ("?" + urlencode(params) if params else "")
         for attempt in range(RETRIES):
-            status, body = self.transport("GET", url, None, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, 90)
+            status, body = self._send("GET", url, None, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, 90)
             if status == 429 and attempt < RETRIES - 1:
                 self.sleep(2 ** attempt)
                 continue
             break
+        if status != 200:       # Tesla's short reason, from an API reply (never a token reply, which can hold tokens)
+            log.debug("Tesla API: GET %s refused with %s%s", urlparse(url).path, status, error_text(body))
         if status == 401:
             raise SignInExpired(f"Tesla refused the access token. Connect Tesla again on the {PAGE} page.")
         if status == 403:
             raise TeslaError("Tesla says this app may not read that (HTTP 403): check the app's scopes at developer.tesla.com.")
         if status == 412:
-            raise NotRegistered()
+            raise NotRegistered(urlparse(url).path)
         if status != 200:
             raise TeslaError(f"Tesla answered HTTP {status}{error_text(body)}.")
         return body if raw else (_json(body) if isinstance(body, bytes | str) else body)
@@ -292,14 +314,13 @@ def money(value):
 
 def charge_of(record):
     """A charging-history record -> {session_id, vin, started_at, site, kwh, amount, currency, invoice}, or None
-    when it has no session id or start time. amount is the sum of the fees' netDue, else totalDue (None if none was given);
+    when it has no session id or start time. amount is the sum of the fees' totalDue, which includes GST (None if none was given; netDue is that before GST, checked against Tesla's real records and invoices, so it is used only where totalDue is missing);
     kwh the sum of the charging fees' usageBase; invoice the first invoice's content id."""
     sid, when = record.get("sessionId"), started(record)
     if not sid or when is None:
         return None
     fees = record.get("fees") or []
-    # netDue is what was owed after any credit; totalDue is the fee before it (equal in Tesla's sample).
-    dues = [money(f.get("netDue") if f.get("netDue") is not None else f.get("totalDue")) for f in fees
+    dues = [money(f.get("totalDue") if f.get("totalDue") is not None else f.get("netDue")) for f in fees
             if f.get("netDue") is not None or f.get("totalDue") is not None]
     kwh = sum((Decimal(str(f["usageBase"])) for f in fees if f.get("feeType") == "CHARGING" and f.get("usageBase") is not None),
               Decimal(0))
@@ -382,7 +403,14 @@ def link_vehicles(conn, client, region, token, teslamate):
     by name or model. -> (cars given a VIN, notes on what couldn't be matched)."""
     theirs = _teslamate_vins(conn, teslamate)
     linked, notes = 0, []
-    for v in client.vehicles(region, token):
+    try:
+        vehicles = client.vehicles(region, token)
+    except NotRegistered:
+        # Tesla can refuse the vehicle list (it needs the app registered) while the charging history still works,
+        # so fall back to the VINs TeslaMate has: a wrong one just gets no charges back from Tesla.
+        vehicles = [{"vin": vin, "display_name": "TeslaMate's car"} for vin in dict.fromkeys(theirs.values())]
+        notes.append("Tesla refused its vehicle list (the app isn't registered): cars were matched by TeslaMate's VINs instead")
+    for v in vehicles:
         vin = str(v.get("vin") or "").strip().upper()
         if not vin:
             continue
@@ -429,18 +457,20 @@ def _charging_category(conn):
     return row["id"] if row else None
 
 
-def sync_charging(conn, client, region, token, upload, teslamate, write_cost=True, now=None, limit=500):
+def sync_charging(conn, client, region, token, upload, teslamate, write_cost=True, now=None, limit=500, locate=None):
     """Bring each car's Tesla charging sessions in. For a session not yet seen: download its invoice, keep it with
     `upload(car_id, when, vendor, amount, pdf)` -> (ref_field, ref) or None (no storage ready: the expense is
     still made), add the energy expense, and (write_cost, a TeslaMate car, TeslaMate readable) set the
     matching TeslaMate charge's cost to the invoiced amount. The expense of a charge TeslaMate now holds the
     cost of is then zero-valued and linked to it (teslamate_charge_id), so the totals count it once. A session TeslaMate hadn't
-    logged yet is matched on a later run. -> a few words for the Jobs page."""
+    logged yet is matched on a later run. `locate(text)` -> (latitude, longitude) or None finds a site's map point (its
+    name is the expense's Location); without it the Location is kept with no point. -> a few words for the Jobs page."""
     now = now or datetime.now(UTC)
     category = _charging_category(conn)
     if category is None:
         raise TeslaError("No charging category to keep the invoices in: add one on the Categories page.")
     counts = {"new": 0, "cost": 0, "invoices": 0}
+    _put_places_right(conn, locate)
     for car in _cars_with_vin(conn, teslamate):
         have = {r["session_id"] for r in conn.execute("SELECT session_id FROM garagebooks.tesla_charge WHERE car_id = %s",
                                                       (car["id"],))}
@@ -450,17 +480,115 @@ def sync_charging(conn, client, region, token, upload, teslamate, write_cost=Tru
             if charge is None or charge["session_id"] in have or (charge["vin"] and charge["vin"] != car["vin"]):
                 continue
             have.add(charge["session_id"])
-            _add_charge(conn, client, region, token, upload, car, charge, category, counts)
+            _add_charge(conn, client, region, token, upload, car, charge, category, counts, locate)
         counts["cost"] += _match_costs(conn, teslamate, car, write_cost, now)
     return f"{counts['new']} new charges, {counts['invoices']} invoices kept, {counts['cost']} costs set in TeslaMate"
 
 
-def _add_charge(conn, client, region, token, upload, car, charge, category, counts):
-    amount, ref_field, ref, expense_id = charge["amount"], None, None, None
+def unchecked_charges(conn):
+    """How many charges were brought in before the sync read their invoice's GST-inclusive total and address."""
+    return conn.execute("SELECT count(*) AS n FROM garagebooks.tesla_charge WHERE checked_at IS NULL AND invoice_id IS NOT NULL").fetchone()["n"]
+
+
+def check_charges(conn, client, region, token, teslamate, write_cost=True, locate=None, limit=CHECK_LIMIT):
+    """Only when asked (the Tesla page's button), never in the sync: read the invoice of each charge brought in before
+    the sync did, and put its amount (with GST) and full address right. The old figure is kept in `corrected_from`,
+    so the expense says it was corrected. The amount is changed everywhere it was kept, but only where it is still what
+    the sync wrote: a figure or Location the person changed stays, and so does a TeslaMate cost that isn't the sync's.
+    A charge whose invoice can't be fetched is given up on. -> (charges corrected, charges whose invoice already agreed)."""
+    corrected = agreed = 0
+    for row in conn.execute(
+            "SELECT session_id, amount, currency, site, invoice_id, expense_id, teslamate_charge_id, cost_set_at "
+            "FROM garagebooks.tesla_charge WHERE checked_at IS NULL AND invoice_id IS NOT NULL "
+            "ORDER BY started_at DESC LIMIT %s", (limit,)).fetchall():
+        try:
+            details = _read_invoice(client.invoice_pdf(region, token, row["invoice_id"]))
+        except SignInExpired:
+            raise
+        except TeslaError as exc:
+            log.warning("Tesla invoice for session %s couldn't be read again: %s", row["session_id"], exc)
+            details = {"location": None, "total": None}
+        conn.execute("UPDATE garagebooks.tesla_charge SET checked_at = now() WHERE session_id = %s", (row["session_id"],))
+        amount = _with_gst(row["amount"], details["total"])
+        moved = amount != row["amount"]
+        if moved:
+            _put_amount_right(conn, row, amount, teslamate, write_cost)
+        _put_place_right(conn, row, details["location"], locate)
+        corrected += moved
+        agreed += not moved
+    return corrected, agreed
+
+
+def _put_amount_right(conn, row, amount, teslamate, write_cost):
+    """Carry a charge's corrected amount to the expense and (if the sync set it and it is unchanged) TeslaMate's cost."""
+    old = row["amount"]
+    conn.execute("UPDATE garagebooks.tesla_charge SET amount = %s, corrected_from = %s, corrected_at = now() WHERE session_id = %s",
+                 (amount, old, row["session_id"]))
+    expense = row["expense_id"] and conn.execute("SELECT amount, notes FROM garagebooks.expense WHERE id = %s", (row["expense_id"],)).fetchone()
+    if expense and old is not None:
+        said, now_said = (f"Invoiced {money_text(v, row['currency'])}" for v in (old, amount))
+        if expense["amount"] == old:
+            conn.execute("UPDATE garagebooks.expense SET amount = %s, updated_at = now() WHERE id = %s", (amount, row["expense_id"]))
+        elif said in (expense["notes"] or ""):       # held at nothing by TeslaMate's cost: its note says what was invoiced
+            conn.execute("UPDATE garagebooks.expense SET notes = replace(notes, %s, %s), updated_at = now() WHERE id = %s",
+                         (said, now_said, row["expense_id"]))
+    if row["teslamate_charge_id"] and row["cost_set_at"] and old is not None and write_cost and teslamate.usable and teslamate.charging:
+        try:
+            with conn.transaction():
+                conn.execute("UPDATE public.charging_processes SET cost = %s WHERE id = %s AND cost = %s",
+                             (amount, row["teslamate_charge_id"], old))
+        except psycopg.Error as exc:
+            log.warning("TeslaMate's charge cost could not be corrected: %s", exc)
+    return True
+
+
+def _put_place_right(conn, row, location, locate):
+    """The invoice's full address for an expense whose place is still the site's name. -> whether it changed."""
+    if not (location and row["expense_id"]):
+        return False
+    lat, lon = _point(location, locate)
+    return conn.execute("UPDATE garagebooks.expense SET place = %s, latitude = %s, longitude = %s, updated_at = now() "
+                        "WHERE id = %s AND place = %s AND place <> %s", (location, lat, lon, row["expense_id"], row["site"], location)).rowcount == 1
+
+
+def _point(site, locate):
+    """-> (latitude, longitude) for a site's name, or (None, None)."""
+    return (locate(site) if locate and site else None) or (None, None)
+
+
+def _put_places_right(conn, locate):
+    """A charge brought in before the site was its Location has the site as its vendor. Give it the Location (and its
+    map point), and Tesla as the vendor, but only where the vendor is still exactly the site: a name the person gave it
+    stays, and so does a Location they typed."""
+    for row in conn.execute(
+            "SELECT e.id, c.site, e.vendor FROM garagebooks.tesla_charge c JOIN garagebooks.expense e ON e.id = c.expense_id "
+            "WHERE e.place IS NULL AND btrim(coalesce(c.site, '')) <> ''").fetchall():
+        lat, lon = _point(row["site"], locate)
+        conn.execute("UPDATE garagebooks.expense SET place = %s, latitude = coalesce(latitude, %s), longitude = coalesce(longitude, %s), "
+                     "vendor = CASE WHEN vendor = %s THEN %s ELSE vendor END, updated_at = now() WHERE id = %s",
+                     (row["site"], lat, lon, row["site"], VENDOR, row["id"]))
+
+
+def _read_invoice(pdf):
+    """What a charging invoice's text says -> {location, total} (see invoices.charging_details)."""
+    return invoices.charging_details(invoices.extract_text(pdf))
+
+
+def _with_gst(fees, total):
+    """The amount to keep: the invoice's Total Amount, which includes the GST that the fees (Tesla's table) leave out.
+    GST only adds, so a total below the fees is a misread and the fees stand."""
+    return total if total is not None and (fees is None or total > fees) else fees
+
+
+def _add_charge(conn, client, region, token, upload, car, charge, category, counts, locate=None):
+    amount, ref_field, ref, expense_id, read = charge["amount"], None, None, None, False
+    charge["place"] = charge["site"]
     if charge["invoice"]:
         try:
             pdf = client.invoice_pdf(region, token, charge["invoice"])
-            kept = upload(car["id"], charge["started_at"], charge["site"] or "Tesla Supercharger", amount, pdf)
+            details, read = _read_invoice(pdf), True
+            charge["place"] = details["location"] or charge["site"]
+            kept = upload(car["id"], charge["started_at"], VENDOR, amount, pdf)
         except TeslaError as exc:
             if isinstance(exc, SignInExpired):
                 raise
@@ -473,28 +601,49 @@ def _add_charge(conn, client, region, token, upload, car, charge, category, coun
             ref_field, ref = kept
             counts["invoices"] += 1
     if amount is not None and amount > 0:
-        expense_id = _link_expense(conn, car, charge, category, amount, ref_field, ref)
+        expense_id = _link_expense(conn, car, charge, category, amount, ref_field, ref, locate)
     conn.execute(
-        "INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, site, kwh, amount, currency, invoice_id, expense_id) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id) DO NOTHING",
+        "INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, site, kwh, amount, currency, invoice_id, expense_id, checked_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END) ON CONFLICT (session_id) DO NOTHING",
         (charge["session_id"], car["id"], charge["started_at"], charge["site"], charge["kwh"], amount,
-         charge["currency"], charge["invoice"], expense_id))
+         charge["currency"], charge["invoice"], expense_id, read))
     counts["new"] += 1
 
 
-def _link_expense(conn, car, charge, category, amount, ref_field, ref):
+def _link_expense(conn, car, charge, category, amount, ref_field, ref, locate=None):
     """The expense for a charge: one already entered for the same amount close to its time gets the invoice (if it
     has none) rather than a twin; otherwise a new one. -> its id."""
     for twin in db.find_duplicates(conn, car["id"], charge["started_at"], amount, window_days=1):
         if ref_field and ref:
             db.attach_invoice(conn, car["id"], twin["id"], ref_field, ref)
         return twin["id"]
+    # The vendor is who was paid; where it was goes in the notes (the app has no place field for a charge, and Tesla's
+    # history has a site name, not coordinates).
     notes = "Tesla charging" + (f", {charge['kwh']} kWh" if charge["kwh"] else "") + f" (session {charge['session_id']})"
+    lat, lon = _point(charge["place"], locate)
     values = {"car_id": car["id"], "category_id": category, "occurred_at": charge["started_at"], "amount": amount,
-              "odometer_km": None, "vendor": charge["site"] or "Tesla Supercharger", "notes": notes,
+              "odometer_km": None, "vendor": VENDOR, "notes": notes, "place": charge["place"] or None,
+              "latitude": lat, "longitude": lon,
               "invoice_url": ref if ref_field == "invoice_url" else None,
               "invoice_path": ref if ref_field == "invoice_path" else None}
     return db.insert_expense(conn, values)
+
+
+def cost_state(invoiced, teslamate_cost):
+    """Does TeslaMate's cost for a charge agree with its invoice? -> "match", "differs", or None where either is unknown."""
+    if invoiced is None or teslamate_cost is None:
+        return None
+    return "match" if abs(Decimal(invoiced) - Decimal(teslamate_cost)) < Decimal("0.005") else "differs"
+
+
+def check_text(state, invoiced, teslamate_cost, currency, corrected_from=None):
+    """What an expense says about its Tesla charge: the invoice's figure beside TeslaMate's, and what it was corrected from."""
+    parts = [f"Invoice {money_text(invoiced, currency)}"]
+    if teslamate_cost is not None:
+        parts.append(f"TeslaMate ${Decimal(teslamate_cost):.2f}" + (" ✓" if state == "match" else " ≠ invoice" if state == "differs" else ""))
+    if corrected_from is not None:
+        parts.append(f"corrected from {money_text(corrected_from, currency)} (GST added)")
+    return " · ".join(parts)
 
 
 def money_text(amount, currency):
