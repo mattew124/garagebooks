@@ -60,10 +60,23 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
         form = reminder_form_context(ctx, conn)
-    return render_template("reminders.html", items=items, resolved=done, page=page,
+        suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
+    return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
                            pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
                            message=MESSAGES.get(request.args.get("msg", "")), **form), status
+
+
+@routes.post("/reminders/suggested")
+def reminders_add_suggested(ctx):
+    """Add the standard reminders ticked on the suggestions list. A pick that is no longer offered is skipped."""
+    wanted = set(request.form.getlist("pick"))
+    with ctx.connect() as conn:
+        chosen = [s for s in reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz)) if f"{s['car_id']}:{s['key']}" in wanted]
+        for s in chosen:
+            db.add_reminder(conn, reminders.suggested_reminder(s))
+    ctx.log.info("%d suggested reminder(s) added", len(chosen))
+    return redirect(url_for("reminders_page", msg="reminder_added"), 303)
 
 
 @routes.get("/reminders")
@@ -72,11 +85,15 @@ def reminders_page(ctx):
 
 
 def parse_reminder(ctx, car_id=None):
+    now = datetime.now(ZoneInfo(ctx.tz))
     with ctx.connect() as conn:
         car_ids = {c["id"] for c in db.cars(conn)}
         category_ids = {c["id"] for c in db.categories(conn)}
         item_ids = {i["id"] for i in db.service_items(conn)}
-    return validation.parse_reminder_form(request.form, car_ids, category_ids, car_id, item_ids)
+        chosen = car_id if car_id is not None else request.form.get("car_id", type=int)
+        reading = sources.odometer_at(conn, ctx.teslamate(conn), chosen, now) if chosen in car_ids else None
+    return validation.parse_reminder_form(request.form, car_ids, category_ids, car_id, item_ids,
+                                          today=now.date(), current_km=reading.km if reading else None)
 
 
 @routes.post("/reminders")
@@ -175,7 +192,9 @@ def render_expense_reminders(ctx, expense_id, errors=None, status=200):
         expense = load_or_404(conn, expense_id)
         open_ones = db.stored_open_reminders(conn, expense["car_id"])
         items = set(db.expense_service_ids(conn, expense_id))
-    return render_template("expense_reminders.html", expense=expense, open_ones=open_ones, errors=errors or {},
+        suggested = [s for s in reminders.suggestions(conn, today_here(ctx), car_id=expense["car_id"], tz=ZoneInfo(ctx.tz))
+                     if s["expense_id"] == expense_id]
+    return render_template("expense_reminders.html", expense=expense, open_ones=open_ones, errors=errors or {}, suggested=suggested,
                            expense_items=items,
                            message=MESSAGES.get(request.args.get("msg", ""))), status
 

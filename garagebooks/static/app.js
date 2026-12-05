@@ -350,6 +350,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // Expense list: rows (a table) or tiles (a card each). view.js has already applied the saved choice
   // (phones get tiles until one is made); this wires the buttons. Filtering and sorting swap the list in
   // place instead of reloading the page, so nothing flashes and the scroll position stays put.
+  // A click on a row or tile opens the expense (a real link in the vendor cell does the same for the keyboard).
+  document.addEventListener("click", (ev) => {
+    const row = ev.target.closest && ev.target.closest("tr[data-expense]");
+    if (!row || ev.target.closest("a, button, input, select, label, summary") || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    if (window.getSelection && String(window.getSelection())) return;      // selecting text is not a click
+    const open = row.querySelector("a.open");
+    if (open) location.href = open.href;
+  });
   const root = document.documentElement;
   const markView = () => document.querySelectorAll("[data-view-choice]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.viewChoice === root.dataset.view)));
@@ -477,6 +485,47 @@ document.addEventListener("DOMContentLoaded", () => {
   // Add a reminder: a standard reminder fills in the title and how often it repeats, and the first due date
   // and odometer reading from today and the car's odometer. A car's type decides which are offered: a battery
   // electric car has no engine oil or air filter to change.
+  // The reminder form works from how often first: the next due follows from the frequency and when it was last done,
+  // unless a due typed over it. With no frequency it is a one-off and its due is typed in. The server counts the same way.
+  let remind = null;
+  const lastBox = document.getElementById("last-fields");
+  if (lastBox) {
+    const f = lastBox.closest("form");
+    const typedOver = new Set();
+    ["due_date", "due_km"].forEach((n) => f.elements[n].addEventListener("input", () => typedOver.add(n)));
+    const kmNow = () => parseFloat((f.elements.car_id && f.elements.car_id.selectedOptions[0] && f.elements.car_id.selectedOptions[0].dataset.odometer) || "");
+    const plusMonths = (iso, months) => {
+      const [y, m, d] = iso.split("-").map(Number);
+      const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+      return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+    };
+    const recompute = () => {
+      const months = parseInt(f.elements.every_months.value, 10) || 0;
+      const every = parseFloat(f.elements.every_km.value) || 0;
+      const repeating = months > 0 || every > 0;
+      document.getElementById("due-legend").textContent = repeating ? "Next due" : "Due (one-off)";
+      const sinceKm = parseFloat(f.elements.last_km.value);
+      const base = Number.isFinite(sinceKm) ? sinceKm : kmNow();
+      if (!typedOver.has("due_date")) f.elements.due_date.value = months ? plusMonths(f.elements.last_date.value || lastBox.dataset.today, months) : "";
+      if (!typedOver.has("due_km")) f.elements.due_km.value = every && Number.isFinite(base) ? String(Math.round(base + every)) : "";
+    };
+    const fetchLast = async () => {
+      const car = f.elements.car_id && f.elements.car_id.value;
+      if (!car || f.elements.last_date.value && f.elements.last_date.dataset.typed) return;
+      const q = new URLSearchParams({ car_id: car });
+      if (f.elements.category_id.value) q.set("category_id", f.elements.category_id.value);
+      if (f.elements.service_item_id && f.elements.service_item_id.value) q.set("service_item_id", f.elements.service_item_id.value);
+      try {
+        const data = await (await fetch(lastBox.dataset.url + "?" + q)).json();
+        if (!f.elements.last_date.dataset.typed) f.elements.last_date.value = data.date || "";
+        if (!f.elements.last_km.dataset.typed) f.elements.last_km.value = data.km == null ? "" : String(data.km);
+      } catch (e) { /* the date stays as it was */ }
+    };
+    ["last_date", "last_km"].forEach((n) => f.elements[n].addEventListener("input", () => { f.elements[n].dataset.typed = "1"; }));
+    ["every_months", "every_km", "last_date", "last_km"].forEach((n) => f.elements[n].addEventListener("input", recompute));
+    ["car_id", "category_id", "service_item_id"].forEach((n) => f.elements[n] && f.elements[n].addEventListener("change", () => fetchLast().then(recompute)));
+    remind = { afterStandard: () => fetchLast().then(recompute) };
+  }
   const standardBox = document.getElementById("standard-reminder");
   if (standardBox) {
     const pick = standardBox.querySelector("select");
@@ -507,12 +556,14 @@ document.addEventListener("DOMContentLoaded", () => {
       f.elements.every_km.value = o.dataset.km;
       f.elements.due_date.value = o.dataset.months ? addMonths(standardBox.dataset.today, Number(o.dataset.months)) : "";
       f.elements.due_km.value = o.dataset.km && Number.isFinite(odometer) ? String(Math.round(odometer + Number(o.dataset.km))) : "";
+      if (remind) { delete f.elements.last_date.dataset.typed; delete f.elements.last_km.dataset.typed; }
       const category = [...f.elements.category_id.options].find((c) => c.textContent.trim() === o.dataset.category);
       f.elements.category_id.value = category && o.dataset.category ? category.value : "";
       if (f.elements.service_item_id) {
         const item = [...f.elements.service_item_id.options].find((c) => c.textContent.trim() === o.dataset.item);
         f.elements.service_item_id.value = item && o.dataset.item ? item.value : "";
       }
+      if (remind) remind.afterStandard();
     });
   }
 
@@ -943,10 +994,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const pdfInput = form.elements.invoice_file;
   const prefillHint = document.getElementById("prefill-hint");
   const touched = new Set();
-  ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref"].forEach((name) => {
+  const editing = form.dataset.editing === "1";
+  const FIELD_NAMES = ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "location", "fuel_type"];
+  FIELD_NAMES.forEach((name) => {
     const el = form.elements[name];
     if (!el) return;
     ["input", "change"].forEach((ev) => el.addEventListener(ev, () => touched.add(name)));
+    // A saved expense keeps what it has: a receipt added later only fills what is still empty.
+    if (editing && el.value) touched.add(name);
   });
   // The period fields follow the category: only insurance, registration and the like have one.
   const periodFields = document.getElementById("period-fields");
@@ -1079,8 +1134,28 @@ document.addEventListener("DOMContentLoaded", () => {
       const ai = new Set(data.ai_fields || []);
       const byAi = [];
       form.querySelectorAll(".from-ai").forEach((input) => input.classList.remove("from-ai"));
+      const conflicts = document.getElementById("prefill-conflicts");
+      if (conflicts) conflicts.replaceChildren();
       const set = (name, label, value) => {
-        if (value == null || value === "" || touched.has(name)) return;
+        if (value == null || value === "") return;
+        if (touched.has(name)) {
+          // On a saved expense, say where the receipt disagrees with what is kept, and let the person choose.
+          if (editing && conflicts && form.elements[name].value && String(form.elements[name].value) !== String(value)
+              && ["litres", "unit_price", "odometer_km", "vendor", "location"].includes(name)) {
+            const use = document.createElement("button");
+            use.type = "button";
+            use.className = "linklike";
+            use.textContent = `Use ${value} for ${label}`;
+            use.title = `The receipt says ${value}; this expense has ${form.elements[name].value}.`;
+            use.addEventListener("click", () => {
+              form.elements[name].value = value;
+              form.elements[name].dispatchEvent(new Event("input", { bubbles: true }));
+              use.remove();
+            });
+            conflicts.append(use);
+          }
+          return;
+        }
         form.elements[name].value = value;
         filled.push(label);
         if (ai.has(name)) {
@@ -1099,6 +1174,7 @@ document.addEventListener("DOMContentLoaded", () => {
       set("vendor", "vendor", data.vendor);
       set("litres", "litres", data.litres);
       set("unit_price", "price per litre", data.unit_price);
+      set("fuel_type", "fuel type", data.fuel_type_id);
       set("odometer_km", "odometer", data.odometer_km);
       set("location", "location", data.location);
       const placeHint = document.getElementById("location-hint");
@@ -1121,9 +1197,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const said = [];
       if (byRules.length) said.push("Filled from the invoice: " + byRules.join(", ") + ".");
       if (byAi.length) said.push(`Read by ${data.ai_by || "AI"} (marked): ${byAi.join(", ")}.`);
+      const differs = editing && conflicts && conflicts.children.length;
       prefillHint.textContent = filled.length
         ? said.join(" ") + " Check them before saving."
-        : "Couldn't read anything from that file; fill the fields in.";
+        : (differs ? "The receipt has no new figures to add." : "Couldn't read anything from that file; fill the fields in.");
+      if (differs) prefillHint.textContent += " Where it differs from what is kept, you can use the receipt's figure below.";
       if (data.ai_note) prefillHint.textContent += " " + data.ai_note;
       if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
       if (filled.length) outcome = "done";
@@ -1240,6 +1318,11 @@ document.addEventListener("DOMContentLoaded", () => {
         stored.hidden = false;
       } else {
         form.elements.invoice_url.value = file.web_url;
+      }
+      const current = document.getElementById("invoice-current");
+      if (current) {
+        current.textContent = file.name + " ↗";
+        current.href = kind === "local" ? form.querySelector("#stored-invoice").dataset.fileUrl + "?path=" + encodeURIComponent(file.id) : file.web_url;
       }
       pickHint.textContent = "Linked: " + file.name;
       if (prefillHint && form.dataset.prefillUrl) {

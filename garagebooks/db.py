@@ -496,6 +496,27 @@ def service_items(conn):
                         "ORDER BY sort_order, lower(name)").fetchall()
 
 
+def fuel_types(conn):
+    return conn.execute("SELECT id, name FROM garagebooks.fuel_type ORDER BY sort_order, lower(name)").fetchall()
+
+
+def add_fuel_type(conn, name):
+    """The new type, or None if the name exists (ignoring case)."""
+    return conn.execute("INSERT INTO garagebooks.fuel_type (name) VALUES (%s) ON CONFLICT DO NOTHING RETURNING id, name",
+                        (name,)).fetchone()
+
+
+def rename_fuel_type(conn, type_id, name):
+    """Whether it was renamed: False for a type that doesn't exist or a name another type has (ignoring case)."""
+    if conn.execute("SELECT 1 FROM garagebooks.fuel_type WHERE lower(name) = lower(%s) AND id <> %s", (name, type_id)).fetchone():
+        return False
+    return conn.execute("UPDATE garagebooks.fuel_type SET name = %s WHERE id = %s", (name, type_id)).rowcount == 1
+
+
+def delete_fuel_type(conn, type_id):
+    return conn.execute("DELETE FROM garagebooks.fuel_type WHERE id = %s", (type_id,)).rowcount == 1
+
+
 def service_item_named(conn, name):
     return conn.execute("SELECT id, name, per_wheel FROM garagebooks.service_item WHERE lower(name) = lower(%s)",
                         (name,)).fetchone()
@@ -613,7 +634,7 @@ _SELECT = """
            cat.kind, e.occurred_at, e.amount, e.odometer_km, e.vendor, e.notes,
            e.invoice_url, e.invoice_path, e.teslamate_charge_id, c.teslamate_car_id, e.packaged, e.period_start, e.period_end,
            e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, cat.has_period, cat.has_litres,
-           e.litres, e.full_tank, e.missed_fill, e.unit_price, e.latitude, e.longitude, e.place, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
+           e.litres, e.full_tank, e.missed_fill, e.unit_price, e.fuel_type_id, ft.name AS fuel_type, e.latitude, e.longitude, e.place, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
            ff.tank_litres AS fuel_tank_litres, ff.l_per_100km AS fuel_l_per_100km, ff.price_per_litre,
            c.make AS car_make, c.model AS car_model, cat.budget_pool,
            cl.provider AS claim_provider, cl.provider_id AS claim_provider_id, cl.reference AS claim_reference,
@@ -626,6 +647,7 @@ _SELECT = """
     JOIN garagebooks.category cat ON cat.id = e.category_id
     LEFT JOIN garagebooks.expense_claim cl ON cl.expense_id = e.id
     LEFT JOIN garagebooks.fuel_fill ff ON ff.id = e.id
+    LEFT JOIN garagebooks.fuel_type ft ON ft.id = e.fuel_type_id
 """
 
 # What the cost after tax needs of an expense (lease.effective_cost works it out): its own choice, its
@@ -710,9 +732,9 @@ def get_expense(conn, expense_id):
 _FIELDS = ("car_id", "category_id", "occurred_at", "amount", "odometer_km",
            "vendor", "notes", "invoice_url", "invoice_path", "packaged", "period_start", "period_end",
            "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "full_tank", "missed_fill",
-           "unit_price", "latitude", "longitude", "place", "wheels")
+           "unit_price", "latitude", "longitude", "place", "wheels", "fuel_type_id")
 
-_DEFAULTS = {"unit_price": None, "latitude": None, "longitude": None, "place": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
+_DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longitude": None, "place": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
              "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None}
 
 
@@ -786,18 +808,30 @@ def delete_vendor(conn, vendor):
 
 
 DUPLICATE_WINDOW_DAYS = 14
+# A bill kept for a stretch of time (insurance, registration) is dated when it was issued in one place and when
+# it was paid in another, weeks apart, and its amount can shift a little between the two. Those get a longer
+# window and a small tolerance; everything else (fuel above all, whose round amounts repeat) keeps the tight one.
+PERIOD_DUPLICATE_WINDOW_DAYS = 45
+PERIOD_DUPLICATE_TOLERANCE = Decimal("0.01")
 
 
 def find_duplicates(conn, car_id, occurred_at, amount, window_days=DUPLICATE_WINDOW_DAYS, exclude_id=None):
     """Expenses that look like this one: same car, exactly the same amount, within `window_days`
-    either side. Closest first, at most five. Category and vendor are shown, not required to match:
-    the same bill is often filed under a different category or vendor spelling."""
+    either side; or, for a category with a period, within PERIOD_DUPLICATE_WINDOW_DAYS and 1% of the amount
+    (the same sign: a refund is not the premium). Closest first, at most five. Category and vendor are shown, not
+    required to match: the same bill is often filed under a different category or vendor spelling."""
     return conn.execute(
-        f"{_SELECT} WHERE e.car_id = %(car)s AND e.amount = %(amount)s "
-        "AND e.occurred_at BETWEEN %(when)s - make_interval(days => %(days)s) AND %(when)s + make_interval(days => %(days)s) "
+        f"{_SELECT} WHERE e.car_id = %(car)s "
+        "AND ((e.amount = %(amount)s "
+        "      AND e.occurred_at BETWEEN %(when)s - make_interval(days => %(days)s) AND %(when)s + make_interval(days => %(days)s)) "
+        "  OR (cat.has_period AND sign(e.amount) = sign(%(amount)s::numeric) AND %(amount)s::numeric <> 0 "
+        "      AND abs(e.amount - %(amount)s::numeric) <= abs(%(amount)s::numeric) * %(tolerance)s "
+        "      AND e.occurred_at BETWEEN %(when)s - make_interval(days => %(period_days)s) "
+        "                            AND %(when)s + make_interval(days => %(period_days)s))) "
         "AND (%(skip)s::bigint IS NULL OR e.id <> %(skip)s) "
         "ORDER BY abs(extract(epoch FROM e.occurred_at - %(when)s)), e.id LIMIT 5",
-        {"car": car_id, "amount": amount, "when": occurred_at, "days": window_days, "skip": exclude_id}).fetchall()
+        {"car": car_id, "amount": amount, "when": occurred_at, "days": window_days, "skip": exclude_id,
+         "period_days": max(window_days, PERIOD_DUPLICATE_WINDOW_DAYS), "tolerance": PERIOD_DUPLICATE_TOLERANCE}).fetchall()
 
 
 def expense_exists(conn, v):
@@ -1219,6 +1253,22 @@ def stored_open_reminders(conn, car_id):
     return conn.execute("SELECT r.id, r.title, r.category_id, r.service_item_id, r.due_date, r.due_km FROM garagebooks.reminder r "
                         "WHERE r.car_id = %s AND r.resolved_at IS NULL ORDER BY r.due_date NULLS LAST, r.id",
                         (car_id,)).fetchall()
+
+
+def last_done(conn, car_id, category_id=None, service_item_id=None):
+    """The latest expense of a car for what a reminder is about: one with the service item ticked, else one in
+    the category. -> the expense row (id, occurred_at, odometer_km), or None when it is about neither."""
+    if service_item_id is not None:
+        return conn.execute(
+            "SELECT e.id, e.occurred_at, e.odometer_km FROM garagebooks.expense e "
+            "JOIN garagebooks.expense_service_item s ON s.expense_id = e.id "
+            "WHERE e.car_id = %s AND s.item_id = %s ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1",
+            (car_id, service_item_id)).fetchone()
+    if category_id is not None:
+        return conn.execute(
+            "SELECT e.id, e.occurred_at, e.odometer_km FROM garagebooks.expense e WHERE e.car_id = %s AND e.category_id = %s "
+            "ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1", (car_id, category_id)).fetchone()
+    return None
 
 
 def recent_expenses(conn, car_id, limit=20):

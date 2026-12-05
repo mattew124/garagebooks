@@ -24,7 +24,7 @@
 {% if errors %}<p class="notice bad">Please fix the highlighted fields.</p>{% endif %}
 {% if not expense_id %}
 <div id="duplicate-warning" class="notice bad" role="alert" {{ '' if duplicates else 'hidden' }}>
-  <p><strong>This looks like an expense you've already recorded</strong> (same car and amount, within two weeks):</p>
+  <p><strong>This looks like an expense you've already recorded</strong> (same car and amount, within two weeks; for insurance and registration, within about six weeks and 1% of the amount, as one is dated when issued and the other when paid):</p>
   <ul class="plain" id="duplicate-list">{% for d in duplicates or [] %}
     <li>{{ d.date }} · {{ d.category }}{% if d.vendor %} · {{ d.vendor }}{% endif %} · {{ d.amount_text }}
       — <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">open it</a></li>{% endfor %}
@@ -49,7 +49,7 @@
       {% if onedrive_connected %}data-onedrive-browse-url="{{ url_for('api_onedrive_browse', car_id=0) }}"{% endif %}
       {% if local_enabled %}data-local-browse-url="{{ url_for('api_local_browse', car_id=0) }}"{% endif %}
       data-default-storage="{{ default_storage }}"
-      data-odometer-url="{{ url_for('api_odometer') }}" {% if not expense_id %}data-prefill-url="{{ url_for('api_prefill') }}" data-duplicates-url="{{ url_for('api_duplicates') }}"{% endif %}>
+      data-odometer-url="{{ url_for('api_odometer') }}" data-prefill-url="{{ url_for('api_prefill') }}" {% if not expense_id %}data-duplicates-url="{{ url_for('api_duplicates') }}"{% else %}data-editing="1"{% endif %}>
   <input type="hidden" name="confirm_duplicate" value="{{ '1' if duplicates }}">
   {% for name, value in view.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
 
@@ -59,6 +59,16 @@
   <section class="card stack">
   <h2 class="card-title">Invoice</h2>
   {{ car_field() }}
+  {# An expense that has an invoice shows it as a link, and the way to change it waits behind "Replace". #}
+  {% set has_invoice = expense_id and (values.invoice_url or values.invoice_path) %}
+  {% if has_invoice %}
+  <div class="field" id="current-invoice">
+    <span><strong>Invoice</strong></span>
+    <span><a id="invoice-current" href="{{ url_for('local_file', path=values.invoice_path) if values.invoice_path and local_enabled else values.invoice_url or '#' }}" target="_blank" rel="noopener noreferrer">{{ values.invoice_path.rsplit('/', 1)[-1] if values.invoice_path else 'Open the invoice' }} ↗</a>
+      {% if values.invoice_path and local_enabled %}· <a href="{{ url_for('local_file', path=values.invoice_path, download=1) }}">Download</a>{% endif %}</span>
+  </div>
+  <details class="replace-invoice"{{ ' open' if errors.get('invoice_file') }}><summary>Replace the invoice, or import another from {{ storage.name if onedrive_enabled else 'the folder' }}</summary>
+  {% endif %}
   <div class="field">
     <label for="invoice-file">Invoice (PDF or photo)</label>
     <div class="drop" id="invoice-drop" data-drop-ext=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
@@ -72,7 +82,8 @@
     </div>
     {{ err('invoice_file') }}
     <small id="onedrive-pick-hint">Already in {{ 'the car\'s folder' if local_enabled else storage.name }}? Pick it there instead of uploading it again.</small>
-    {% if not expense_id %}<small id="prefill-hint" role="status">Choose the PDF or a photo of it next: the fields below are filled in from what can be read in it. Check them before saving.</small>{% endif %}
+    <small id="prefill-hint" role="status">{% if not expense_id %}Choose the PDF or a photo of it next: the fields below are filled in from what can be read in it. Check them before saving.{% else %}What can be read in a PDF or photo you choose is added to the fields that are still empty; nothing you have filled in is changed.{% endif %}</small>
+    <span id="prefill-conflicts" class="row"></span>
     {% if local_enabled %}
     <small>It's saved to the car's folder when you save{% if onedrive_enabled %}: in OneDrive or in the invoice folder on the server, whichever the car uses{% else %}, in the invoice folder on the server{% endif %}.{% if values.invoice_url or values.invoice_path %} Replaces the current invoice; the old file stays where it is.{% endif %}</small>
     {% elif onedrive_connected %}
@@ -81,6 +92,7 @@
     <small><a href="{{ url_for('storage_page') }}">Connect OneDrive</a> to upload invoices from here. You can still save the expense without it.</small>
     {% endif %}
   </div>
+  {% if has_invoice %}</details>{% endif %}
   </section>
   {% endif %}
 
@@ -197,6 +209,13 @@
           <span>/L</span></span>{{ err('unit_price') }}
       </label>
     </div>
+    <label>Fuel type <small>(optional)</small>
+      <select name="fuel_type">
+        <option value="">Not recorded</option>
+        {% for t in fuel_types %}<option value="{{ t.id }}" {{ 'selected' if values.get('fuel_type')|string == t.id|string }}>{{ t.name }}</option>{% endfor %}
+      </select>{{ err('fuel_type') }}
+      <small><a href="{{ url_for('categories') }}#fuel-types">Edit the list</a></small>
+    </label>
     <small>The price is the pump's, before any discount. Leave the litres blank to work them out from the amount and the price.</small>
     <label class="inline"><input type="checkbox" name="partial" value="1" {{ 'checked' if values.partial }}>
       <span>Partial fill <small>(the tank wasn't filled up)</small></span></label>
@@ -234,17 +253,23 @@
 
   <section class="card stack">
   <h2 class="card-title">Link and notes</h2>
+  {% if expense_id and values.invoice_url %}
+  {# The link is kept as it is: it is shown above as a link, and a new import is how it changes. #}
+  <input type="hidden" name="invoice_url" value="{{ values.invoice_url }}">
+  {% if not uploads_enabled %}<p><a href="{{ values.invoice_url }}" target="_blank" rel="noopener noreferrer">Open the invoice ↗</a></p>{% endif %}
+  {% else %}
   <label>Invoice link
     <input type="url" name="invoice_url" placeholder="https://…" value="{{ values.invoice_url }}">{{ err('invoice_url') }}
     <small>{% if uploads_enabled %}Or paste{% else %}A{% endif %} a share link to the PDF, e.g. from OneDrive or Google Drive.</small>
   </label>
+  {% endif %}
   {# An invoice kept in the folder on the server. The path is sent back with the form so it is kept. #}
   <input type="hidden" name="invoice_path" value="{{ values.invoice_path }}">
   {% if values.invoice_path or local_enabled %}
   <div class="field" id="stored-invoice"{{ ' hidden' if not values.invoice_path }}{% if local_enabled %} data-file-url="{{ url_for('local_file') }}"{% endif %}>
     <span><strong>Invoice in the folder on the server</strong></span>
     {% if local_enabled %}
-    <span><a id="stored-invoice-link" href="{{ url_for('local_file', path=values.invoice_path) if values.invoice_path else '#' }}" target="_blank" rel="noopener noreferrer">{{ values.invoice_path.rsplit('/', 1)[-1] if values.invoice_path }}</a>
+    <span{{ ' hidden' if has_invoice and values.invoice_path }}><a id="stored-invoice-link" href="{{ url_for('local_file', path=values.invoice_path) if values.invoice_path else '#' }}" target="_blank" rel="noopener noreferrer">{{ values.invoice_path.rsplit('/', 1)[-1] if values.invoice_path }}</a>
       {% if values.invoice_path %}· <a href="{{ url_for('local_file', path=values.invoice_path, download=1) }}">Download</a>{% endif %}</span>
     {% else %}
     <span><code>{{ values.invoice_path }}</code> <small>can't be shown: <code>INVOICES_DIR</code> isn't set.</small></span>

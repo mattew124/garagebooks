@@ -40,6 +40,8 @@ MESSAGES = {
     "reminder_reopened_kept": "Reminder reopened. The next one had been edited or resolved, so it was left as it is.",
     "categories_saved": "Changes saved.",
     "service_added": "Service item added.",
+    "fuel_type_saved": "Fuel type saved.",
+    "fuel_type_deleted": "Fuel type removed. Fill-ups that had it now have none.",
     "lease_document_kept": "Kept the file with the lease. It stays where it is, with its own name.",
     "service_deleted": "Service item removed. Expenses that had it keep their other items.",
     "settings": "Settings saved.",

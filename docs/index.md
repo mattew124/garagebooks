@@ -41,6 +41,10 @@ the toggle beside the filter. In rows, drag the edge of a column heading to make
 narrower (double-click it for the usual widths); your widths are remembered in the browser. Refunds
 and rebates show in green, and the app follows your device's light or dark setting.
 
+Click a row or tile (or the vendor's name) to open the expense for viewing: every figure on one page, with
+the invoice, attached documents and claim, and an **Edit** button. **Edit** in the row still goes straight to the form.
+The menu starts with **Cars** and **Reminders**, which stay in the bar on a phone; the rest is behind the menu button.
+
 ![The expense list as rows on a desktop, with category colours and the total](images/expense-list-rows.png)
 
 ![The expense list as tiles, with the sort and layout controls](images/expense-list-tiles.png)
@@ -93,6 +97,11 @@ Category, date, time, amount, odometer, vendor, notes and the invoice. The odome
 from TeslaMate's own position data for the chosen date and time: the **Fill from TeslaMate** button
 appears only for a car that TeslaMate tracks, and only while TeslaMate is connected. The amount field works out sums
 (`120.50+89.95`, `400/3`) when you leave it, press Enter or save, and has keys for the operators.
+On an expense you have already saved, an invoice shows as a link (with **Download** for one in the invoice
+folder), and **Replace the invoice** opens the file box and the OneDrive or folder picker; the link itself isn't a
+text field to retype, a new import is how it changes. A receipt or invoice chosen there is read as on the Add page,
+but only fills fields that are still empty (litres, price per litre, odometer, vendor, location); where it disagrees
+with what the expense has, a button offers the receipt's figure and nothing is changed until you press it.
 Editing an expense, then saving or cancelling, returns you to the category and order you were
 looking at.
 
@@ -105,6 +114,10 @@ The categories an expense can go in are kept on the **Categories** page:
 <!-- screenshot: amount-calculator - The amount field with a sum typed in and its result -->
 
 ### Fuel
+
+You can say which **fuel type** was bought (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with). Edit that list under
+**Categories**, in **Fuel types**: add, rename or delete (a deleted type leaves its fill-ups without one). A receipt that names the
+grade on its pump line fills it in. The type shows beside the litres in the list and in the Fuel dashboard's table.
 
 An expense in a category that **Records litres** (**Fuel** to begin with; change it with the tick on the
 **Categories** page) also asks, before the odometer, for the litres and an optional **$/L** (price per litre), whether it was a **partial fill**, and whether you **missed
