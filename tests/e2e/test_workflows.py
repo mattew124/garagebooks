@@ -90,3 +90,15 @@ def test_the_history_names_the_user_the_proxy_signed_in(page, demo, live_server)
     add_expense(page, live_server, category="Insurance", date="2025-11-21", time="10:00", amount="10.00", vendor="Example Workshop")
     page.goto(live_server + "/history")
     expect(page.locator("main")).to_contain_text(OWNER)
+
+
+def test_clicking_an_expense_opens_it_for_viewing(page, demo, live_server):
+    """A click anywhere on a row or tile (not on a link of its own) opens the read-only page; Edit is still there."""
+    page.goto(live_server + "/")
+    row = page.locator("tr[data-expense]", has_text="Sample Mutual Insurance").first
+    row.locator("td.cat").click()
+    expect(page).to_have_url(re.compile(r"/\d+(\?.*)?$"))
+    expect(page.locator("main h1")).to_contain_text("Expense")
+    expect(page.locator("main")).to_contain_text("Sample Mutual Insurance")
+    page.get_by_role("link", name="Edit").first.click()
+    expect(page).to_have_url(re.compile(r"/\d+/edit"))

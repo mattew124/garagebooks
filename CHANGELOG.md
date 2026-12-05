@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Open an expense by clicking it; Cars first in the menu; one TeslaMate fix.** A click on a row or tile in the
+  expense list opens a read-only page for the expense (with **Edit** on it). The menu now starts with **Cars**, then
+  **Expenses** (was "All"), **Reminders**, and keeps Cars and Reminders in the bar on a phone. **Fill from TeslaMate**
+  is no longer shown beside the odometer for a car TeslaMate doesn't track.
 - **A photo works as an invoice on the Add and Edit pages.** Choose or drop a JPEG, PNG, WebP or HEIC (an iPhone's
   photo) where a PDF goes: it is turned upright as the camera says, made into a one-page PDF at upload, and read
   and stored like any other PDF. A photo over 20 MB, or one that isn't what its bytes say, is refused with a message.
