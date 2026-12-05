@@ -95,6 +95,44 @@ def test_a_failed_deploy_is_reported_as_an_error(tmp_path):
     assert any(c.startswith("notify error") for c in calls)
 
 
+def history(tmp_path):
+    """A scratch checkout with two commits, old then new: what ship.sh asks about ancestry."""
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    shas = []
+    for name in ("old", "new"):
+        (repo / name).write_text(name)
+        for args in (["init", "-q"] if not shas else [], ["add", name], ["commit", "-q", "-m", name]):
+            if args:
+                subprocess.run(["git", *args], cwd=repo, check=True, env=env, capture_output=True)
+        shas.append(subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, env=env,
+                                   capture_output=True, text=True).stdout.strip())
+    return repo, shas
+
+
+def test_an_older_commit_that_finishes_later_does_not_replace_a_newer_deploy(tmp_path):
+    """Two merges close together: both waiters queue on the lock, and the older one can get there second."""
+    repo, (old, new) = history(tmp_path)
+    kw = {"SHIP_MAIN": str(repo), "SHIP_STATE": str(tmp_path / "last")}
+    _, first = run(tmp_path, "--wait", new, **kw)
+    assert any(c.endswith(f"sha-{new[:7]}") for c in first if c.startswith("make "))
+    r, calls = run(tmp_path, "--wait", old, **kw)
+    assert r.returncode == 0, r.stderr
+    assert not any(c.startswith("make ") for c in calls[len(first):]), calls
+    assert (tmp_path / "last").read_text().strip() == new
+
+
+def test_a_newer_commit_after_an_older_one_deploys(tmp_path):
+    repo, (old, new) = history(tmp_path)
+    kw = {"SHIP_MAIN": str(repo), "SHIP_STATE": str(tmp_path / "last")}
+    run(tmp_path, "--wait", old, **kw)
+    _, calls = run(tmp_path, "--wait", new, **kw)
+    assert len([c for c in calls if c.startswith("make ")]) == 2
+    assert (tmp_path / "last").read_text().strip() == new
+
+
 def test_wait_mode_skips_the_merge(tmp_path):
     """What the detached waiter runs: the merge is already done."""
     r, calls = run(tmp_path, "--wait", SHA)

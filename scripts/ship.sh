@@ -9,18 +9,21 @@
 # workflow (.github/workflows/edge.yml) to finish on that commit, and deploys only if that run succeeded: a
 # failed CI run makes the workflow's run "skipped", which `gh run watch` reports as success, so the conclusion is
 # checked. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
-# queue on a lock, so the newest image is the one left running.
+# queue on a lock, and the images can finish in either order: a commit is skipped when a descendant of it was
+# already deployed, so the newest image is the one left running.
 #
 # Environment (all optional; dev.env is read if there is one):
 #   SHIP_NOTIFY_CMD    run as `CMD info|error "message"` when a deploy finishes or fails
 #   SHIP_WAIT_SECONDS  how long to wait for the image run (default 2700)
 #   SHIP_LOG           the waiter's log (default ~/.cache/garagebooks/ship.log)
 #   SHIP_LOCK          the lock file (default ~/.cache/garagebooks/ship.lock)
+#   SHIP_STATE         the commit last deployed (default ~/.cache/garagebooks/ship.last)
+#   SHIP_MAIN          the main checkout (default: found from this script; the tests)
 #   SHIP_FOREGROUND=1  run the waiter in this process (the tests)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-main="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
+main="${SHIP_MAIN:-$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")}"
 # shellcheck disable=SC1091
 [ -f "$main/dev.env" ] && . "$main/dev.env"
 
@@ -28,6 +31,7 @@ wait_seconds="${SHIP_WAIT_SECONDS:-2700}"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/garagebooks"
 log="${SHIP_LOG:-$cache/ship.log}"
 lock="${SHIP_LOCK:-$cache/ship.lock}"
+state="${SHIP_STATE:-$cache/ship.last}"
 
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 notify() {
@@ -44,7 +48,7 @@ find_run() {
 }
 
 wait_and_deploy() {
-    local sha="$1" short image run waited=0 conclusion
+    local sha="$1" short image run waited=0 conclusion last
     short="${sha:0:7}"
     image="ghcr.io/$(repo | tr '[:upper:]' '[:lower:]'):sha-$short"
     say "waiting for the edge image of $short"
@@ -67,8 +71,15 @@ wait_and_deploy() {
     mkdir -p "$(dirname "$lock")"
     (
         flock 9
+        git -C "$main" fetch -q origin 2>/dev/null || true
+        last="$(cat "$state" 2>/dev/null || true)"
+        if [ -n "$last" ] && [ "$last" != "$sha" ] && git -C "$main" merge-base --is-ancestor "$sha" "$last" 2>/dev/null; then
+            say "skipping $short: a newer commit (${last:0:7}) is already deployed"
+            exit 0
+        fi
         say "deploying $image"
         if make -C "$main" up IMAGE="$image"; then
+            echo "$sha" > "$state"
             notify info "dev stack is running $image"
         else
             notify error "deploying $image failed; see $log"
