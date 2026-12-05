@@ -5,6 +5,7 @@
 <h1>Resolve reminders</h1>
 <p>Expense: {{ expense.occurred_at|day }} · {{ expense.category }}{% if expense.vendor %} · {{ expense.vendor }}{% endif %} · {{ expense.amount|money }}
   <small>({{ expense.car_name }})</small></p>
+{% include "_suggested_reminders.html" %}
 {% if open_ones %}
 <form method="post" action="{{ url_for('expense_reminders_resolve', expense_id=expense.id) }}" class="card stack">
   <fieldset class="due-fields"><legend>Did this expense do any of {{ expense.car_name }}'s open reminders?</legend>

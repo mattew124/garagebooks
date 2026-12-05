@@ -34,8 +34,24 @@
       {% for i in items %}<option value="{{ i.id }}" {{ 'selected' if v.get('service_item_id')|string == i.id|string }}>{{ i.name }}</option>{% endfor %}
     </select>{{ note(e, 'service_item_id') }}</label>
   {% endif %}
-  <fieldset class="due-fields"><legend>Due</legend>
-    <p><small>Enter a date, an odometer reading or both: it falls due on whichever comes first.</small></p>
+  {# Frequency first: how often, when it was last done, and the next due that follows (app.js works it out as you type;
+     the server does the same). With no frequency it is a one-off: its due date or reading is typed in. #}
+  <fieldset class="due-fields" id="repeat-fields"><legend>How often</legend>
+    <p><small>Leave both empty for a one-off, and enter when it is due below. Resolving a repeating reminder adds the next one.</small></p>
+    <div class="row">
+      <label for="f-every_months">Every (months) <input id="f-every_months" name="every_months" inputmode="numeric" value="{{ v.get('every_months', '') }}" autocomplete="off" {{ bad(e, 'every_months') }}>{{ note(e, 'every_months') }}</label>
+      <label for="f-every_km">Every (km) <input id="f-every_km" name="every_km" inputmode="decimal" value="{{ v.get('every_km', '') }}" autocomplete="off" {{ bad(e, 'every_km') }}>{{ note(e, 'every_km') }}</label>
+    </div>
+  </fieldset>
+  <fieldset class="due-fields" id="last-fields" data-url="{{ url_for('api_reminder_last') }}" data-today="{{ today or '' }}"><legend>Last done</legend>
+    <p><small>Optional: the next due is counted from here. It is filled from the car's latest expense for this category or item; left empty it counts from today and the odometer now.</small></p>
+    <div class="row">
+      <label for="f-last_date">On this date <input id="f-last_date" name="last_date" type="date" value="{{ v.get('last_date', '') }}" {{ bad(e, 'last_date') }}>{{ note(e, 'last_date') }}</label>
+      <label for="f-last_km">At this odometer reading (km) <input id="f-last_km" name="last_km" inputmode="decimal" value="{{ v.get('last_km', '') }}" autocomplete="off" {{ bad(e, 'last_km') }}>{{ note(e, 'last_km') }}</label>
+    </div>
+  </fieldset>
+  <fieldset class="due-fields"><legend id="due-legend">Next due</legend>
+    <p><small id="due-help">Worked out from how often and when it was last done; change it if you know better. It falls due on whichever comes first. With nothing in <em>How often</em>, enter a date, an odometer reading or both.</small></p>
     <div class="row">
       <label for="f-due_date">On this date <input id="f-due_date" name="due_date" type="date" value="{{ v.get('due_date', '') }}" {{ bad(e, 'due_date') }}>{{ note(e, 'due_date') }}</label>
       <label for="f-due_km">At this odometer reading (km) <input id="f-due_km" name="due_km" inputmode="decimal" value="{{ v.get('due_km', '') }}" autocomplete="off" {{ bad(e, 'due_km') }}>{{ note(e, 'due_km') }}</label>
@@ -43,13 +59,6 @@
     <div class="row">
       <label for="f-lead_days">Warn me this many days before <input id="f-lead_days" name="lead_days" inputmode="numeric" value="{{ v.get('lead_days', lead_days) }}" autocomplete="off" {{ bad(e, 'lead_days') }}>{{ note(e, 'lead_days') }}</label>
       <label for="f-lead_km">Warn me this many km before <input id="f-lead_km" name="lead_km" inputmode="decimal" value="{{ v.get('lead_km', lead_km) }}" autocomplete="off" {{ bad(e, 'lead_km') }}>{{ note(e, 'lead_km') }}</label>
-    </div>
-  </fieldset>
-  <fieldset class="due-fields"><legend>Repeats</legend>
-    <p><small>Leave both empty for a one-off. Resolving a repeating reminder adds the next one.</small></p>
-    <div class="row">
-      <label for="f-every_months">Every (months) <input id="f-every_months" name="every_months" inputmode="numeric" value="{{ v.get('every_months', '') }}" autocomplete="off" {{ bad(e, 'every_months') }}>{{ note(e, 'every_months') }}</label>
-      <label for="f-every_km">Every (km) <input id="f-every_km" name="every_km" inputmode="decimal" value="{{ v.get('every_km', '') }}" autocomplete="off" {{ bad(e, 'every_km') }}>{{ note(e, 'every_km') }}</label>
     </div>
   </fieldset>
   <label for="f-notes">Notes <textarea id="f-notes" name="notes" rows="2" maxlength="2000" {{ bad(e, 'notes') }}>{{ v.get('notes', '') }}</textarea>{{ note(e, 'notes') }}</label>

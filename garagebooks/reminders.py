@@ -10,11 +10,11 @@ Resolving, un-resolving and the recurrence that makes the next reminder are here
 need the odometer from `sources` as well as the database.
 """
 
-import calendar
 from dataclasses import dataclass
 from datetime import date, datetime
 
 from . import db, sources
+from .recurrence import add_months, first_due  # noqa: F401 - add_months is part of this module's interface
 
 OVERDUE, DUE_SOON, UNKNOWN, UPCOMING, INFO, RESOLVED = "overdue", "due_soon", "unknown", "upcoming", "info", "resolved"
 
@@ -36,8 +36,8 @@ RESOLVED_PAGE = 10          # resolved reminders per page
 # still exist): the service-type ones are items of the Service category.
 ENGINE = ("ICE", "PHEV", "HEV")
 STANDARD = (
-    {"key": "engine_oil", "title": "Engine oil", "months": 12, "km": 10000, "kinds": ENGINE, "category": "Service", "item": "Engine oil"},
-    {"key": "oil_filter", "title": "Oil filter", "months": 12, "km": 10000, "kinds": ENGINE, "category": "Service", "item": "Oil filter"},
+    {"key": "engine_oil", "title": "Engine oil", "months": 12, "km": 15000, "kinds": ENGINE, "category": "Service", "item": "Engine oil"},
+    {"key": "oil_filter", "title": "Oil filter", "months": 12, "km": 15000, "kinds": ENGINE, "category": "Service", "item": "Oil filter"},
     {"key": "air_filter", "title": "Engine air filter", "months": 24, "km": 30000, "kinds": ENGINE, "category": "Service", "item": "Air filter"},
     {"key": "spark_plugs", "title": "Spark plugs", "months": 48, "km": 60000, "kinds": ENGINE, "category": None},
     {"key": "timing_belt", "title": "Timing belt", "months": 72, "km": 100000, "kinds": ENGINE, "category": "Service", "item": "Timing belt"},
@@ -150,14 +150,6 @@ def status(reminder, today, odometer_km):
 
 # ---- recurrence ---------------------------------------------------------------------------
 
-def add_months(start, months):
-    """Calendar months later, clamped to the end of a shorter month (31 Jan + 1 month = 28 Feb)."""
-    index = start.year * 12 + (start.month - 1) + months
-    year, month = divmod(index, 12)
-    month += 1
-    return date(year, month, min(start.day, calendar.monthrange(year, month)[1]))
-
-
 def next_reminder(reminder, resolved_on, odometer_km):
     """The values of the reminder that follows a recurring one resolved on `resolved_on` at `odometer_km`
     (None if unknown: the reminder's own due_km is counted from then), or None for a one-off, or when
@@ -176,6 +168,53 @@ def next_reminder(reminder, resolved_on, odometer_km):
     return {"car_id": reminder["car_id"], "title": reminder["title"], "category_id": reminder.get("category_id"),
             "service_item_id": reminder.get("service_item_id"), "due_date": due_date, "due_km": due_km, "lead_days": reminder["lead_days"], "lead_km": reminder["lead_km"],
             "every_months": months, "every_km": every_km, "notes": reminder.get("notes"), "previous_id": reminder["id"]}
+
+
+# ---- standard reminders for what has been spent on ----------------------------------------
+
+def suggestions(conn, today, car_id=None, tz=None):
+    """Standard reminders (STANDARD) worth setting, one per car for each service item or bill (Insurance,
+    Registration) that has an expense and no open reminder yet, and that the car's type uses. Each is a dict
+    with the car, the entry's key, title and intervals, the expense it counts from (`expense_id`, `last_date`,
+    `last_km`) and the first due it works out; one with nothing to count (a km-only interval and no odometer
+    on that expense) is left out. Nothing is created."""
+    out = []
+    items = {i["name"]: i["id"] for i in db.service_items(conn)}
+    cats = {c["name"]: c["id"] for c in db.categories(conn)}
+    for car in db.cars(conn):
+        if (car_id is not None and car["id"] != car_id) or car["sold_at"]:
+            continue
+        open_ones = db.stored_open_reminders(conn, car["id"])
+        for entry in STANDARD:
+            item = items.get(entry.get("item"))
+            category = cats.get(entry["category"])
+            if (entry.get("item") and item is None) or (item is None and category is None):
+                continue
+            if entry["kinds"] and car.get("kind") and car["kind"] not in entry["kinds"]:
+                continue
+            if any((item and r["service_item_id"] == item) or (not item and not r["service_item_id"] and r["category_id"] == category)
+                   for r in open_ones):
+                continue
+            last = db.last_done(conn, car["id"], category if not item else None, item)
+            if last is None:
+                continue
+            when = last["occurred_at"].astimezone(tz).date() if tz else last["occurred_at"].date()
+            km = None if last["odometer_km"] is None else float(last["odometer_km"])
+            due_date, due_km = first_due(entry["months"], entry["km"], when, km, today, None)
+            if due_date is None and due_km is None:
+                continue
+            out.append({"car_id": car["id"], "car_name": car["name"], "key": entry["key"], "title": entry["title"],
+                        "months": entry["months"], "km": entry["km"], "category_id": category, "service_item_id": item,
+                        "expense_id": last["id"], "last_date": when, "last_km": km, "due_date": due_date, "due_km": due_km})
+    return out
+
+
+def suggested_reminder(suggestion, lead_days=DEFAULT_LEAD_DAYS, lead_km=DEFAULT_LEAD_KM):
+    """The values db.add_reminder takes for a suggestion."""
+    return {"car_id": suggestion["car_id"], "title": suggestion["title"], "category_id": suggestion["category_id"],
+            "service_item_id": suggestion["service_item_id"], "due_date": suggestion["due_date"],
+            "due_km": suggestion["due_km"], "lead_days": lead_days, "lead_km": lead_km,
+            "every_months": suggestion["months"], "every_km": suggestion["km"], "notes": None}
 
 
 # ---- what is due, for the pages -----------------------------------------------------------

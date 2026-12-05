@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from . import images, leaseform
+from . import images, leaseform, recurrence
 
 MAX_AMOUNT = Decimal("9999999999.99")  # numeric(12,2)
 MAX_ODOMETER = 9_999_999.9  # numeric(9,1)
@@ -970,9 +970,11 @@ def _km_figure(raw, message):
         raise ValueError(message) from None
 
 
-def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_ids=frozenset()):
+def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_ids=frozenset(), today=None, current_km=None):
     """A reminder as typed: a title, a due date and/or odometer reading, lead times, and how often it
-    repeats. `car_id` fixes the car (editing); otherwise the form's own must be one of `car_ids`.
+    repeats. A reminder that repeats is worked out from how often and when it was last done (`last_date`, `last_km`;
+    else `today` and the odometer now, `current_km`): a due date or reading typed over that is kept. With no frequency
+    it is a one-off and needs a due of its own. `car_id` fixes the car (editing); otherwise the form's own must be one of `car_ids`.
     -> (values, errors); `values` has every column of the reminder, blank lead times at their defaults."""
     values, errors = {}, {}
 
@@ -1005,18 +1007,27 @@ def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_i
     values["service_item_id"] = int(raw) if raw.isdigit() and int(raw) in service_item_ids else None
     attempt("due_date", parse_optional_date, form.get("due_date"))
     attempt("due_km", parse_odometer, form.get("due_km"))
-    if "due_date" not in errors and "due_km" not in errors and values["due_date"] is None and values["due_km"] is None:
-        errors["due_date"] = "Enter a due date, an odometer reading or both."
-    attempt("lead_days", _whole, form.get("lead_days"), 0, 3650,
-            "The lead time must be a whole number of days, 0 to 3650.", 30)
-    attempt("lead_km", _km_figure, form.get("lead_km"), "The lead distance must be a number of km, 0 or more.")
-    if values["lead_km"] is None and "lead_km" not in errors:
-        values["lead_km"] = 1000
     attempt("every_months", _whole, form.get("every_months"), 1, 600,
             "Repeat must be a whole number of months, 1 to 600.")
     attempt("every_km", _km_figure, form.get("every_km"), "Repeat must be a number of km, more than 0.")
     if values["every_km"] is not None and values["every_km"] <= 0:
         errors["every_km"] = "Repeat must be a number of km, more than 0."
+    attempt("last_date", parse_optional_date, form.get("last_date"))
+    attempt("last_km", parse_odometer, form.get("last_km"))
+    if not errors.keys() & {"due_date", "due_km", "every_months", "every_km", "last_date", "last_km"}:
+        counted = recurrence.first_due(values["every_months"], values["every_km"], values["last_date"], values["last_km"],
+                                       today or date.today(), current_km)
+        values["due_date"] = values["due_date"] or counted[0]
+        values["due_km"] = values["due_km"] if values["due_km"] is not None else counted[1]
+        if values["due_date"] is None and values["due_km"] is None:
+            errors["due_date"] = ("Enter a due date, an odometer reading or both, or how often it repeats."
+                                  if not (values["every_months"] or values["every_km"])
+                                  else "The odometer isn't known to count from: enter when it was last done, or a due reading.")
+    attempt("lead_days", _whole, form.get("lead_days"), 0, 3650,
+            "The lead time must be a whole number of days, 0 to 3650.", 30)
+    attempt("lead_km", _km_figure, form.get("lead_km"), "The lead distance must be a number of km, 0 or more.")
+    if values["lead_km"] is None and "lead_km" not in errors:
+        values["lead_km"] = 1000
     notes = (form.get("notes") or "").strip()
     if len(notes) > MAX_NOTES_LEN:
         errors["notes"] = f"The notes are too long (max {MAX_NOTES_LEN} characters)."

@@ -485,6 +485,47 @@ document.addEventListener("DOMContentLoaded", () => {
   // Add a reminder: a standard reminder fills in the title and how often it repeats, and the first due date
   // and odometer reading from today and the car's odometer. A car's type decides which are offered: a battery
   // electric car has no engine oil or air filter to change.
+  // The reminder form works from how often first: the next due follows from the frequency and when it was last done,
+  // unless a due typed over it. With no frequency it is a one-off and its due is typed in. The server counts the same way.
+  let remind = null;
+  const lastBox = document.getElementById("last-fields");
+  if (lastBox) {
+    const f = lastBox.closest("form");
+    const typedOver = new Set();
+    ["due_date", "due_km"].forEach((n) => f.elements[n].addEventListener("input", () => typedOver.add(n)));
+    const kmNow = () => parseFloat((f.elements.car_id && f.elements.car_id.selectedOptions[0] && f.elements.car_id.selectedOptions[0].dataset.odometer) || "");
+    const plusMonths = (iso, months) => {
+      const [y, m, d] = iso.split("-").map(Number);
+      const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+      return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+    };
+    const recompute = () => {
+      const months = parseInt(f.elements.every_months.value, 10) || 0;
+      const every = parseFloat(f.elements.every_km.value) || 0;
+      const repeating = months > 0 || every > 0;
+      document.getElementById("due-legend").textContent = repeating ? "Next due" : "Due (one-off)";
+      const sinceKm = parseFloat(f.elements.last_km.value);
+      const base = Number.isFinite(sinceKm) ? sinceKm : kmNow();
+      if (!typedOver.has("due_date")) f.elements.due_date.value = months ? plusMonths(f.elements.last_date.value || lastBox.dataset.today, months) : "";
+      if (!typedOver.has("due_km")) f.elements.due_km.value = every && Number.isFinite(base) ? String(Math.round(base + every)) : "";
+    };
+    const fetchLast = async () => {
+      const car = f.elements.car_id && f.elements.car_id.value;
+      if (!car || f.elements.last_date.value && f.elements.last_date.dataset.typed) return;
+      const q = new URLSearchParams({ car_id: car });
+      if (f.elements.category_id.value) q.set("category_id", f.elements.category_id.value);
+      if (f.elements.service_item_id && f.elements.service_item_id.value) q.set("service_item_id", f.elements.service_item_id.value);
+      try {
+        const data = await (await fetch(lastBox.dataset.url + "?" + q)).json();
+        if (!f.elements.last_date.dataset.typed) f.elements.last_date.value = data.date || "";
+        if (!f.elements.last_km.dataset.typed) f.elements.last_km.value = data.km == null ? "" : String(data.km);
+      } catch (e) { /* the date stays as it was */ }
+    };
+    ["last_date", "last_km"].forEach((n) => f.elements[n].addEventListener("input", () => { f.elements[n].dataset.typed = "1"; }));
+    ["every_months", "every_km", "last_date", "last_km"].forEach((n) => f.elements[n].addEventListener("input", recompute));
+    ["car_id", "category_id", "service_item_id"].forEach((n) => f.elements[n] && f.elements[n].addEventListener("change", () => fetchLast().then(recompute)));
+    remind = { afterStandard: () => fetchLast().then(recompute) };
+  }
   const standardBox = document.getElementById("standard-reminder");
   if (standardBox) {
     const pick = standardBox.querySelector("select");
@@ -515,12 +556,14 @@ document.addEventListener("DOMContentLoaded", () => {
       f.elements.every_km.value = o.dataset.km;
       f.elements.due_date.value = o.dataset.months ? addMonths(standardBox.dataset.today, Number(o.dataset.months)) : "";
       f.elements.due_km.value = o.dataset.km && Number.isFinite(odometer) ? String(Math.round(odometer + Number(o.dataset.km))) : "";
+      if (remind) { delete f.elements.last_date.dataset.typed; delete f.elements.last_km.dataset.typed; }
       const category = [...f.elements.category_id.options].find((c) => c.textContent.trim() === o.dataset.category);
       f.elements.category_id.value = category && o.dataset.category ? category.value : "";
       if (f.elements.service_item_id) {
         const item = [...f.elements.service_item_id.options].find((c) => c.textContent.trim() === o.dataset.item);
         f.elements.service_item_id.value = item && o.dataset.item ? item.value : "";
       }
+      if (remind) remind.afterStandard();
     });
   }
 

@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Reminders start from how often.** Say how often (months, km or both) and when it was last done (filled from the car's
+  latest matching expense) and the next due date and reading are worked out; leave the frequency empty for a one-off. The
+  Reminders page offers **Suggested reminders** for the service items, insurance and registration you have expenses for,
+  at standard intervals (engine oil and oil filter are now 12 months or 15,000 km), and saving an expense with service
+  items goes to them. Nothing is added until you tick and confirm.
 - **Duplicates of insurance and registration are caught.** The same bill imported twice (from an invoice, then from
   aCar) was missed because one copy is dated when it was issued and the other when it was paid, weeks apart, and the
   amount can differ by a little. For categories with a period, a match is now within 45 days and 1% of the amount, and
