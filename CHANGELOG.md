@@ -7,6 +7,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Reading documents with AI (optional, off by default).** When the Add page's built-in rules leave the date,
+  amount, vendor, category or fuel figures blank, they can be asked of Google Gemini. Only the document's text is
+  sent, with card, terminal, approval and account numbers taken out, and an answer is only used if its figures are
+  printed in the document and add up. The box under the file names what the AI read, and those fields are outlined
+  until edited. Turn it on in **Settings → Reading documents with AI** with an API key from Google AI Studio; it
+  needs `GARAGEBOOKS_ENCRYPTION_KEY`, which keeps the key encrypted. See *Reading documents with AI* in the docs.
 - **Reminders start from how often.** Say how often (months, km or both) and when it was last done (filled from the car's
   latest matching expense) and the next due date and reading are worked out; leave the frequency empty for a one-off. The
   Reminders page offers **Suggested reminders** for the service items, insurance and registration you have expenses for,

@@ -5,11 +5,12 @@ from zoneinfo import ZoneInfo
 
 from flask import jsonify, request
 
-from .. import claims as claim_lib, db, docinfo, fuel, invoices, sources, storage, validation
+from .. import claims as claim_lib, db, docinfo, fuel, invoices, llm, sources, storage, validation
 from ..constants import STORES
 from .registry import Routes
 from .expenses import dup_view
 from .stores import store_for
+from .common import today_here
 
 routes = Routes()
 
@@ -105,6 +106,7 @@ def api_prefill(ctx):
     guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,
                              fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
                              fuel_text=again)
+    ai = ask_ai(ctx, text + again, guess, categories)
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
@@ -137,7 +139,40 @@ def api_prefill(ctx):
         card_payment_ref=guess["card_payment_ref"], bpay_biller_code=guess["bpay_biller_code"],
         bpay_ref=guess["bpay_ref"],
         period_start=guess["period_start"].isoformat() if guess["period_start"] else None,
-        period_end=guess["period_end"].isoformat() if guess["period_end"] else None)
+        period_end=guess["period_end"].isoformat() if guess["period_end"] else None,
+        ai_fields=ai["fields"], ai_by=ai["by"], ai_note=ai["note"])
+
+
+# What the AI is asked for when the rules leave it blank: these always, the fuel figures for a fuel receipt (or one
+# whose category is unknown), and the odometer only alongside the others (a receipt rarely prints one).
+_AI_ALWAYS = ("date", "amount", "vendor", "category")
+_AI_FUEL = ("time", "litres", "unit_price")
+
+
+def ask_ai(ctx, text, guess, categories):
+    """Fill what the rules left blank in `guess` from the LLM set up in Settings, believing only what llm.checked
+    does. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
+    done = {"fields": [], "by": None, "note": None}
+    with ctx.connect() as conn:
+        reader = llm.reader(db.get_llm(conn), ctx.secret_box, ctx.llm_transport)
+    fuel_names = {c["name"] for c in categories if c["has_litres"]}
+    wanted = [f for f in _AI_ALWAYS if guess[f] is None]
+    if guess["category"] is None or guess["category"] in fuel_names:
+        wanted += [f for f in _AI_FUEL if guess[f] is None]
+    if reader is None or not wanted or not text.strip():
+        return done
+    wanted += ["odometer_km"] if guess["odometer_km"] is None else []
+    timer = docinfo.Timer()
+    try:
+        found = llm.checked(reader.read(text, wanted, [c["name"] for c in categories]), text,
+                            [c["name"] for c in categories], today_here(ctx), guess["amount"])
+    except llm.LlmError as exc:
+        ctx.log.warning("prefill ai=%s failed: %s", reader.name, exc)
+        return {**done, "note": f"{reader.name} couldn't help: {exc}."}
+    for field, value in found.items():
+        guess[field] = str(int(value)) if field == "odometer_km" else value
+    ctx.log.info("prefill ai=%s asked=%s filled=%s ms=%d", reader.name, ",".join(wanted), ",".join(found), timer.ms)
+    return {**done, "by": reader.name, "fields": ["category_id" if f == "category" else f for f in found]}
 
 
 @routes.get("/api/duplicates")

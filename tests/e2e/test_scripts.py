@@ -255,6 +255,30 @@ def test_reading_a_pdf_shows_it_is_busy_and_holds_save(uploads, page, demo, live
     expect(form).not_to_have_attribute("aria-busy", "true")
 
 
+@pytest.mark.parametrize(("answer", "says", "marked", "unmarked"), [
+    pytest.param({"vendor": "Example Wash Co", "amount": "30.00", "ai_fields": ["amount"], "ai_by": "Gemini"},
+                 "Filled from the invoice: vendor. Read by Gemini (marked): amount.", "amount", "vendor", id="some-by-ai"),
+    pytest.param({"vendor": "Example Wash Co", "ai_fields": [], "ai_note": "Gemini couldn't help: quota used up."},
+                 "Filled from the invoice: vendor. Check them before saving. Gemini couldn't help: quota used up.",
+                 None, "vendor", id="ai-refused"),
+])
+def test_what_an_ai_read_is_named_and_marked_until_edited(uploads, page, demo, live_server, answer, says, marked,
+                                                          unmarked):
+    """Fields the AI (Settings) filled are named apart from what the rules read, and outlined until edited; when
+    it couldn't help, the box says why."""
+    page.route("**/api/prefill", lambda route: route.fulfill(json=answer))
+    page.goto(live_server + "/new")
+    page.set_input_files("#invoice-file", files=[{"name": "scan.pdf", "mimeType": "application/pdf",
+                                                  "buffer": b"%PDF-1.4\n%%EOF\n"}])
+    expect(page.locator("#prefill-hint")).to_contain_text(says)
+    expect(page.locator(f"#expense-form [name={unmarked}]")).not_to_have_class(re.compile(r"\bfrom-ai\b"))
+    if marked:
+        field = page.locator(f"#expense-form [name={marked}]")
+        expect(field).to_have_class(re.compile(r"\bfrom-ai\b"))
+        field.fill("31.00")
+        expect(field).not_to_have_class(re.compile(r"\bfrom-ai\b"))
+
+
 def test_pdf_can_be_dropped_on_the_form(uploads, page, demo, live_server):
     """Dropping a PDF onto the invoice box chooses it, as the file button would, and reads it."""
     page.problems.expected.append("400")      # the dropped file is a stub, not a readable invoice: the app says so

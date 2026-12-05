@@ -139,7 +139,8 @@ litre. While it reads, a box under the file says so and counts the seconds, and 
 box lists what it filled in. A scan is read with OCR, usually in a few seconds, and OCR makes mistakes: the litres
 and price are only filled in when they multiply out to an amount printed on the receipt, otherwise they're left
 blank for you to type. When a receipt prints no total, the amount is the one its card payment lines agree on.
-Check everything before saving. The receipt has no odometer, so enter that yourself. Importing receipts from storage
+What the rules can't read can be asked of an LLM, if you turn that on: see
+[Reading documents with AI](reading-with-ai.md). Check everything before saving. The receipt has no odometer, so enter that yourself. Importing receipts from storage
 doesn't record litres: add them by editing.
 
 **Photos.** The invoice box takes a photo as well as a PDF: JPEG, PNG, WebP, or HEIC (what an iPhone saves), chosen

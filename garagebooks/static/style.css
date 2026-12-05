@@ -607,3 +607,5 @@ a.plain-link:hover { text-decoration: underline; }
 #prefill-hint .elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #prefill-hint.reading::before { animation: none; } }
+/* a field an AI read (Settings → Reading documents with AI), until it is edited */
+#expense-form .from-ai { outline: 2px dashed var(--warn); outline-offset: 1px; }

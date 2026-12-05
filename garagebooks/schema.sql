@@ -1735,3 +1735,14 @@ ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS checked_at timesta
 -- What the Tesla page's check corrected: the amount the sync first kept (before GST) and when it was put right.
 ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS corrected_from numeric(12, 2);
 ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS corrected_at timestamptz;
+
+-- Reading documents with an LLM (Settings, off unless turned on): what the built-in rules leave blank on the Add
+-- page is asked of the provider, with the text read from the document and card and account numbers taken out.
+--   llm_provider  NULL (off) or 'gemini'
+--   llm_model     the provider's model name; NULL = the app's default
+--   llm_api_key   the provider's API key, encrypted by the app with GARAGEBOOKS_ENCRYPTION_KEY
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_provider text
+    CHECK (llm_provider IS NULL OR llm_provider IN ('gemini'));
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_model text
+    CHECK (llm_model IS NULL OR llm_model ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$');
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_api_key text;

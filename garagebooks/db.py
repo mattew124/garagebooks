@@ -318,6 +318,18 @@ def get_settings(conn):
                    "invoice_name_format": None, "multi_amount": None, "lease_budgets": False}
 
 
+def get_llm(conn):
+    """The LLM that reads what the rules can't (Settings): {provider, model, api_key (encrypted)}, provider None = off."""
+    row = conn.execute("SELECT llm_provider AS provider, llm_model AS model, llm_api_key AS api_key "
+                       "FROM garagebooks.setting WHERE id = 1").fetchone()
+    return row or {"provider": None, "model": None, "api_key": None}
+
+
+def save_llm(conn, provider, model, api_key):
+    conn.execute("UPDATE garagebooks.setting SET llm_provider = %s, llm_model = %s, llm_api_key = %s WHERE id = 1",
+                 (provider, model, api_key))
+
+
 def get_claims_code(conn):
     """How the claims provider's sign-in code arrives (chosen on the sign-in card): -> (channel, mail_from)."""
     row = conn.execute("SELECT claims_code_channel, claims_code_mail_from FROM garagebooks.setting WHERE id = 1").fetchone()
