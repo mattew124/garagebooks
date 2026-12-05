@@ -125,12 +125,23 @@ shows L/100 km of the tank. The expense list shows the same under the amount and
 - The first full fill-up has nothing to measure from, so L/100 km starts at the second.
 - The odometer is needed for any of it: add it to each fill-up.
 
-**From the receipt.** Choose a scan or PDF of a service station's receipt on the Add page and it fills in the
+**From the receipt.** Choose a scan, photo or PDF of a service station's receipt on the Add page and it fills in the
 date and time, the fuel category, the station's brand, the amount you paid, the litres and the pump's price per
-litre. A scan is read with OCR, which makes mistakes: the litres and price are only filled in when they multiply
-out to an amount printed on the receipt, otherwise they're left blank for you to type. Check everything before
-saving. The receipt has no odometer, so enter that yourself. A PDF is needed, so save a photo as a PDF first (a
-phone's document scanner does this). Importing receipts from storage doesn't record litres: add them by editing.
+litre. While it reads, a box under the file says so and counts the seconds, and **Save** waits for it; then the
+box lists what it filled in. A scan is read with OCR, usually in a few seconds, and OCR makes mistakes: the litres
+and price are only filled in when they multiply out to an amount printed on the receipt, otherwise they're left
+blank for you to type. When a receipt prints no total, the amount is the one its card payment lines agree on.
+Check everything before saving. The receipt has no odometer, so enter that yourself. Importing receipts from storage
+doesn't record litres: add them by editing.
+
+**Photos.** The invoice box takes a photo as well as a PDF: JPEG, PNG, WebP, or HEIC (what an iPhone saves), chosen
+with the button or dropped on the box. The app turns the photo upright, as the camera says, and makes a one-page
+PDF of it, so the invoice is saved in your OneDrive or invoice folder as a PDF, named like any other. The photo
+itself isn't kept. A photo taken on its side, or a scan that came out sideways, is turned the right way before it
+is read. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
+slip) are read the same way: the sale's own date, never an expiry or a next-service date, and the amount paid,
+never the subtotal, the GST, the cash handed over or the change. Importing invoices from a storage folder or from
+Outlook stays PDF-only: save a photo as a PDF there, or add it on the Add page instead.
 
 **$/L** is optional. Enter the pump's price, before any discount: it's the price the list's
 figures and the Fuel dashboard's price chart then show for that fill-up (without it, they show amount ÷ litres).
@@ -167,7 +178,7 @@ only the amount you use is recorded, and the face value is not kept.
 
 <!-- screenshot: payment-calculator - The Payment calculator open under the amount field, with a discounted gift card and a cash part -->
 
-Choosing the invoice PDF fills in what can be read from it. With
+Choosing the invoice (a PDF or a photo) fills in what can be read from it. With
 [OneDrive uploads](onedrive.md) on, the PDF goes into that car's OneDrive folder (choose it, or drop
 it onto the invoice box) and the link is filled in for you. Or keep them on your own
 server: with an [invoice folder](local-folder.md) mounted (a NAS share, say), the app saves the PDFs
