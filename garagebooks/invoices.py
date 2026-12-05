@@ -721,6 +721,27 @@ def _fuel_brand(text):
     return next((b for b in FUEL_BRANDS if re.search(r"(?<![\w-])" + re.escape(b) + r"(?![\w-])", head, re.I)), None)
 
 
+def fuel_grade(text):
+    """The fuel type a service station's receipt names, in the app's own words ("Premium 95", "Diesel"), or None
+    for anything else. Diesel and the ethanol blends win over a number that may be a brand's (V-Power 98 beside
+    DIESEL); 95 and 98 mean premium, 91 and plain unleaded mean Unleaded 91."""
+    if not _is_fuel_receipt(text):
+        return None
+    t = text.lower()
+    if re.search(r"\bdiesel\b", t):
+        return "Diesel"
+    if re.search(r"\be85\b", t):
+        return "E85"
+    if re.search(r"\be10\b", t):
+        return "E10"
+    if re.search(r"\b(?:lpg|autogas)\b", t):
+        return "LPG"
+    grade = re.search(r"\b(?:[up]|premi\w{1,3}\s*|ulp\s*|unleaded\s*)(91|95|98)\b", t)
+    if grade:
+        return "Unleaded 91" if grade.group(1) == "91" else f"Premium {grade.group(1)}"
+    return "Unleaded 91" if re.search(r"\b(?:unleaded|ulp)\b", t) else None
+
+
 # A till's payment lines ("EFTPOS: $80.00", "SALE AUD $80.00", "PURCHASE $77.00", "Card $80.00", "Amount $80.00").
 # Cash handed over and the change are not among them: neither is what the sale cost.
 _PAID_LINE = re.compile(r"^\W*(?:eftpos|purchase|sale(?:\s+aud)?|credit|debit|visa|mastercard|amex|card|amount(?:\s+paid)?|total\s+paid)\b[^\d\n$]*"
@@ -947,6 +968,7 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None, fue
     card_ref, biller, bpay_ref = _payment_references(text, multi_amount or "max") if registration else (None, None, None)
     out = {"time": at if when == stamp else None,
            "litres": figures[0] if figures else None, "unit_price": figures[1] if figures else None,
+           "fuel_grade": fuel_grade(text + "\n" + fuel_text) if fuel_receipt else None,
            "date": when, "category": category, "vendor": vendor, "amount": amount, "odometer_km": odometer,
            "car_details": _car_details(text),
            "gst_amount": gst, "card_payment_ref": card_ref, "bpay_biller_code": biller, "bpay_ref": bpay_ref,

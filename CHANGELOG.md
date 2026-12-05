@@ -7,6 +7,11 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Fuel: types, a vendor pie, after tax, and links.** Fill-ups can carry a **fuel type** from a list you edit on the
+  Categories page (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with), read from a receipt's pump line. The Fuel
+  dashboard gains a **Fuel by vendor** pie, a **Cost shown** choice at the top (Invoice or After tax) for its cost panels, and the
+  table links each fill-up to its expense and shows its type. The dashboard is rewritten on the next start of the app. A new
+  table and column are made by the app itself; with the least-privilege path (`db/grants.sql`) run it again once.
 - **A receipt added to a saved expense is read.** Choosing a fuel receipt (or any invoice) on an expense you are editing
   now fills the fields that are empty, as on the Add page, and offers the receipt's figure where it differs from what
   is kept. A saved invoice shows as a link, with **Replace the invoice** behind a disclosure, and the link is no longer

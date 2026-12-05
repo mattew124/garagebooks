@@ -952,7 +952,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const prefillHint = document.getElementById("prefill-hint");
   const touched = new Set();
   const editing = form.dataset.editing === "1";
-  const FIELD_NAMES = ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "location"];
+  const FIELD_NAMES = ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "location", "fuel_type"];
   FIELD_NAMES.forEach((name) => {
     const el = form.elements[name];
     if (!el) return;
@@ -1122,6 +1122,7 @@ document.addEventListener("DOMContentLoaded", () => {
       set("vendor", "vendor", data.vendor);
       set("litres", "litres", data.litres);
       set("unit_price", "price per litre", data.unit_price);
+      set("fuel_type", "fuel type", data.fuel_type_id);
       set("odometer_km", "odometer", data.odometer_km);
       set("location", "location", data.location);
       const placeHint = document.getElementById("location-hint");

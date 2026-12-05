@@ -370,6 +370,9 @@ def parse_category_name(raw):
 MAX_SERVICE_ITEM_LEN = 60
 
 
+MAX_FUEL_TYPE_LEN = 40
+
+
 def parse_service_item_name(raw):
     name = " ".join((raw or "").split())
     if not name:
@@ -379,6 +382,30 @@ def parse_service_item_name(raw):
     if len(name) > MAX_SERVICE_ITEM_LEN:
         raise ValueError(f"The name is too long (max {MAX_SERVICE_ITEM_LEN} characters).")
     return name
+
+
+def parse_fuel_type_name(raw):
+    name = " ".join((raw or "").split())
+    if not name:
+        raise ValueError("Enter a name for the fuel type.")
+    if "\x00" in name:
+        raise ValueError("The name can't contain that character.")
+    if len(name) > MAX_FUEL_TYPE_LEN:
+        raise ValueError(f"The name is too long (max {MAX_FUEL_TYPE_LEN} characters).")
+    return name
+
+
+def parse_fuel_type(raw, valid_ids):
+    """The id of the fuel type chosen, None for none. A value that isn't on the list is refused."""
+    if not (raw or "").strip():
+        return None
+    try:
+        chosen = int(raw)
+    except ValueError:
+        raise ValueError("Choose a fuel type from the list.") from None
+    if chosen not in valid_ids:
+        raise ValueError("Choose a fuel type from the list.")
+    return chosen
 
 
 WHEELS = {"FL": "Front left", "FR": "Front right", "RL": "Rear left", "RR": "Rear right"}

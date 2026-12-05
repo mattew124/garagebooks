@@ -80,6 +80,7 @@ def api_prefill(ctx):
         return jsonify(error="Choose a PDF or a photo first."), 400
     with ctx.connect() as conn:
         categories = db.categories(conn)
+        fuel_types = db.fuel_types(conn)
         learned = db.learned(conn, invoices.LEARN_AFTER)
         multi_amount = db.get_settings(conn)["multi_amount"]
     filename = validation.pdf_name(filename) if upload else filename
@@ -110,6 +111,7 @@ def api_prefill(ctx):
     return jsonify(
         date=guess["date"].isoformat() if guess["date"] else None,
         category_id=by_name.get(guess["category"]), vendor=guess["vendor"],
+        fuel_type_id=next((t["id"] for t in fuel_types if t["name"].lower() == (guess["fuel_grade"] or "").lower()), None),
         amount=f"{guess['amount']:.2f}" if guess["amount"] is not None else None,
         odometer_km=guess["odometer_km"], notes=guess["notes"] or None, time=guess["time"],
         location=location, location_note=location_note,

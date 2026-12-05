@@ -15,7 +15,7 @@
     {% if e.period_start or e.period_end %}<dt>Period</dt><dd>{{ (e.period_start|day) if e.period_start else '…' }} to {{ (e.period_end|day) if e.period_end else '…' }}</dd>{% endif %}
     <dt>Odometer</dt><dd>{{ e.odometer_km|km }}</dd>
     {% if e.litres is not none %}
-    <dt>Fuel</dt><dd>{{ '{:.2f}'.format(e.litres) }} L{% if e.price_per_litre is not none %} at ${{ '{:.3f}'.format(e.price_per_litre) }}/L{% endif %}{% if not e.full_tank %} · partial fill{% endif %}{% if e.missed_fill %} · after a missed fuel-up{% endif %}
+    <dt>Fuel</dt><dd>{{ '{:.2f}'.format(e.litres) }} L{% if e.fuel_type %} of {{ e.fuel_type }}{% endif %}{% if e.price_per_litre is not none %} at ${{ '{:.3f}'.format(e.price_per_litre) }}/L{% endif %}{% if not e.full_tank %} · partial fill{% endif %}{% if e.missed_fill %} · after a missed fuel-up{% endif %}
       {% if e.fuel_distance_km is not none %}<br><small>{{ '{:,.0f}'.format(e.fuel_distance_km) }} km since the last fuel-up{% if e.fuel_l_per_100km is not none %} · {{ '{:.1f}'.format(e.fuel_l_per_100km) }} L/100 km{% endif %}</small>{% endif %}</dd>
     {% endif %}
     {% if e.notes %}<dt>Notes</dt><dd>{{ e.notes }}</dd>{% endif %}

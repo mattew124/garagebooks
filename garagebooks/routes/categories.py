@@ -16,7 +16,7 @@ def register(app, ctx):
     routes.install(app, ctx)
 
 
-def render_categories_page(ctx, row_errors=None, overlay=None, error=None, item_error=None, status=200, message=None):
+def render_categories_page(ctx, row_errors=None, overlay=None, error=None, item_error=None, fuel_error=None, status=200, message=None):
     """The Categories page. After a refused save, `overlay` holds what was typed ({"c<id>": {field: value}},
     {"s<id>": name}) so it is shown again, and `row_errors` says which row is wrong ({"c<id>": text})."""
     overlay = overlay or {}
@@ -26,7 +26,9 @@ def render_categories_page(ctx, row_errors=None, overlay=None, error=None, item_
                     "applies_to": overlay.get(f"a{i['id']}", i["applies_to"]),
                     "per_wheel": overlay.get(f"w{i['id']}", i["per_wheel"])} for i in db.service_items(conn)]
         budgets_on = db.lease_budgets_on(conn)
+        fuel = db.fuel_types(conn)
     return render_template("categories.html", categories=cats, items=service, error=error, item_error=item_error,
+                           fuel_types=fuel, fuel_error=fuel_error,
                            row_errors=row_errors or {}, pools=lease.POOLS, budgets_on=budgets_on, applies_to=db.APPLIES_TO,
                            message=message), status
 

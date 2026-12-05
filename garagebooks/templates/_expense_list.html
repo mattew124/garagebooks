@@ -69,7 +69,7 @@
       <small class="service-note">{{ services[e.id]|join(', ') }}</small>{% endif %}{% if e.wheels %}
       <small class="service-note">{{ wheels_text(e.wheels) }}</small>{% endif %}</td>
     <td class="num amount{{ ' credit' if e.amount < 0 }}" data-label="Amount">{{ e.amount|money }}{% if e.litres is not none %}
-      <small class="fuel-note">{{ '{:.2f}'.format(e.litres) }} L</small>{% if e.price_per_litre is not none %}
+      <small class="fuel-note">{{ '{:.2f}'.format(e.litres) }} L{% if e.fuel_type %} · {{ e.fuel_type }}{% endif %}</small>{% if e.price_per_litre is not none %}
       <small class="fuel-note">${{ '{:.3f}'.format(e.price_per_litre) }}/L</small>{% endif %}{% endif %}{% set check = charge_checks.get(e.id) %}{% if check %}
       <small class="charge-check {{ check.state }}">{{ check.text }}</small>{% endif %}{% set cost = after.costs.get(e.id) %}{% if cost is not none %}
       <small class="after-tax" title="After tax: {{ cost|money }}. Paid from the package, so the GST is claimed back and the rest comes from pre-tax salary (at the marginal rate for its income year, from Settings). Not tax advice.">{{ cost|money }} after tax</small>{% if e.id in after.needs_gst %}
