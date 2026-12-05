@@ -11,6 +11,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   now fills the fields that are empty, as on the Add page, and offers the receipt's figure where it differs from what
   is kept. A saved invoice shows as a link, with **Replace the invoice** behind a disclosure, and the link is no longer
   an editable text field.
+- **Open an expense by clicking it; Cars first in the menu; one TeslaMate fix.** A click on a row or tile in the
+  expense list opens a read-only page for the expense (with **Edit** on it). The menu now starts with **Cars**, then
+  **Expenses** (was "All"), **Reminders**, and keeps Cars and Reminders in the bar on a phone. **Fill from TeslaMate**
+  is no longer shown beside the odometer for a car TeslaMate doesn't track.
 - **A photo works as an invoice on the Add and Edit pages.** Choose or drop a JPEG, PNG, WebP or HEIC (an iPhone's
   photo) where a PDF goes: it is turned upright as the camera says, made into a one-page PDF at upload, and read
   and stored like any other PDF. A photo over 20 MB, or one that isn't what its bytes say, is refused with a message.

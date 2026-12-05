@@ -48,3 +48,18 @@ def test_unknown_page_is_a_404_not_a_crash(page, live_server):
     response = page.goto(live_server + "/no-such-page")
     assert response.status == 404
     expect(page.locator("h1")).to_have_text("Not Found")
+
+
+def test_menu_leads_with_cars_and_keeps_it_on_a_phone(page, demo, live_server):
+    """Cars comes first, and on a phone it stays in the bar (with Reminders) while the rest wait behind the menu button."""
+    page.goto(live_server + "/")
+    names = [a.inner_text().split("\n")[0].strip() for a in page.locator("#site-menu > a").all()]
+    assert names[:4] == ["Cars", "Expenses", "Reminders", "Categories"]
+    page.set_viewport_size({"width": 375, "height": 700})
+    page.goto(live_server + "/")
+    menu = page.locator("#site-menu")
+    expect(menu.get_by_role("link", name="Cars")).to_be_visible()
+    expect(menu.get_by_role("link", name="Reminders")).to_be_visible()
+    expect(menu.get_by_role("link", name="Categories")).to_be_hidden()
+    page.click(".menu-toggle")
+    expect(menu.get_by_role("link", name="Expenses")).to_be_visible()

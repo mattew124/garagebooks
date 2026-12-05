@@ -354,3 +354,18 @@ def test_editing_an_expense_with_an_invoice_shows_it_as_a_link(shop, admin):
         assert admin.execute("SELECT invoice_url FROM garagebooks.expense WHERE id = %s", (expense,)).fetchone()["invoice_url"] == INVOICE
     finally:
         admin.execute("DELETE FROM garagebooks.expense WHERE id = %s", (expense,))
+
+
+@pytest.mark.teslamate
+def test_fill_from_teslamate_is_only_visible_for_a_teslamate_car(page, admin, demo, live_server):
+    """The button is hidden for a car added by hand even though another car is tracked: a plain `hidden`
+    attribute loses to a button's own display rule, so the page must really hide it."""
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = 1 WHERE name = 'Demo Model 3'")
+    try:
+        page.goto(live_server + "/new")
+        page.select_option("select[name=car_id]", label="Demo Hatchback")
+        expect(page.locator("#fill-odometer")).to_be_hidden()
+        page.select_option("select[name=car_id]", label="Demo Model 3")
+        expect(page.locator("#fill-odometer")).to_be_visible()
+    finally:
+        admin.execute("UPDATE garagebooks.car SET teslamate_car_id = NULL WHERE name = 'Demo Model 3'")
