@@ -85,6 +85,27 @@
     {% if item_error %}<span class="error">{{ item_error }}</span>{% endif %}</label>
   <button type="submit" class="button">Add item</button>
 </form>
+<h2 id="fuel-types">Fuel types</h2>
+<p><small>The grade bought, chosen on a fill-up in a category that records litres, and read from a receipt where it names one.
+  Deleting a type leaves the fill-ups that had it without one.</small></p>
+<ul class="plain category-list">
+  {% for t in fuel_types %}
+  <li id="fuel-type-{{ t.id }}">
+    <form method="post" action="{{ url_for('fuel_type_rename', type_id=t.id) }}" class="item-row">
+      <label><small class="visually-hidden">Name</small>
+        <input name="name" maxlength="40" value="{{ t.name }}" required autocomplete="off"></label>
+      <button type="submit" class="secondary">Rename</button>
+      <button type="submit" class="icon-button" form="remove-fuel-type-{{ t.id }}" aria-label="Delete {{ t.name }}" title="Delete {{ t.name }}">&times;</button>
+    </form>
+    <form id="remove-fuel-type-{{ t.id }}" method="post" action="{{ url_for('fuel_type_delete', type_id=t.id) }}" data-confirm="Delete {{ t.name }} from the list? Fill-ups that had it keep no type."></form>
+  </li>
+  {% endfor %}
+</ul>
+<form method="post" action="{{ url_for('fuel_type_add') }}" class="card stack">
+  <label>New fuel type <input name="name" maxlength="40" required placeholder="e.g. Premium Diesel">
+    {% if fuel_error %}<span class="error">{{ fuel_error }}</span>{% endif %}</label>
+  <button type="submit" class="button">Add fuel type</button>
+</form>
 <form method="post" class="card stack">
   <label>New category <input name="name" maxlength="60" required placeholder="e.g. Servicing">
     {% if error %}<span class="error">{{ error }}</span>{% endif %}</label>

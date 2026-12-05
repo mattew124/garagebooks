@@ -41,6 +41,10 @@ the toggle beside the filter. In rows, drag the edge of a column heading to make
 narrower (double-click it for the usual widths); your widths are remembered in the browser. Refunds
 and rebates show in green, and the app follows your device's light or dark setting.
 
+Click a row or tile (or the vendor's name) to open the expense for viewing: every figure on one page, with
+the invoice, attached documents and claim, and an **Edit** button. **Edit** in the row still goes straight to the form.
+The menu starts with **Cars** and **Reminders**, which stay in the bar on a phone; the rest is behind the menu button.
+
 ![The expense list as rows on a desktop, with category colours and the total](images/expense-list-rows.png)
 
 ![The expense list as tiles, with the sort and layout controls](images/expense-list-tiles.png)
@@ -93,6 +97,11 @@ Category, date, time, amount, odometer, vendor, notes and the invoice. The odome
 from TeslaMate's own position data for the chosen date and time: the **Fill from TeslaMate** button
 appears only for a car that TeslaMate tracks, and only while TeslaMate is connected. The amount field works out sums
 (`120.50+89.95`, `400/3`) when you leave it, press Enter or save, and has keys for the operators.
+On an expense you have already saved, an invoice shows as a link (with **Download** for one in the invoice
+folder), and **Replace the invoice** opens the file box and the OneDrive or folder picker; the link itself isn't a
+text field to retype, a new import is how it changes. A receipt or invoice chosen there is read as on the Add page,
+but only fills fields that are still empty (litres, price per litre, odometer, vendor, location); where it disagrees
+with what the expense has, a button offers the receipt's figure and nothing is changed until you press it.
 Editing an expense, then saving or cancelling, returns you to the category and order you were
 looking at.
 
@@ -105,6 +114,10 @@ The categories an expense can go in are kept on the **Categories** page:
 <!-- screenshot: amount-calculator - The amount field with a sum typed in and its result -->
 
 ### Fuel
+
+You can say which **fuel type** was bought (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with). Edit that list under
+**Categories**, in **Fuel types**: add, rename or delete (a deleted type leaves its fill-ups without one). A receipt that names the
+grade on its pump line fills it in. The type shows beside the litres in the list and in the Fuel dashboard's table.
 
 An expense in a category that **Records litres** (**Fuel** to begin with; change it with the tick on the
 **Categories** page) also asks, before the odometer, for the litres and an optional **$/L** (price per litre), whether it was a **partial fill**, and whether you **missed
@@ -120,12 +133,23 @@ shows L/100 km of the tank. The expense list shows the same under the amount and
 - The first full fill-up has nothing to measure from, so L/100 km starts at the second.
 - The odometer is needed for any of it: add it to each fill-up.
 
-**From the receipt.** Choose a scan or PDF of a service station's receipt on the Add page and it fills in the
+**From the receipt.** Choose a scan, photo or PDF of a service station's receipt on the Add page and it fills in the
 date and time, the fuel category, the station's brand, the amount you paid, the litres and the pump's price per
-litre. A scan is read with OCR, which makes mistakes: the litres and price are only filled in when they multiply
-out to an amount printed on the receipt, otherwise they're left blank for you to type. Check everything before
-saving. The receipt has no odometer, so enter that yourself. A PDF is needed, so save a photo as a PDF first (a
-phone's document scanner does this). Importing receipts from storage doesn't record litres: add them by editing.
+litre. While it reads, a box under the file says so and counts the seconds, and **Save** waits for it; then the
+box lists what it filled in. A scan is read with OCR, usually in a few seconds, and OCR makes mistakes: the litres
+and price are only filled in when they multiply out to an amount printed on the receipt, otherwise they're left
+blank for you to type. When a receipt prints no total, the amount is the one its card payment lines agree on.
+Check everything before saving. The receipt has no odometer, so enter that yourself. Importing receipts from storage
+doesn't record litres: add them by editing.
+
+**Photos.** The invoice box takes a photo as well as a PDF: JPEG, PNG, WebP, or HEIC (what an iPhone saves), chosen
+with the button or dropped on the box. The app turns the photo upright, as the camera says, and makes a one-page
+PDF of it, so the invoice is saved in your OneDrive or invoice folder as a PDF, named like any other. The photo
+itself isn't kept. A photo taken on its side, or a scan that came out sideways, is turned the right way before it
+is read. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
+slip) are read the same way: the sale's own date, never an expiry or a next-service date, and the amount paid,
+never the subtotal, the GST, the cash handed over or the change. Importing invoices from a storage folder or from
+Outlook stays PDF-only: save a photo as a PDF there, or add it on the Add page instead.
 
 **$/L** is optional. Enter the pump's price, before any discount: it's the price the list's
 figures and the Fuel dashboard's price chart then show for that fill-up (without it, they show amount ÷ litres).
@@ -162,7 +186,7 @@ only the amount you use is recorded, and the face value is not kept.
 
 <!-- screenshot: payment-calculator - The Payment calculator open under the amount field, with a discounted gift card and a cash part -->
 
-Choosing the invoice PDF fills in what can be read from it. With
+Choosing the invoice (a PDF or a photo) fills in what can be read from it. With
 [OneDrive uploads](onedrive.md) on, the PDF goes into that car's OneDrive folder (choose it, or drop
 it onto the invoice box) and the link is filled in for you. Or keep them on your own
 server: with an [invoice folder](local-folder.md) mounted (a NAS share, say), the app saves the PDFs

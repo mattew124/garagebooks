@@ -350,6 +350,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // Expense list: rows (a table) or tiles (a card each). view.js has already applied the saved choice
   // (phones get tiles until one is made); this wires the buttons. Filtering and sorting swap the list in
   // place instead of reloading the page, so nothing flashes and the scroll position stays put.
+  // A click on a row or tile opens the expense (a real link in the vendor cell does the same for the keyboard).
+  document.addEventListener("click", (ev) => {
+    const row = ev.target.closest && ev.target.closest("tr[data-expense]");
+    if (!row || ev.target.closest("a, button, input, select, label, summary") || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    if (window.getSelection && String(window.getSelection())) return;      // selecting text is not a click
+    const open = row.querySelector("a.open");
+    if (open) location.href = open.href;
+  });
   const root = document.documentElement;
   const markView = () => document.querySelectorAll("[data-view-choice]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.viewChoice === root.dataset.view)));
@@ -986,10 +994,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const pdfInput = form.elements.invoice_file;
   const prefillHint = document.getElementById("prefill-hint");
   const touched = new Set();
-  ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref"].forEach((name) => {
+  const editing = form.dataset.editing === "1";
+  const FIELD_NAMES = ["car_id", "category_id", "date", "time", "amount", "odometer_km", "vendor", "notes", "period_start", "period_end", "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "location", "fuel_type"];
+  FIELD_NAMES.forEach((name) => {
     const el = form.elements[name];
     if (!el) return;
     ["input", "change"].forEach((ev) => el.addEventListener(ev, () => touched.add(name)));
+    // A saved expense keeps what it has: a receipt added later only fills what is still empty.
+    if (editing && el.value) touched.add(name);
   });
   // The period fields follow the category: only insurance, registration and the like have one.
   const periodFields = document.getElementById("period-fields");
@@ -1093,9 +1105,23 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fillButton) fillButton.addEventListener("click", () => setTimeout(soon, 1500));
     refresh();
   }
-  // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it.
+  // Fill the form from what /api/prefill read in a PDF; `body` is the form data to send it. A scan can take
+  // seconds: until then the hint is a box with a spinner and the seconds so far, and Save waits, so a half-filled
+  // form isn't saved. The seconds are hidden from screen readers, which would otherwise announce every tick.
   async function prefillFrom(body) {
+    const saves = [...form.querySelectorAll("button[type=submit]")].map((b) => [b, b.disabled]);
+    const started = Date.now();
+    const elapsed = document.createElement("span");
+    elapsed.className = "elapsed";
+    elapsed.setAttribute("aria-hidden", "true");
+    const tick = setInterval(() => { elapsed.textContent = ` ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+    let outcome = "failed";
+    prefillHint.classList.remove("done", "failed");
+    prefillHint.classList.add("reading");
     prefillHint.textContent = "Reading the invoice…";
+    prefillHint.append(elapsed);
+    form.setAttribute("aria-busy", "true");
+    saves.forEach(([b]) => { b.disabled = true; });
     try {
       const res = await fetch(form.dataset.prefillUrl, { method: "POST", body });
       const data = await res.json();
@@ -1104,8 +1130,28 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       const filled = [];
+      const conflicts = document.getElementById("prefill-conflicts");
+      if (conflicts) conflicts.replaceChildren();
       const set = (name, label, value) => {
-        if (value == null || value === "" || touched.has(name)) return;
+        if (value == null || value === "") return;
+        if (touched.has(name)) {
+          // On a saved expense, say where the receipt disagrees with what is kept, and let the person choose.
+          if (editing && conflicts && form.elements[name].value && String(form.elements[name].value) !== String(value)
+              && ["litres", "unit_price", "odometer_km", "vendor", "location"].includes(name)) {
+            const use = document.createElement("button");
+            use.type = "button";
+            use.className = "linklike";
+            use.textContent = `Use ${value} for ${label}`;
+            use.title = `The receipt says ${value}; this expense has ${form.elements[name].value}.`;
+            use.addEventListener("click", () => {
+              form.elements[name].value = value;
+              form.elements[name].dispatchEvent(new Event("input", { bubbles: true }));
+              use.remove();
+            });
+            conflicts.append(use);
+          }
+          return;
+        }
         form.elements[name].value = value;
         filled.push(label);
       };
@@ -1119,6 +1165,7 @@ document.addEventListener("DOMContentLoaded", () => {
       set("vendor", "vendor", data.vendor);
       set("litres", "litres", data.litres);
       set("unit_price", "price per litre", data.unit_price);
+      set("fuel_type", "fuel type", data.fuel_type_id);
       set("odometer_km", "odometer", data.odometer_km);
       set("location", "location", data.location);
       const placeHint = document.getElementById("location-hint");
@@ -1137,12 +1184,20 @@ document.addEventListener("DOMContentLoaded", () => {
       if (gstField && form.elements.gst_amount.value) gstField.hidden = false;
       if (data.odometer_km && filled.includes("odometer")) hint.textContent = "Read from the invoice.";
       else if (!data.odometer_km && !touched.has("odometer_km")) await fill(false);
+      const differs = editing && conflicts && conflicts.children.length;
       prefillHint.textContent = filled.length
         ? "Filled from the invoice: " + filled.join(", ") + ". Check them before saving."
-        : "Couldn't read anything from that PDF; fill the fields in.";
+        : (differs ? "The receipt has no new figures to add." : "Couldn't read anything from that file; fill the fields in.");
+      if (differs) prefillHint.textContent += " Where it differs from what is kept, you can use the receipt's figure below.";
       if (unfit && data.litres) prefillHint.textContent += " This car doesn't take fuel: pick the right car, then the category.";
+      if (filled.length) outcome = "done";
     } catch (e) {
       prefillHint.textContent = "Couldn't read the invoice.";
+    } finally {
+      clearInterval(tick);
+      prefillHint.classList.replace("reading", outcome);
+      form.removeAttribute("aria-busy");
+      saves.forEach(([b, was]) => { b.disabled = was; });
     }
   }
   if (pdfInput && prefillHint && form.dataset.prefillUrl) {
@@ -1250,6 +1305,11 @@ document.addEventListener("DOMContentLoaded", () => {
       } else {
         form.elements.invoice_url.value = file.web_url;
       }
+      const current = document.getElementById("invoice-current");
+      if (current) {
+        current.textContent = file.name + " ↗";
+        current.href = kind === "local" ? form.querySelector("#stored-invoice").dataset.fileUrl + "?path=" + encodeURIComponent(file.id) : file.web_url;
+      }
       pickHint.textContent = "Linked: " + file.name;
       if (prefillHint && form.dataset.prefillUrl) {
         const body = new FormData();
@@ -1274,11 +1334,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // A box that takes a file by dropping it as well as by the button: `<div class="drop" data-drop-ext=".csv">` with its
 // file input and a hidden `<small class="drop-hint">`. The hint is shown here, so without JavaScript it never promises
-// a drop that can't work. The extension (default .pdf) is what is accepted; anything else dropped is ignored.
+// a drop that can't work. The extensions (comma-separated, default .pdf) are what is accepted; anything else dropped is ignored.
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".drop[data-drop-ext]").forEach((box) => {
     const input = box.querySelector("input[type=file]");
-    const ext = (box.dataset.dropExt || ".pdf").toLowerCase();
+    const exts = (box.dataset.dropExt || ".pdf").toLowerCase().split(",");
+    const photoTypes = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
     const hint = box.querySelector(".drop-hint");
     if (!input) return;
     if (hint) hint.hidden = false;
@@ -1290,7 +1351,9 @@ document.addEventListener("DOMContentLoaded", () => {
     box.addEventListener("drop", (ev) => {
       ev.preventDefault();
       const file = [...((ev.dataTransfer && ev.dataTransfer.files) || [])]
-        .find((f) => f.name.toLowerCase().endsWith(ext) || (ext === ".pdf" && f.type === "application/pdf"));
+        .find((f) => exts.some((e) => f.name.toLowerCase().endsWith(e))
+          || (exts.includes(".pdf") && f.type === "application/pdf")
+          || (exts.includes(".jpg") && photoTypes.includes(f.type)));
       if (!file) return;
       const chosen = new DataTransfer();
       chosen.items.add(file);

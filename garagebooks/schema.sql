@@ -1712,6 +1712,23 @@ ALTER TABLE garagebooks.tesla_account ADD COLUMN IF NOT EXISTS registered_at tim
 ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS place text
     CHECK (place IS NULL OR char_length(place) BETWEEN 1 AND 300);
 
+-- Fuel types: the grade bought at a fill-up (Unleaded 91, Diesel, ...), a list the owner edits on the Categories page.
+-- Removing a type leaves the fill-ups that had it without one. Seeded once, when the table is first made.
+DO $$
+BEGIN
+    IF to_regclass('garagebooks.fuel_type') IS NULL THEN
+        CREATE TABLE garagebooks.fuel_type (
+            id         smallserial PRIMARY KEY,
+            name       text NOT NULL CHECK (btrim(name) <> '' AND length(name) <= 40),
+            sort_order integer NOT NULL DEFAULT 100
+        );
+        INSERT INTO garagebooks.fuel_type (name, sort_order) VALUES
+            ('Unleaded 91', 10), ('Premium 95', 20), ('Premium 98', 30), ('E10', 40), ('Diesel', 50), ('LPG', 60);
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS fuel_type_name_key ON garagebooks.fuel_type (lower(name));
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS fuel_type_id smallint
+    REFERENCES garagebooks.fuel_type (id) ON DELETE SET NULL;
 -- When a Tesla charge's invoice was last read for the GST-inclusive total and the full address (the sync puts right
 -- a charge brought in before it did that, once).
 ALTER TABLE garagebooks.tesla_charge ADD COLUMN IF NOT EXISTS checked_at timestamptz;
