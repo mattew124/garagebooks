@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Merge a pull request, wait for CI to publish its edge image, then run that image on the main dev stack.
+#
+#   scripts/ship.sh PR          squash-merge PR once its required checks pass, then wait and deploy
+#   scripts/ship.sh --wait SHA  only wait for SHA's edge image and deploy it (what the detached waiter runs)
+#
+# The merge returns at once. The waiter is detached (systemd-run --user, or setsid when that is missing), so it
+# outlives the terminal or session that started it, and logs to $SHIP_LOG. It waits for the "Edge image"
+# workflow (.github/workflows/edge.yml) to finish on that commit, and deploys only if that run succeeded: a
+# failed CI run makes the workflow's run "skipped", which `gh run watch` reports as success, so the conclusion is
+# checked. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
+# queue on a lock, so the newest image is the one left running.
+#
+# Environment (all optional; dev.env is read if there is one):
+#   SHIP_NOTIFY_CMD    run as `CMD info|error "message"` when a deploy finishes or fails
+#   SHIP_WAIT_SECONDS  how long to wait for the image run (default 2700)
+#   SHIP_LOG           the waiter's log (default ~/.cache/garagebooks/ship.log)
+#   SHIP_LOCK          the lock file (default ~/.cache/garagebooks/ship.lock)
+#   SHIP_FOREGROUND=1  run the waiter in this process (the tests)
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+main="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
+# shellcheck disable=SC1091
+[ -f "$main/dev.env" ] && . "$main/dev.env"
+
+wait_seconds="${SHIP_WAIT_SECONDS:-2700}"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/garagebooks"
+log="${SHIP_LOG:-$cache/ship.log}"
+lock="${SHIP_LOCK:-$cache/ship.lock}"
+
+say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+notify() {
+    say "$1: $2"
+    if [ -n "${SHIP_NOTIFY_CMD:-}" ]; then "$SHIP_NOTIFY_CMD" "$1" "$2" || true; fi
+}
+die() { echo "ship: $*" >&2; exit 1; }
+
+repo() { gh repo view --json nameWithOwner --jq .nameWithOwner; }
+
+# The id of the edge image run for this commit, once it exists (it starts with the push; the image job waits for the tests).
+find_run() {
+    gh run list --workflow edge.yml --commit "$1" --limit 1 --json databaseId --jq '.[0].databaseId // empty'
+}
+
+wait_and_deploy() {
+    local sha="$1" short image run waited=0 conclusion
+    short="${sha:0:7}"
+    image="ghcr.io/$(repo | tr '[:upper:]' '[:lower:]'):sha-$short"
+    say "waiting for the edge image of $short"
+    while :; do
+        run="$(find_run "$sha")"
+        [ -n "$run" ] && break
+        if [ "$waited" -ge "$wait_seconds" ]; then
+            notify error "no edge image run for $short after ${wait_seconds}s (CI failed, or never started)"
+            return 1
+        fi
+        sleep 20
+        waited=$((waited + 20))
+    done
+    gh run watch "$run" --exit-status >/dev/null 2>&1 || true
+    conclusion="$(gh run view "$run" --json conclusion --jq .conclusion)"
+    if [ "$conclusion" != "success" ]; then
+        notify error "the edge image of $short did not publish ($conclusion); the dev stack is unchanged"
+        return 1
+    fi
+    mkdir -p "$(dirname "$lock")"
+    (
+        flock 9
+        say "deploying $image"
+        if make -C "$main" up IMAGE="$image"; then
+            notify info "dev stack is running $image"
+        else
+            notify error "deploying $image failed; see $log"
+            exit 1
+        fi
+    ) 9>"$lock"
+}
+
+detach() {
+    mkdir -p "$(dirname "$log")"
+    if [ -n "${SHIP_FOREGROUND:-}" ]; then
+        wait_and_deploy "$1"
+    elif command -v systemd-run >/dev/null 2>&1 && systemd-run --user --quiet --collect \
+            --unit="garagebooks-ship-${1:0:7}" --property=StandardOutput="append:$log" \
+            --property=StandardError="append:$log" "$0" --wait "$1" 2>/dev/null; then
+        echo "Merged. Waiting for the image in the background: tail -f $log"
+    else
+        setsid nohup "$0" --wait "$1" >>"$log" 2>&1 </dev/null &
+        echo "Merged. Waiting for the image in the background: tail -f $log"
+    fi
+}
+
+case "${1:-}" in
+    "") die "usage: ship.sh PR | ship.sh --wait SHA" ;;
+    --wait) [ -n "${2:-}" ] || die "--wait needs a commit"; wait_and_deploy "$2" ;;
+    *)
+        pr="$1"
+        gh pr checks "$pr" --required >/dev/null || die "pull request $pr has required checks that have not passed"
+        gh pr merge "$pr" --squash
+        sha="$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)"
+        [ -n "$sha" ] || die "pull request $pr merged, but GitHub has no merge commit for it yet; run: ship.sh --wait <commit>"
+        detach "$sha"
+        ;;
+esac

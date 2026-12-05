@@ -7,6 +7,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Development:** every green push to the default branch now publishes a dev image, `:edge` (and a fixed
+  `:sha-<commit>`), which is not a release and never moves `:rc` or `:latest`. `make ship PR=<number>` merges a pull
+  request, waits for that image and runs it on the main dev stack. Nothing for installers to do.
 - **Reading documents with AI (optional, off by default).** When the Add page's built-in rules leave the date,
   amount, vendor, category or fuel figures blank, they can be asked of Google Gemini. Only the document's text is
   sent, with card, terminal, approval and account numbers taken out, and an answer is only used if its figures are

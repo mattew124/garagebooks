@@ -81,6 +81,11 @@ demo-screenshots: ## Take the documentation screenshots (demo stack only, never 
 
 # ---- housekeeping across stacks -----------------------------------------------------------------
 
+.PHONY: ship
+ship: ## Squash-merge PR=<number> once its checks pass, then deploy its edge image to the main dev stack
+	@test -n "$(PR)" || { echo "usage: make ship PR=<number>"; exit 2; }
+	scripts/ship.sh $(PR)
+
 .PHONY: prune auto-prune auto-prune-on auto-prune-off
 prune: ## Destroy stacks of merged branches and removed checkouts; DRY_RUN=1 only lists them
 	$(DEV) prune $(if $(DRY_RUN),--dry-run)
