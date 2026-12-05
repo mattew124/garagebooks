@@ -38,7 +38,7 @@ die() { echo "ship: $*" >&2; exit 1; }
 
 repo() { gh repo view --json nameWithOwner --jq .nameWithOwner; }
 
-# The id of the edge image run for this commit, once it exists (it starts when CI has finished).
+# The id of the edge image run for this commit, once it exists (it starts with the push; the image job waits for the tests).
 find_run() {
     gh run list --workflow edge.yml --commit "$1" --limit 1 --json databaseId --jq '.[0].databaseId // empty'
 }

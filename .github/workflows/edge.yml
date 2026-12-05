@@ -1,27 +1,29 @@
 # Every green push to the default branch gets an image, for the dev stack to run: :edge (moves each time) and
-# :sha-<commit> (fixed). It is built only after CI has passed, so a failing merge publishes nothing.
+# :sha-<commit> (fixed). It is built only after the tests have passed, as release.yml does, so a failing merge
+# publishes nothing.
 #
 # This is not a release. It never takes a tag an installation follows (see RELEASING.md "Following a channel"),
 # it is amd64 only, and its version is dev-<commit>, which the app reads as a development build that never asks
 # GitHub for updates. scripts/ship.sh merges a pull request, waits for this run and deploys the image.
 #
-# workflow_run so CI is not run twice: this starts when the CI run for a push finishes. It builds that
-# run's own commit, and only for pushes to the default branch, so no pull request's code ever reaches it.
+# A push only, so no pull request's code runs here. Both branch names are listed so that the job, which checks
+# the default branch itself, keeps working when the default changes; a push to the other one is skipped.
 name: Edge image
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
+    branches: [develop, main]
 
 permissions:
   contents: read
 
 jobs:
+  test:
+    if: github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/ci.yml
+
   image:
-    if: >
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == github.event.repository.default_branch
+    needs: test
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,7 +31,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # As in release.yml: nothing is pushed until the image passes this scan.
@@ -53,10 +54,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The commit CI ran on, not the default branch's tip (which is what a workflow_run's own sha means).
       - id: version
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ github.sha }}
         run: |
           echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
           echo "version=dev-${SHA:0:7}" >> "$GITHUB_OUTPUT"
