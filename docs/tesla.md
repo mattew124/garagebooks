@@ -21,12 +21,10 @@ address saved in Settings (everything before `/d/`), so it works where TeslaMate
 
 ## What happens to a charge
 
-Each run starts by asking Tesla which vehicles are on the account and matching each to a car by VIN. A vehicle goes to
-the car that already has its VIN, otherwise to the car TeslaMate has that VIN for (`cars.vin`), and the car is given
-the VIN. If Tesla refuses the matching request (it can answer 412 for an app that isn't registered), the run carries on, matching cars by the VINs TeslaMate has, and says so beside
-the result. Nothing is matched by name or model. For a car TeslaMate tracks, the VIN stored on the car must equal
-TeslaMate's, or the car is skipped (the reason goes in the application log), so an invoice is never matched to the wrong car. A
-vehicle that matches no car is reported in the job's message on the Jobs page and the Tesla invoices and service history page: add its VIN on the Cars page. Then, for each matched car, the
+Cars are matched to Tesla's records by VIN, and Tesla is never asked for its vehicle list. A car with no VIN is given the one
+TeslaMate has for it (`cars.vin`); add the VIN on the Cars page for a car TeslaMate doesn't track. Nothing is matched by name
+or model. For a car TeslaMate tracks, the VIN stored on the car must equal TeslaMate's, or the car is skipped (the reason
+goes in the application log), so an invoice is never matched to the wrong car. For each car with a VIN, the
 `tesla_charging` job (hourly) reads the charging history and, for each session it hasn't seen:
 
 1. downloads the invoice PDF and keeps it in the car's invoice folder, if the car has one (without a folder the
@@ -76,34 +74,12 @@ editing or deleting its expense doesn't bring it back.
    Machine-to-Machine**, tick the **Vehicle Charging Management** and **Vehicle Information** scopes, and add the
    redirect address the page shows (`https://your-host/…/tesla/callback`) as an allowed redirect URI, and its host as
    an allowed origin. Don't put "Tesla" in the app's name.
-3. Open **Settings → Tesla invoices and service history** and do its three steps: paste the Client ID and secret and
-   choose your region (**NA** includes Australia); **register the app** (below); then **Connect Tesla** and sign in with
+3. Open **Settings → Tesla invoices and service history** and do its two steps: paste the Client ID and secret and
+   choose your region (**NA** includes Australia); then **Connect Tesla** and sign in with
    the Tesla account that owns the car. Press **Sync now** to bring everything in at once.
 
 The sign-in redirect needs the app to be reachable from your browser at that address, but Tesla never calls it: the
 browser does. The app has no login of its own, so it stays behind your forward-auth as before.
-
-### Registering the app
-
-Until the app is registered, Tesla can answer some requests (the vehicle list, for one) with **412 Precondition Failed** ("Unregistered account"), while the charging history and invoices still work.
-Each app registers once per region. Registering needs a public key that Tesla can fetch from the internet:
-
-1. Make a key pair (P-256, which Tesla calls `secp256r1`). The app only ever needs the public half:
-
-    ```bash
-    openssl ecparam -name prime256v1 -genkey -noout -out tesla-private.pem
-    openssl ec -in tesla-private.pem -pubout -out com.tesla.3p.public-key.pem
-    ```
-
-2. Serve `com.tesla.3p.public-key.pem` at
-   `https://<your domain>/.well-known/appspecific/com.tesla.3p.public-key.pem`, and keep it there. This one file must be
-   public: Tesla fetches it without signing in, so it can't sit behind your forward-auth. Serve only that file, not the
-   app. The domain must be lowercase and share its root with an allowed origin of your Tesla app (`app.example.com`
-   works for an allowed origin of `www.example.com`).
-3. On the page, enter that domain and press **Register**. If Tesla can't fetch the key it says so, and the page shows
-   its reason.
-
-The private key is only for sending commands to a car, which GarageBooks never does: keep it safe, or discard it.
 
 Tesla's endpoint pages list `vehicle_charging_cmds` for the charging history and invoice endpoints and `vehicle_device_data` for service history, matching its scope table, which puts charging history and billed amounts under **Vehicle Charging Management**
 (`vehicle_charging_cmds`) and service history under **Vehicle Information** (`vehicle_device_data`), so the app asks for
