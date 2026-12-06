@@ -88,6 +88,18 @@ def test_add_a_reminder(page, demo, live_server, admin):
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.reminder WHERE title = 'Wiper blades'").fetchone()["n"] == 1
 
 
+def test_resolving_without_an_expense_keeps_the_history_on_the_next_one(page, demo, live_server, admin):
+    count = "SELECT count(*) AS n FROM garagebooks.expense"
+    before = admin.execute(count).fetchone()["n"]
+    page.goto(live_server + "/reminders")
+    card = page.locator('.reminder[data-title="Renew registration"]:not([data-status="resolved"])')
+    card.locator("summary", has_text="Resolve").click()
+    card.get_by_role("button", name="Resolve").click()
+    card.get_by_text("Done 1 time before").click()
+    expect(card.locator(".history li")).to_contain_text("Resolved without an expense.")
+    assert admin.execute(count).fetchone()["n"] == before
+
+
 def test_check_a_skoda_for_map_updates(page, demo, live_server, admin, monkeypatch):
     monkeypatch.setattr(mapupdates, "http", lambda vin: (
         '<h2>Update of your system Amundsen</h2><div class="map-wrapper"><h4>ECE 1 2030.1</h4>'
