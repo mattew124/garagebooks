@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **ntfy: server, topic and access token.** The boxes are no longer masked while you type, an access token can be
+  sent (so a server that denies anonymous publishing works), **Save and create topic** publishes the first message,
+  notices carry a priority and tag by urgency, and a failed send is retried. An address already saved keeps working.
+  Saving a token needs `GARAGEBOOKS_ENCRYPTION_KEY`; with the restricted database role nothing changes.
 - **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
 
 - The provider sign-in card notices a mailbox connected in another tab when you return to it.

@@ -1765,3 +1765,6 @@ CREATE TABLE IF NOT EXISTS garagebooks.map_download (
     message     text,
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- ntfy access token (Settings), encrypted with GARAGEBOOKS_ENCRYPTION_KEY and sent as a Bearer token. NULL = none.
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_token text;

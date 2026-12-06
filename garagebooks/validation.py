@@ -622,6 +622,31 @@ def parse_notify_url(raw):
     return url
 
 
+def parse_notify_server(raw):
+    """The ntfy server: blank -> None, otherwise a full http(s) address with no query or fragment, without
+    its trailing slash."""
+    url = parse_notify_url(raw)
+    if url and ("?" in url or "#" in url):
+        raise ValueError("Enter the server's address only, such as https://ntfy.example")
+    return url and url.rstrip("/")
+
+
+def parse_notify_topic(raw):
+    """An ntfy topic name, as ntfy allows them. Blank -> None."""
+    topic = (raw or "").strip()
+    if topic and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic):
+        raise ValueError("A topic is up to 64 letters, digits, _ and - only.")
+    return topic or None
+
+
+def parse_notify_token(raw):
+    """An ntfy access token. Blank -> None."""
+    token = (raw or "").strip()
+    if token and not re.fullmatch(r"[\x21-\x7e]{1,200}", token):
+        raise ValueError("Paste the access token on its own, without spaces.")
+    return token or None
+
+
 def parse_notify_format(raw):
     """The Settings notification format: 'ntfy' or 'json'. Blank means ntfy."""
     choice = (raw or "").strip(" ").lower() or "ntfy"      # only spaces are forgiven, not a newline

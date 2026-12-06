@@ -117,14 +117,6 @@
 <form method="post" action="{{ url_for('notifications_save') }}" class="card stack">
   <p>Push a notice to your phone when a reminder comes due, the Microsoft client secret is nearing its expiry date, or the
     OneDrive sign-in is lost, or (if you tick the box below) TeslaMate is upgraded past what GarageBooks was tested with. Each is sent once. Leave the address empty to keep notifications off.</p>
-  <label>Notification address
-    <input type="password" name="notify_url" maxlength="500" autocomplete="off" spellcheck="false"
-           placeholder="{{ 'Saved: ' ~ notify.host ~ ' (leave blank to keep it)' if notify.host else 'https://ntfy.example/your-topic' }}">
-    {% if notify.errors.notify_url %}<span class="error">{{ notify.errors.notify_url }}</span>{% endif %}
-    <small>Treat it as a password: for most services the address is the secret, so it is never shown here again.
-      {% if notify.host %}Sending to <strong>{{ notify.host }}</strong>.{% endif %}</small></label>
-  {% if notify.host %}<label class="check" for="notify-clear"><input id="notify-clear" type="checkbox" name="notify_clear" value="1">
-    <span>Remove the saved address (turns notifications off)</span></label>{% endif %}
   <label>Format
     <select name="notify_format">
       {% for key, text in notify.formats.items() %}<option value="{{ key }}" {{ 'selected' if notify.format == key }}>{{ text }}</option>
@@ -132,13 +124,35 @@
     </select>
     {% if notify.errors.notify_format %}<span class="error">{{ notify.errors.notify_format }}</span>{% endif %}
     <small>ntfy sends the message as plain text. JSON sends <code>title</code>, <code>message</code> and <code>body</code>.</small></label>
+  {% if notify.host %}<p>Sending to <strong>{{ notify.host }}</strong>. Leave a box empty to keep what is saved.</p>{% endif %}
+  <label class="ntfy-only">ntfy server
+    <input type="text" inputmode="url" name="notify_server" maxlength="400" autocomplete="off" spellcheck="false" autocapitalize="none"
+           value="{{ notify.sent.get('notify_server', '') }}" placeholder="{{ 'Saved: ' ~ notify.host if notify.host else 'https://ntfy.example' }}">
+    {% if notify.errors.notify_server %}<span class="error">{{ notify.errors.notify_server }}</span>{% endif %}</label>
+  <label class="ntfy-only">Topic
+    <input type="text" name="notify_topic" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none"
+           value="{{ notify.sent.get('notify_topic', '') }}" placeholder="{{ 'Saved: ••••••' if notify.host else 'garagebooks' }}">
+    {% if notify.errors.notify_topic %}<span class="error">{{ notify.errors.notify_topic }}</span>{% endif %}</label>
+  <label class="ntfy-only">Access token (if the server asks for one)
+    <input type="text" name="notify_token" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="none"
+           placeholder="{{ 'Saved: ••••••' if notify.has_token else 'tk_…' }}">
+    {% if notify.errors.notify_token %}<span class="error">{{ notify.errors.notify_token }}</span>{% endif %}
+    {% if not notify.can_encrypt %}<small>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to save a token: it is kept encrypted.</small>{% endif %}</label>
+  <label class="json-only">Notification address
+    <input type="text" inputmode="url" name="notify_url" maxlength="500" autocomplete="off" spellcheck="false" autocapitalize="none"
+           value="{{ notify.sent.get('notify_url', '') }}"
+           placeholder="{{ 'Saved: ' ~ notify.host if notify.host else 'https://apprise.example/notify/your-key' }}">
+    {% if notify.errors.notify_url %}<span class="error">{{ notify.errors.notify_url }}</span>{% endif %}</label>
+  {% if notify.host %}<label class="check" for="notify-clear"><input id="notify-clear" type="checkbox" name="notify_clear" value="1">
+    <span>Remove the saved address and token (turns notifications off)</span></label>{% endif %}
   <label class="check" for="notify-teslamate"><input id="notify-teslamate" type="checkbox" name="notify_teslamate" value="1" {{ 'checked' if notify.teslamate }}>
     <span>Tell me when TeslaMate is newer than GarageBooks has been tested with (its figures are held back until you upgrade)</span></label>
-  <small>Examples (use your own): ntfy <code>https://ntfy.example/your-topic</code>; an Apprise API
-    <code>https://apprise.example/notify/your-key</code> with JSON; a Home Assistant webhook
-    <code>https://homeassistant.example/api/webhook/your-webhook-id</code> with JSON.
-    http:// and https:// addresses on your own network work too.</small>
+  <small class="ntfy-only">ntfy makes a topic the first time something is published to it, so <strong>Save and create topic</strong>
+    saves these and publishes the first message. The topic and token are not shown again.</small>
+  <small class="json-only">Examples (use your own): an Apprise API <code>https://apprise.example/notify/your-key</code>; a Home
+    Assistant webhook <code>https://homeassistant.example/api/webhook/your-webhook-id</code>.</small>
   <button type="submit" class="button">Save notifications</button>
+  <button type="submit" class="button secondary ntfy-only" name="notify_create" value="1">Save and create topic</button>
 </form>
 <form method="post" action="{{ url_for('notifications_test') }}" class="card stack">
   <button type="submit" class="button secondary">Send a test notice</button>

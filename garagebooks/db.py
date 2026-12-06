@@ -349,8 +349,15 @@ def get_notify(conn):
     return (row["notify_url"], row["notify_format"] or "ntfy") if row else (None, "ntfy")
 
 
-def save_notify(conn, url, fmt):
-    conn.execute("UPDATE garagebooks.setting SET notify_url = %s, notify_format = %s WHERE id = 1", (url, fmt))
+def get_notify_token(conn):
+    """The ntfy access token as stored (encrypted), or None."""
+    row = conn.execute("SELECT notify_token FROM garagebooks.setting WHERE id = 1").fetchone()
+    return row["notify_token"] if row else None
+
+
+def save_notify(conn, url, fmt, token=None):
+    conn.execute("UPDATE garagebooks.setting SET notify_url = %s, notify_format = %s, notify_token = %s WHERE id = 1",
+                 (url, fmt, token))
 
 
 def get_notify_teslamate(conn):
