@@ -32,9 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # main, not the default branch (develop): this branches from it into a pull request for main and can tag
-          # a candidate, so it must hold only what is released. The recorded release reaches develop when main is
-          # merged into it, as for any fix to a release.
+          # main, named explicitly: this branches from it into a pull request for main and can tag a candidate,
+          # so it must not follow the default branch if that ever changes.
           ref: main
           persist-credentials: true   # the release step pushes a branch and a tag
           fetch-depth: 0              # the tags decide the next candidate

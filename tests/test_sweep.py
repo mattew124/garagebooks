@@ -31,25 +31,25 @@ def commit(cwd, name):
 
 def make_repo(tmp_path):
     origin = tmp_path / "origin.git"
-    git(tmp_path, "init", "--bare", "-b", "develop", str(origin))
+    git(tmp_path, "init", "--bare", "-b", "main", str(origin))
     repo = tmp_path / "repo"
     git(tmp_path, "clone", str(origin), str(repo))
-    git(repo, "checkout", "-b", "develop")
+    git(repo, "checkout", "-b", "main")
     commit(repo, "base.txt")
-    git(repo, "push", "-u", "origin", "develop")
-    # Local branch with nothing of its own: merged into develop.
+    git(repo, "push", "-u", "origin", "main")
+    # Local branch with nothing of its own: merged into main.
     git(repo, "branch", "stale-merged")
-    # Local branch with a commit develop lacks: must be kept.
+    # Local branch with a commit main lacks: must be kept.
     git(repo, "checkout", "-q", "-b", "unique-work")
     commit(repo, "unique.txt")
-    git(repo, "checkout", "-q", "develop")
+    git(repo, "checkout", "-q", "main")
     git(repo, "fetch", "-q", "origin")
     return repo
 
 
 def add_worktree(repo, tmp_path, name, branch, locked=False):
     path = tmp_path / name
-    git(repo, "worktree", "add", "-b", branch, str(path), "develop")
+    git(repo, "worktree", "add", "-b", branch, str(path), "main")
     if locked:
         git(repo, "worktree", "lock", "--reason", "claude agent test", str(path))
     return path
@@ -96,7 +96,7 @@ def test_apply_deletes_merged_branch_and_keeps_unique_work(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "stale-merged" not in branches(repo)
     assert "unique-work" in branches(repo)
-    assert "develop" in branches(repo)
+    assert "main" in branches(repo)
 
 
 def test_remote_head_pointer_is_not_treated_as_a_branch(tmp_path):

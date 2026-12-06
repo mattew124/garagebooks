@@ -6,12 +6,11 @@
 # it is amd64 only, and its version is dev-<commit>, which the app reads as a development build that never asks
 # GitHub for updates. scripts/ship.sh merges a pull request, waits for this run and deploys the image.
 #
-# A push only, so no pull request's code runs here. Both branch names are listed so that the job, which checks
-# the default branch itself, keeps working when the default changes; a push to the other one is skipped.
+# A push only, so no pull request's code runs here. The job also checks that the branch is the default one.
 name: Edge image
 on:
   push:
-    branches: [develop, main]
+    branches: [main]
 
 permissions:
   contents: read
