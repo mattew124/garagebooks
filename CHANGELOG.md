@@ -11,6 +11,80 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   asked for `…/onedrive/callback` instead of the `…/microsoft/callback` the instructions give. It now always uses the
   latter. Upgrade: if the registration is an older one, add `…/microsoft/callback` as a **Web** redirect URI before
   connecting the mailbox.
+
+## 0.6.0-rc1 - 2026-12-05
+
+**Tesla invoices, receipts that read themselves, and a fuller picture of what a car costs.** GarageBooks can now
+connect to your Tesla account to bring in each charging invoice and service visit, and set the matching TeslaMate
+charge's cost to the invoiced amount. A receipt, scan or phone photo is read into the expense (the date, amount,
+vendor, litres and address), with an optional Google Gemini fallback for what the built-in rules can't read.
+There is more besides: fuel types and a fuel dashboard, a Location for every expense, reminders that start from how
+often a job is done, an after-tax cost of ownership on the dashboard, service items, an aCar import, and a
+sign-in code the claims feature can read from your mailbox. It also brings everything in 0.5.0-rc1.
+
+**To upgrade:** pull the new image; the app adds its new tables and columns itself. Installers on the restricted
+database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first: it grants the new tables, and
+`UPDATE (cost)` on TeslaMate's `charging_processes`, the only write to TeslaMate, used only while **Set the cost in
+TeslaMate** is on the Tesla page. Reading documents with AI and the Tesla sync are off until you set them up, and
+both need `GARAGEBOOKS_ENCRYPTION_KEY`.
+
+- **Development:** every green push to the default branch now publishes a dev image, `:edge` (and a fixed
+  `:sha-<commit>`), which is not a release and never moves `:rc` or `:latest`. `make ship PR=<number>` merges a pull
+  request, waits for that image and runs it on the main dev stack. Nothing for installers to do.
+- **Reading documents with AI (optional, off by default).** When the Add page's built-in rules leave the date,
+  amount, vendor, category or fuel figures blank, they can be asked of Google Gemini. Only the document's text is
+  sent, with card, terminal, approval and account numbers taken out, and an answer is only used if its figures are
+  printed in the document and add up. The box under the file names what the AI read, and those fields are outlined
+  until edited. Turn it on in **Settings → Reading documents with AI** with an API key from Google AI Studio; it
+  needs `GARAGEBOOKS_ENCRYPTION_KEY`, which keeps the key encrypted. See *Reading documents with AI* in the docs.
+- **Reminders start from how often.** Say how often (months, km or both) and when it was last done (filled from the car's
+  latest matching expense) and the next due date and reading are worked out; leave the frequency empty for a one-off. The
+  Reminders page offers **Suggested reminders** for the service items, insurance and registration you have expenses for,
+  at standard intervals (engine oil and oil filter are now 12 months or 15,000 km), and saving an expense with service
+  items goes to them. Nothing is added until you tick and confirm.
+- **Duplicates of insurance and registration are caught.** The same bill imported twice (from an invoice, then from
+  aCar) was missed because one copy is dated when it was issued and the other when it was paid, weeks apart, and the
+  amount can differ by a little. For categories with a period, a match is now within 45 days and 1% of the amount, and
+  never a refund against a premium. Fuel and everything else keep 14 days and the exact amount.
+- **Fuel: types, a vendor pie, after tax, and links.** Fill-ups can carry a **fuel type** from a list you edit on the
+  Categories page (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with), read from a receipt's pump line. The Fuel
+  dashboard gains a **Fuel by vendor** pie, a **Cost shown** choice at the top (Invoice or After tax) for its cost panels, and the
+  table links each fill-up to its expense and shows its type. The dashboard is rewritten on the next start of the app. A new
+  table and column are made by the app itself; with the least-privilege path (`db/grants.sql`) run it again once.
+- **A receipt added to a saved expense is read.** Choosing a fuel receipt (or any invoice) on an expense you are editing
+  now fills the fields that are empty, as on the Add page, and offers the receipt's figure where it differs from what
+  is kept. A saved invoice shows as a link, with **Replace the invoice** behind a disclosure, and the link is no longer
+  an editable text field.
+- **Open an expense by clicking it; Cars first in the menu; one TeslaMate fix.** A click on a row or tile in the
+  expense list opens a read-only page for the expense (with **Edit** on it). The menu now starts with **Cars**, then
+  **Expenses** (was "All"), **Reminders**, and keeps Cars and Reminders in the bar on a phone. **Fill from TeslaMate**
+  is no longer shown beside the odometer for a car TeslaMate doesn't track.
+- **A photo works as an invoice on the Add and Edit pages.** Choose or drop a JPEG, PNG, WebP or HEIC (an iPhone's
+  photo) where a PDF goes: it is turned upright as the camera says, made into a one-page PDF at upload, and read
+  and stored like any other PDF. A photo over 20 MB, or one that isn't what its bytes say, is refused with a message.
+  A sideways photo or scan now reads too: when the first reading finds no usable text, tesseract's orientation
+  detection runs once and the page is read again turned upright (the image adds `tesseract-ocr-osd` where the
+  detection needs it). Receipts from a car wash, parking, a tyre or parts shop, or a card terminal are read as fuel
+  receipts were: the sale's own date (`2 Dec 2026`, `02-Dec-2026`, `2026-12-02 08:17`, `Tue 02/12/2026 8:17am`, never
+  an expiry or next-service date), and the amount from `Total`, `Amount`, `Amount paid` or `Card`, never a subtotal,
+  GST, cash or change figure. Importing from a storage folder or Outlook stays PDF-only. To upgrade, pull the new
+  image: it adds the Pillow, pillow-heif and img2pdf libraries.
+- **Scanned receipts are read in seconds, and more of them is read.** A scan was rendered as a compressed image
+  three times over, which took about a minute for a phone's long receipt scan; it now takes a few seconds. Fuel
+  receipts that print the price before `$/L` (`40.00L @ 2.000 $/L`), the total as `SALE TOTAL` or only on the card
+  slip (`EFTPOS`, `SALE AUD`), and dates with a two-digit year or as `Date: 05/12/26 Time: 5:45 PM` or
+  `DEC 05,26 17:45` now fill in the amount, date, time, litres and price per litre. While a PDF is read on the
+  Add page, a box says so with the seconds so far, and **Save** waits for it.
+- **Tesla charging: GST, the full address and the right times.** A charge's amount is Tesla's `totalDue`, which
+  includes the GST and equals the invoice's *Total Amount* (the app read `netDue`, which is before GST), and its Location is the full address the invoice prints, both in the Tesla sync
+  and when importing a charging invoice. Charges synced before are **not** changed by the sync: the Tesla page offers
+  one **Check them against their invoices** press, which corrects each (the expense, its note, and TeslaMate's cost
+  where it is still what the sync set) and keeps what it was corrected from. Every Tesla expense now shows the invoice's
+  figure beside TeslaMate's cost (*Invoice $24.50 · TeslaMate $24.50 ✓*, or flagged when they differ). The **Charge**
+  link now spans the charge's own start and end in TeslaMate. The litres, $/L and tank fields on the Add and edit pages
+  showed under every category; they now show only for a category that records litres. **Restricted database role:**
+  re-run `scripts/provision-db.sh` so the role may also read `charging_processes.end_date`; without it the link
+  falls back to a window from the start.
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
@@ -48,7 +122,6 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   area, each with `register(app, ctx)`), the start-up wiring is in `garagebooks/wiring.py` and `garagebooks/schedule.py`,
   and the long import, categories and lease-form functions are split into small ones. Endpoint names, URLs and
   behaviour are unchanged. Nothing for installers to do.
-- **Tesla charging invoices and service history.** Connect your Tesla account (**Settings → Tesla**) and GarageBooks
 - **The Tesla settings page is now called "Tesla invoices and service history"** in the Settings menu and on the page,
   so the name says what it is for. The address (`/tesla`) and the redirect URI registered with Tesla are unchanged. A
   new **Register the app** step fixes Tesla's *HTTP 412* ("Unregistered account"): each Tesla app has to be registered
@@ -72,7 +145,7 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   `UPDATE (cost)` on `charging_processes`, the only write to TeslaMate, used only while **Set the cost in TeslaMate** is on.
 
 - **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
-  containers made, keeping the dev stack's test database.
+  containers made, keeping the dev stack's test database. The test databases are on disk again, not in RAM.
 - **Development:** a `Makefile` is now the one way in to the developer tooling: `make help` lists every target
   (`make up`, `make test-browser FAILED=1`, `make demo-screenshots`, `make prune DRY_RUN=1`, and so on), and also
   runs pytest, CodeQL and the docs preview. Every `scripts/dev.sh` command has a target, options are variables
@@ -145,8 +218,6 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   restart a stack started with `STAND_IN=1` on the connector `dev.env` names, and `test-browser`, which submits
   claims, only checked its own settings. It now refuses unless the running app is on the stand-in, and
   `onedrive-link` keeps a stack on it. Nothing changes for installers.
-- **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
-  containers made, keeping the dev stack's test database. The test databases are on disk again, not in RAM.
 - **Ask the provider to pay a registration.** Claiming a Registration expense now offers a **registration renewal
   request** as well as a claim for one already paid, with the notice's payment references filled in and the
   provider's declaration to accept. The lease's **The provider renews it** tick picks which the page starts on. It

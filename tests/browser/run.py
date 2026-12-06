@@ -277,7 +277,7 @@ def test_onedrive_page(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     shot(page, "onedrive-phone")
     page.goto(UI + "new")
-    expect(page.locator("input[name=invoice_file]")).to_have_attribute("accept", "application/pdf,.pdf")
+    expect(page.locator("input[name=invoice_file]")).to_have_attribute("accept", re.compile(r"application/pdf.*image/jpeg"))   # a PDF or a photo
     shot(page, "form-onedrive-phone")
 
 
@@ -603,7 +603,7 @@ def reminder_checks(page):
     expect(page.get_by_label("Category")).to_have_value(                             # the standard one chose both
         page.locator("#f-category_id option", has_text="Service").get_attribute("value"))
     expect(page.locator("#f-service_item_id option:checked")).to_have_text("Tyre rotation")
-    page.get_by_label("At this odometer reading (km)").fill("12800")
+    page.get_by_role("group", name="Next due").get_by_label("At this odometer reading (km)").fill("12800")   # Last done has its own
     page.get_by_label("Every (km)").fill("10000")
     page.get_by_label("Warn me this many days before").fill("-3")
     page.get_by_role("button", name="Add reminder").click()

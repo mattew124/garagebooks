@@ -4,7 +4,7 @@
 from flask import (redirect, render_template, request,
                    url_for)
 
-from .. import ato, db, jobs, lease, notify, tax, validation
+from .. import ato, db, jobs, lease, llm, notify, tax, validation
 from ..constants import MESSAGES, TAX_PEOPLE
 from .registry import Routes
 from .common import name_example, today_here
@@ -71,10 +71,13 @@ def settings(ctx):
     return render_settings(ctx, values, errors, tax_values=tax_values)
 
 
-def render_settings(ctx, values, errors, status=None, notify_errors=None, notify_format=None, test=None, tax_values=None):
+def render_settings(ctx, values, errors, status=None, notify_errors=None, notify_format=None, test=None, tax_values=None,
+                    ai=None):
     """The Settings page. The notification address is a secret: the page is only told its host. `tax_values` is
-    what a refused form sent for the tax table, shown back as it was."""
+    what a refused form sent for the tax table, shown back as it was. `ai` is what the AI card's form sent or its
+    test found (see ai_card); the API key is never shown, only whether one is saved."""
     with ctx.connect() as conn:
+        ai = ai_card(ctx, db.get_llm(conn), **(ai or {}))
         address, saved_format = db.get_notify(conn)
         notify_teslamate = db.get_notify_teslamate(conn)
         job_list = ctx.scheduler.status(conn)
@@ -94,7 +97,71 @@ def render_settings(ctx, values, errors, status=None, notify_errors=None, notify
                            notify={"host": notify.host_of(address) if address else None, "errors": notify_errors or {},
                                    "format": notify_format or saved_format, "formats": notify.FORMATS, "test": test,
                                    "teslamate": notify_teslamate},
-                           ), status or (400 if errors or notify_errors else 200)
+                           ai=ai,
+                           ), status or (400 if errors or notify_errors or ai["errors"] else 200)
+
+
+def ai_card(ctx, saved, errors=None, sent=None, test=None):
+    """What the AI card shows: the saved provider and model (or what a refused form sent), whether a key is saved,
+    and a test's outcome. Never the key."""
+    shown = sent or saved
+    return {"available": ctx.secret_box is not None, "providers": llm.PROVIDERS, "default_model": llm.DEFAULT_MODEL,
+            "provider": shown.get("provider") or "", "model": shown.get("model") or llm.DEFAULT_MODEL,
+            "has_key": bool(saved["api_key"]), "errors": errors or {}, "test": test}
+
+
+@routes.post("/settings/ai")
+def ai_save(ctx):
+    """Save the AI card. A blank API key keeps the saved one; the Remove box clears it (and turns reading off)."""
+    errors, sent = {}, {"provider": request.form.get("llm_provider", ""), "model": request.form.get("llm_model", "")}
+    try:
+        provider = llm.parse_provider(sent["provider"])
+    except ValueError as exc:
+        provider, errors["llm_provider"] = None, str(exc)
+    try:
+        model = llm.parse_model(sent["model"])
+    except ValueError as exc:
+        model, errors["llm_model"] = None, str(exc)
+    typed = request.form.get("llm_api_key", "").strip()
+    with ctx.connect() as conn:
+        saved = db.get_llm(conn)
+        clear = bool(request.form.get("llm_clear"))
+        key = None if clear else (ctx.secret_box.encrypt(typed.encode()).decode() if typed and ctx.secret_box
+                                  else saved["api_key"])
+        if provider and ctx.secret_box is None:
+            errors["llm_provider"] = "Set GARAGEBOOKS_ENCRYPTION_KEY first: the API key is kept encrypted with it."
+        elif provider and not key:
+            errors["llm_api_key"] = "Paste the provider's API key."
+        if errors:
+            return render_settings(ctx, db.get_settings(conn), {}, ai={"errors": errors, "sent": sent})
+        db.save_llm(conn, None if clear else provider, model, key)
+    ctx.log.info("AI reading saved: %s", f"on ({provider}, {model or llm.DEFAULT_MODEL})" if provider and not clear else "off")
+    return redirect(url_for("settings", msg="ai_saved", _anchor="ai"), 303)
+
+
+@routes.post("/settings/ai/test")
+def ai_test(ctx):
+    """Ask the provider which models the saved key may use (no document is sent), and say whether the chosen one is
+    among them."""
+    with ctx.connect() as conn:
+        saved, values = db.get_llm(conn), db.get_settings(conn)
+    reader = llm.reader(saved, ctx.secret_box, ctx.llm_transport)
+    if reader is None:
+        test = {"ok": False, "text": "Turn it on and save an API key first."}
+    else:
+        try:
+            models = reader.models()
+        except llm.LlmError as exc:
+            test = {"ok": False, "text": f"{exc}."}
+        else:
+            usable = [m for m in models if "gemini" in m]
+            if reader.model in models:
+                test = {"ok": True, "text": f"The key works, and {reader.model} is available.", "models": usable}
+            else:
+                test = {"ok": False, "text": f"The key works, but {reader.model} isn't among the models it can use. "
+                                             "Pick one of these and save.", "models": usable}
+    ctx.log.info("AI reading tested: %s", "ok" if test["ok"] else "failed")
+    return render_settings(ctx, values, {}, status=200, ai={"test": test})
 
 
 @routes.post("/settings/notifications")

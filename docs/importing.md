@@ -32,17 +32,19 @@ you. An amount is never guessed without a clear total, and
 rows missing a date, category or amount start unticked. The image includes `poppler-utils` and
 `tesseract-ocr` for this; without them the app still runs and simply proposes less.
 
-For a charging category, the **Location** is taken from the file name when it says where
-(`240110 Charging - Exampleton, QLD.pdf`: the PDF itself doesn't). Its place on the map is found afterwards by the
+For a charging category, the **Location** is the full address a Tesla invoice prints under *Charging Location*
+(street, suburb, state and postcode). Where the PDF has none, the file name is used when it says where
+(`240110 Charging - Exampleton, QLD.pdf`). The amount is the invoice's *Total Amount*, which includes the GST. Its place on the map is found afterwards by the
 background **places** job, so the import never waits on OpenStreetMap.
 
 A blank odometer is filled from TeslaMate's last position before the invoice date. Each row can also
 be **renamed** where it is (in OneDrive, or in the folder on the server) to the [file name template](onedrive.md#file-names), built from the values
 you confirm; a name already taken leaves the file as it is, and the expense is still imported.
 
-The same reading works on a single invoice: on **+ Add**, choosing the invoice PDF fills in the date,
+The same reading works on a single invoice: on **+ Add**, choosing the invoice (a PDF, or a photo of one: JPEG, PNG, WebP or HEIC) fills in the date,
 amount, vendor, category (when the file name or a learned vendor says) and odometer it can read,
-without touching anything you've already typed.
+without touching anything you've already typed. Only the Add and Edit pages take photos: importing from a
+storage folder or Outlook reads PDFs only.
 
 ## Skipping, notes and periods
 
@@ -158,7 +160,7 @@ or *Front* ticks that pair, and *Tire A* to *D* together tick all four; aCar doe
 ## Possible duplicates
 
 Possible duplicates are flagged. Saving a new expense (the Add form) that has the same car and exactly
-the same amount as one within 14 days either side asks first: it lists the match with a link to open it, and
+the same amount as one within 14 days either side (for insurance and registration: within 45 days and 1% of the amount, since a bill is dated when issued in one place and when paid in another) asks first: it lists the match with a link to open it, and
 **Save anyway** saves the new one regardless. The question comes before anything is uploaded or saved, and the
 server asks again if the page's own check was skipped.
 
@@ -228,7 +230,7 @@ the litres. aCar's own figures also stay in the notes.
 Litres go on whichever category **Records litres** (*Fuel* to begin with, even if you've renamed it). A car that takes
 no fuel gets the cost without litres: the figures are still in the notes.
 
-**Merging into expenses you already have.** When a cost has the same car and amount as an expense within 14 days, the row
+**Merging into expenses you already have.** When a cost has the same car and amount as an expense within 14 days (45 days and 1% for insurance and registration), the row
 offers **Add the odometer reading to** that expense (**Add the odometer reading and litres to** for a fill-up), and
 does so by default where the expense has no odometer (typically one imported from an invoice PDF) or, for a fill-up, no
 litres (one entered before litres were recorded). A merge fills in the odometer, the vendor, and the litres and price

@@ -414,8 +414,9 @@ def test_this_run_really_has_no_teslamate(pg, admin):
 
 # ---- the dashboard, in each form, really runs ---------------------------------------
 
-def runnable(sql):
+def runnable(sql, cost_basis="Invoice"):
     """A panel's query with Grafana's variables filled in, so PostgreSQL itself can check it."""
+    sql = sql.replace("'$cost_basis'", f"'{cost_basis}'")
     sql = re.sub(r"\$__timeFilter\(([^)]*)\)", r"\1 IS NOT NULL", sql)
     for name, value in (("${app_url:sqlstring}", "'/'"), ("$car_id", "1"), ("$category", "'Charging', 'Tyres'"),
                         ("$period", "month"), ("$tz", "UTC")):

@@ -1,13 +1,16 @@
 """The small JSON endpoints the pages' scripts call: prefill, duplicates, fuel, odometer, and the import lists."""
 
 
+from zoneinfo import ZoneInfo
+
 from flask import jsonify, request
 
-from .. import claims as claim_lib, db, docinfo, fuel, invoices, sources, storage, validation
+from .. import claims as claim_lib, db, docinfo, fuel, invoices, llm, sources, storage, validation
 from ..constants import STORES
 from .registry import Routes
 from .expenses import dup_view
 from .stores import store_for
+from .common import today_here
 
 routes = Routes()
 
@@ -53,9 +56,23 @@ def category_json(c):
             "gstfree": bool(c["gst_free"]), "purchase": c["kind"] == "purchase"}
 
 
+@routes.get("/api/reminder-last")
+def api_reminder_last(ctx):
+    """When a reminder's subject was last done, from the car's expenses: the reminder form counts its next due from it."""
+    car_id = request.args.get("car_id", type=int)
+    if car_id is None:
+        return jsonify(error="car_id required"), 400
+    with ctx.connect() as conn:
+        row = db.last_done(conn, car_id, request.args.get("category_id", type=int), request.args.get("service_item_id", type=int))
+    if row is None:
+        return jsonify(date=None, km=None)
+    return jsonify(date=row["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat(),
+                   km=None if row["odometer_km"] is None else float(row["odometer_km"]))
+
+
 @routes.post("/api/prefill")
 def api_prefill(ctx):
-    """Read an invoice PDF and propose the form's fields, for the Add page: the one just chosen
+    """Read an invoice (a PDF, or a photo of one) and propose the form's fields, for the Add page: the one just chosen
     on the computer, or one already in a storage (onedrive_id or local_id, and name)."""
     timer = docinfo.Timer()
     upload = request.files.get("invoice_file")
@@ -70,22 +87,26 @@ def api_prefill(ctx):
             ctx.log.warning("prefill from %s failed: %s", STORES[kind]["label"], exc)
             return jsonify(error=exc.user_message), 502
     try:
-        pdf = validation.parse_invoice_pdf(filename, data)
+        # A chosen file may be a photo; one already in a storage is a PDF, or it wouldn't be there.
+        pdf = (validation.parse_invoice_upload if upload else validation.parse_invoice_pdf)(filename, data)
     except ValueError as exc:
         ctx.log.debug("prefill file=%s refused: %s", docinfo.quote(filename), exc)
         return jsonify(error=str(exc)), 400
     if pdf is None:
         ctx.log.debug("prefill refused: no file sent")
-        return jsonify(error="Choose a PDF first."), 400
+        return jsonify(error="Choose a PDF or a photo first."), 400
     with ctx.connect() as conn:
         categories = db.categories(conn)
+        fuel_types = db.fuel_types(conn)
         learned = db.learned(conn, invoices.LEARN_AFTER)
         multi_amount = db.get_settings(conn)["multi_amount"]
+    filename = validation.pdf_name(filename) if upload else filename
     text = invoices.extract_text(pdf)
     again = invoices.reread_fuel(pdf, text)
     guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,
                              fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
                              fuel_text=again)
+    ai = ask_ai(ctx, text + again, guess, categories)
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
@@ -108,6 +129,7 @@ def api_prefill(ctx):
     return jsonify(
         date=guess["date"].isoformat() if guess["date"] else None,
         category_id=by_name.get(guess["category"]), vendor=guess["vendor"],
+        fuel_type_id=next((t["id"] for t in fuel_types if t["name"].lower() == (guess["fuel_grade"] or "").lower()), None),
         amount=f"{guess['amount']:.2f}" if guess["amount"] is not None else None,
         odometer_km=guess["odometer_km"], notes=guess["notes"] or None, time=guess["time"],
         location=location, location_note=location_note,
@@ -117,7 +139,40 @@ def api_prefill(ctx):
         card_payment_ref=guess["card_payment_ref"], bpay_biller_code=guess["bpay_biller_code"],
         bpay_ref=guess["bpay_ref"],
         period_start=guess["period_start"].isoformat() if guess["period_start"] else None,
-        period_end=guess["period_end"].isoformat() if guess["period_end"] else None)
+        period_end=guess["period_end"].isoformat() if guess["period_end"] else None,
+        ai_fields=ai["fields"], ai_by=ai["by"], ai_note=ai["note"])
+
+
+# What the AI is asked for when the rules leave it blank: these always, the fuel figures for a fuel receipt (or one
+# whose category is unknown), and the odometer only alongside the others (a receipt rarely prints one).
+_AI_ALWAYS = ("date", "amount", "vendor", "category")
+_AI_FUEL = ("time", "litres", "unit_price")
+
+
+def ask_ai(ctx, text, guess, categories):
+    """Fill what the rules left blank in `guess` from the LLM set up in Settings, believing only what llm.checked
+    does. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
+    done = {"fields": [], "by": None, "note": None}
+    with ctx.connect() as conn:
+        reader = llm.reader(db.get_llm(conn), ctx.secret_box, ctx.llm_transport)
+    fuel_names = {c["name"] for c in categories if c["has_litres"]}
+    wanted = [f for f in _AI_ALWAYS if guess[f] is None]
+    if guess["category"] is None or guess["category"] in fuel_names:
+        wanted += [f for f in _AI_FUEL if guess[f] is None]
+    if reader is None or not wanted or not text.strip():
+        return done
+    wanted += ["odometer_km"] if guess["odometer_km"] is None else []
+    timer = docinfo.Timer()
+    try:
+        found = llm.checked(reader.read(text, wanted, [c["name"] for c in categories]), text,
+                            [c["name"] for c in categories], today_here(ctx), guess["amount"])
+    except llm.LlmError as exc:
+        ctx.log.warning("prefill ai=%s failed: %s", reader.name, exc)
+        return {**done, "note": f"{reader.name} couldn't help: {exc}."}
+    for field, value in found.items():
+        guess[field] = str(int(value)) if field == "odometer_km" else value
+    ctx.log.info("prefill ai=%s asked=%s filled=%s ms=%d", reader.name, ",".join(wanted), ",".join(found), timer.ms)
+    return {**done, "by": reader.name, "fields": ["category_id" if f == "category" else f for f in found]}
 
 
 @routes.get("/api/duplicates")

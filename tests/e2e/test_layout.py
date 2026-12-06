@@ -75,7 +75,7 @@ def header_rows(page):
 
 
 # Every page the header must reach, as (link text, path the page ends at).
-HEADER_PAGES = [("All", "/"), ("Categories", "/categories"), ("Cars", "/cars"), ("Reminders", "/reminders"),
+HEADER_PAGES = [("Expenses", "/"), ("Categories", "/categories"), ("Cars", "/cars"), ("Reminders", "/reminders"),
                 ("History", "/history"), ("Settings", "/settings"), ("Invoice storage", "/storage")]
 
 
@@ -102,19 +102,19 @@ def test_phone_layout_has_no_sideways_scroll(page, demo, live_server, path):
     pytest.param(IPHONE_13, marks=pytest.mark.browser_context_args(**IPHONE_13), id="iphone-13"),
 ])
 def test_header_stays_tidy_on_a_phone(page, demo, live_server, handset, phone_font):
-    """A phone shows the title, All, Reminders, Add and the menu button on one row; the rest opens from the
+    """A phone shows the title, Cars, Reminders, Add and the menu button on one row; the rest opens from the
     button, with Settings and Invoice storage in it, and every page can be reached."""
     page.goto(live_server + "/")
     assert header_rows(page) == 1, "the closed header should be one row"
     visible = [a.inner_text().split("\n")[0].strip() for a in page.locator("header nav a:visible").all()]
-    assert visible == ["All", "Reminders"], visible
+    assert visible == ["Cars", "Reminders"], visible
     button = page.get_by_role("button", name="Menu")
     assert button.get_attribute("aria-expanded") == "false"
     assert button.get_attribute("aria-controls") == "site-menu"
     assert fits_the_screen(page)
     button.click()
     assert button.get_attribute("aria-expanded") == "true"
-    for name in ("Categories", "Cars", "History", "Settings", "Invoice storage"):
+    for name in ("Expenses", "Categories", "History", "Settings", "Invoice storage"):
         expect(page.locator("header").get_by_role("link", name=name, exact=True)).to_be_visible()
     assert fits_the_screen(page)
     page.keyboard.press("Escape")

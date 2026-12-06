@@ -57,6 +57,7 @@
 <p class="empty">No open reminders. Add one below, or enter a lease with a registration date and its end date.</p>
 {% endif %}
 
+{% include "_suggested_reminders.html" %}
 <form method="post" action="{{ url_for('reminder_add') }}" class="card stack" id="add-reminder">
   <h2 class="card-title">Add a reminder</h2>
   {{ fields(values.get('new', {}), errors.get('new', {}), cars, categories, lead_days, lead_km, standard=standard, odometers=odometers, today=today_iso, items=item_choices) }}

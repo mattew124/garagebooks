@@ -14,7 +14,7 @@
       </select>
     </label>
     <label data-signin-from{% if choice.channel != 'email' %} hidden{% endif %}>Word in the email's sender or subject
-      <input name="mail_from" maxlength="200" value="{{ choice.mail_from }}" placeholder="smartsalary">
+      <input name="mail_from" maxlength="200" value="{{ choice.mail_from or 'smartsalary' }}">
     </label>
     <p class="hint" data-signin-from-hint{% if choice.channel != 'email' %} hidden{% endif %}>{% if choice.mail_connected %}With this filled in, the code is read from your connected mailbox's Inbox and sent for you.{% else %}Connect your mailbox (Settings) and the code is read from its Inbox for you; until then, type it below.{% endif %}</p>
   </div>

@@ -90,3 +90,56 @@ def test_the_history_names_the_user_the_proxy_signed_in(page, demo, live_server)
     add_expense(page, live_server, category="Insurance", date="2025-11-21", time="10:00", amount="10.00", vendor="Example Workshop")
     page.goto(live_server + "/history")
     expect(page.locator("main")).to_contain_text(OWNER)
+
+
+def test_the_reminder_form_counts_the_next_due_from_how_often(page, demo, live_server):
+    """Typing a frequency fills the next due; clearing it makes the reminder a one-off; a due typed over is kept."""
+    page.goto(live_server + "/reminders")
+    form = page.locator("#add-reminder")
+    form.locator("select[name=car_id]").select_option(label="Demo Hatchback")
+    form.locator("input[name=last_date]").fill("2026-03-31")
+    form.locator("input[name=every_months]").fill("12")
+    expect(form.locator("input[name=due_date]")).to_have_value("2027-03-31")
+    expect(page.locator("#due-legend")).to_have_text("Next due")
+    form.locator("input[name=every_months]").fill("")
+    expect(form.locator("input[name=due_date]")).to_have_value("")
+    expect(page.locator("#due-legend")).to_have_text("Due (one-off)")
+    form.locator("input[name=every_months]").fill("6")
+    form.locator("input[name=due_date]").fill("2027-01-15")          # typed over
+    form.locator("input[name=every_months]").fill("12")
+    expect(form.locator("input[name=due_date]")).to_have_value("2027-01-15")
+    form.locator("input[name=title]").fill("Cabin air filter")
+    form.get_by_role("button", name="Add reminder").click()
+    expect(page.locator(".reminder", has_text="Cabin air filter")).to_contain_text("15 Jan 2027")
+
+
+def test_clicking_an_expense_opens_it_for_viewing(page, demo, live_server):
+    """A click anywhere on a row or tile (not on a link of its own) opens the read-only page; Edit is still there."""
+    page.goto(live_server + "/")
+    row = page.locator("tr[data-expense]", has_text="Sample Mutual Insurance").first
+    row.locator("td.cat").click()
+    expect(page).to_have_url(re.compile(r"/\d+(\?.*)?$"))
+    expect(page.locator("main h1")).to_contain_text("Expense")
+    expect(page.locator("main")).to_contain_text("Sample Mutual Insurance")
+    page.get_by_role("link", name="Edit").first.click()
+    expect(page).to_have_url(re.compile(r"/\d+/edit"))
+
+
+def test_fuel_types_are_edited_on_the_categories_page_and_chosen_on_a_fill_up(page, demo, live_server):
+    """Add a type, see it on the Add form's fuel type list, rename it, then delete it."""
+    page.goto(live_server + "/categories")
+    section = page.locator("#fuel-types")
+    expect(section).to_be_visible()
+    page.fill("form[action$='/categories/fuel-types'] input[name=name]", "Premium Diesel")
+    page.click("form[action$='/categories/fuel-types'] button")
+    expect(page.locator("#fuel-types ~ ul input[value='Premium Diesel']")).to_have_count(1)
+    page.goto(live_server + "/new")
+    expect(page.locator("select[name=fuel_type] option", has_text="Premium Diesel")).to_have_count(1)
+    page.goto(live_server + "/categories")
+    row = page.locator("li[id^=fuel-type-]", has=page.locator("input[value='Premium Diesel']"))
+    row.locator("input[name=name]").fill("Diesel Plus")
+    row.get_by_role("button", name="Rename").click()
+    expect(page.locator("input[value='Diesel Plus']")).to_have_count(1)
+    page.once("dialog", lambda d: d.accept())
+    page.locator("li[id^=fuel-type-]", has=page.locator("input[value='Diesel Plus']")).get_by_role("button", name="Delete Diesel Plus").click()
+    expect(page.locator("input[value='Diesel Plus']")).to_have_count(0)

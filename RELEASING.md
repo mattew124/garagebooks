@@ -70,6 +70,7 @@ yourself (step 5): the workflow never does.
 | `rc` | every `-rc` tag | An installation that follows the candidate channel. |
 | `latest` | every stable `vX.Y.Z` tag | An installation that follows stable. |
 | `X.Y.Z` | never (fixed) | Pinning a stable release. |
+| `edge` | every green push to the default branch | The dev stack. Not a release: amd64 only, version `dev-<commit>`, so the app never looks for updates. `sha-<commit>` is the same build, fixed. |
 
 A floating tag only changes what a pull fetches. Whether the running container updates is up
 to the installation's own update process. A release that adds tables or columns needs

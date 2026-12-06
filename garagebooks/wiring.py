@@ -174,6 +174,14 @@ def setup_onedrive(ctx, transport):
                          if ctx.drive else None)
 
 
+def setup_llm(ctx, transport):
+    """What an LLM's API key is kept with (the encryption key, as for OneDrive and Tesla), and how it is reached.
+    Without the key the Settings card says what is needed and nothing is ever sent."""
+    key = os.environ.get("GARAGEBOOKS_ENCRYPTION_KEY") or os.environ.get("EXPENSES_ENCRYPTION_KEY")
+    ctx.secret_box = onedrive.token_box(key) if key else None
+    ctx.llm_transport = transport
+
+
 def setup_tesla(ctx, transport):
     """Tesla's Fleet API, on with the same encryption key as OneDrive (its sign-in is kept encrypted too)."""
     key = os.environ.get("GARAGEBOOKS_ENCRYPTION_KEY") or os.environ.get("EXPENSES_ENCRYPTION_KEY")
@@ -247,8 +255,8 @@ def add_template_helpers(ctx):
         return f"-${-value:,.2f}" if value < 0 else f"${value:,.2f}"
 
     @app.template_filter("charge_link")
-    def charge_link(charge_id, grafana_url, car_id=None, when=None):
-        return db.grafana_charge_url(grafana_url, charge_id, car_id, when)
+    def charge_link(charge_id, grafana_url, car_id=None, when=None, end=None):
+        return db.grafana_charge_url(grafana_url, charge_id, car_id, when, end)
 
     @app.template_filter("km")
     def km(value):
@@ -352,7 +360,7 @@ def add_request_hooks(ctx):
     @app.errorhandler(RequestEntityTooLarge)
     def too_large(_exc):
         return render_template("error.html", title="File too large",
-                               text="Invoice PDF is too large (max 20 MB). Go back and choose a smaller file."), 413
+                               text="Invoice file is too large (max 20 MB). Go back and choose a smaller file."), 413
 
     @app.before_request
     def refuse_nul_bytes():
