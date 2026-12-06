@@ -181,11 +181,16 @@ def cat(admin, name):
 
 # ---- sign-in ---------------------------------------------------------------------
 
-def test_mailbox_signs_in_with_the_same_registration_asking_only_to_read_mail(client, ms, admin):
+@pytest.mark.parametrize("saved_before_the_move", [False, True], ids=["new registration", "registration saved before"])
+def test_mailbox_signs_in_with_the_same_registration_asking_only_to_read_mail(client, ms, admin, saved_before_the_move):
+    """Even a registration saved before the address moved (OneDrive keeps /onedrive/callback there) signs the
+    mailbox in at the address the page's instructions give."""
     save_credentials(client)
+    if saved_before_the_move:
+        admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
     q = connect_mailbox(client, ms)
     assert q["client_id"] == CLIENT_ID
-    assert q["redirect_uri"] == "http://localhost/microsoft/callback"     # no second redirect URI to register
+    assert q["redirect_uri"] == "http://localhost/microsoft/callback"     # the address the instructions give
     assert set(q["scope"].split()) == {"Mail.Read", "User.Read", "offline_access"}
     row = account(admin)
     assert row["mail_refresh_token"] and "RT-1" not in row["mail_refresh_token"]     # encrypted
@@ -507,12 +512,3 @@ def test_mail_file_serves_only_pdf_attachments(mailbox, ms):
     assert mailbox.get("/mail/file/1", query_string={"id": "M1 A1"}).status_code == 404
     assert mailbox.get("/mail/file/2", query_string={"id": "M1 A1"}).status_code == 404     # no such car
 
-
-def test_mailbox_uses_the_microsoft_address_even_on_a_registration_saved_before(client, ms, admin):
-    """A registration saved before the address moved keeps OneDrive on /onedrive/callback, but the mailbox
-    is newer than the move: it asks for the address the page's instructions give."""
-    save_credentials(client)
-    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
-    q = connect_mailbox(client, ms)
-    assert q["redirect_uri"] == "http://localhost/microsoft/callback"
-    assert account(admin)["mail_account"] == "Test Owner"
