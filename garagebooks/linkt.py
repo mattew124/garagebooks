@@ -54,6 +54,15 @@ def category_name(names):
     return next((by_name[n] for n in CATEGORY_NAMES if n in by_name), None)
 
 
+def owner(day, owned):
+    """The car that was the person's on `day`. `owned` is [(car id, first day or None, last day or None)]: the day it
+    was bought and the day it was sold, either unknown (open). The car you bought most recently is the one in use, as
+    an old car is sold when its replacement arrives; None when no car was owned that day."""
+    held = [(start or date.min, -car_id, car_id) for car_id, start, end in owned
+            if (start is None or start <= day) and (end is None or day <= end)]
+    return max(held)[2] if held else None
+
+
 def _when(raw):
     """'18/03/2026 17:05' (day first) -> (date, time); ValueError when it isn't one."""
     parsed = datetime.strptime((raw or "").strip(), "%d/%m/%Y %H:%M")

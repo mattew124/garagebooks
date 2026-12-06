@@ -66,3 +66,27 @@ def test_a_byte_order_mark_and_a_utf16_file_are_read():
     text = (FIXTURES / "linkt-history.csv").read_text()
     assert len(linkt.parse(("﻿" + text).encode("utf-8")).records) == 8
     assert len(linkt.parse(text.encode("utf-16")).records) == 8
+
+
+CARS = [(1, date(2020, 1, 1), date(2024, 6, 30)), (2, date(2024, 7, 1), None)]
+
+
+@pytest.mark.parametrize(("day", "car"), [
+    (date(2022, 5, 5), 1), (date(2024, 6, 30), 1), (date(2024, 7, 1), 2), (date(2026, 3, 1), 2),
+    (date(2019, 12, 31), None)], ids=["the first car", "its sale day", "the next car's purchase day", "the current car", "before any"])
+def test_a_toll_belongs_to_the_car_owned_on_its_day(day, car):
+    assert linkt.owner(day, CARS) == car
+
+
+@pytest.mark.parametrize(("owned", "day", "car"), [
+    ([(1, None, None)], date(2026, 1, 1), 1),
+    ([(1, None, date(2024, 1, 1)), (2, date(2024, 2, 1), None)], date(2023, 6, 1), 1),
+    ([(1, None, None), (2, date(2024, 2, 1), None)], date(2026, 1, 1), 2),
+    ([(3, None, None), (4, None, None)], date(2026, 1, 1), 3)],
+    ids=["no dates at all", "an old car, then a new one", "an undated car and a later one", "a tie goes to the first"])
+def test_a_car_with_no_dates_is_owned_until_another_is_bought(owned, day, car):
+    assert linkt.owner(day, owned) == car
+
+
+def test_no_cars_owns_nothing():
+    assert linkt.owner(date(2026, 1, 1), []) is None

@@ -7,12 +7,10 @@
 <p>Bring in the tolls on your <strong>Linkt</strong> account. On the Linkt website, open <em>History</em> and download it
   as a CSV file (the one with Start Date, Type, Details and Amount columns). The next page shows every toll to check,
   correct and untick, and <strong>nothing is saved until you press Import</strong>.</p>
+<p>One account can serve more than one car, so each toll goes to <strong>the car you owned on its date</strong>: bought on
+  or before it, and not sold before it. If a toll is from before any car you have here, the next page says so and offers
+  to make a car for it.</p>
 <form method="post" action="{{ url_for('linkt_import_preview') }}" enctype="multipart/form-data" class="card stack">
-  <label>Import into
-    <select name="car_id" required>
-      <option value="">Choose a car…</option>
-      {% for c in cars %}<option value="{{ c.id }}" {{ 'selected' if c.id|string == car_id|string }}>{{ c.name }}</option>{% endfor %}
-    </select></label>
   <div class="field">
     <label for="linkt-file">Linkt history CSV file</label>
     <div class="drop" id="linkt-drop" data-drop-ext=".csv">

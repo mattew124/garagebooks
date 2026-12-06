@@ -723,12 +723,13 @@ def test_linkt_import(phone, live_server, admin):
     page = phone
     try:
         page.goto(live_server + "/import/linkt")
-        page.select_option("select[name=car_id]", index=1)
         expect(page.locator("#linkt-drop-hint")).to_have_text("You can also drop the CSV file onto this box.")
         page.set_input_files("input[name=file]", {"name": "History.csv", "mimeType": "text/csv", "buffer": LINKT_CSV.encode()})
         page.click("button[type=submit]")
         expect(page.locator("table.import-table tbody tr")).to_have_count(2)
         expect(page.locator("#new-category-notice")).to_be_visible()
+        expect(page.locator("#unowned-notice")).to_have_count(0)            # the only car is owned throughout
+        expect(page.locator("select[name=car_id_0] option:checked")).to_have_text("Test car")
         assert "1 payment" in page.inner_text("main")
         no_sideways_scroll(page)
         assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0

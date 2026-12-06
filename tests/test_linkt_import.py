@@ -23,7 +23,7 @@ def no_tolls_category(admin):
 
 def upload(client, data=None, **over):
     data = (FIXTURES / "linkt-history.csv").read_bytes() if data is None else data
-    return client.post("/import/linkt", data={"car_id": "1", "file": (io.BytesIO(data), "History.csv"), **over},
+    return client.post("/import/linkt", data={"file": (io.BytesIO(data), "History.csv"), **over},
                        headers=ORIGIN, content_type="multipart/form-data")
 
 
@@ -35,7 +35,7 @@ def confirmed(client, admin):
 
 def test_the_upload_page_asks_for_a_file_and_a_car(client):
     html = client.get("/import/linkt").data.decode()
-    assert 'name="file"' in html and 'name="car_id"' in html and "Test car" in html
+    assert 'name="file"' in html and 'name="car_id"' not in html and "the car you owned on its date" in html
     assert 'class="drop" id="linkt-drop" data-drop-ext=".csv"' in html
 
 
@@ -124,10 +124,11 @@ def test_a_bad_file_is_refused_with_a_sentence(client, data, message):
     assert resp.status_code == 400 and message in resp.data.decode().replace("&#39;", "'")
 
 
-def test_a_car_must_be_chosen(client):
-    assert upload(client, car_id="").status_code == 400
-    assert upload(client, car_id="999").status_code == 400
-    assert client.post(CONFIRM, data={"car_id": "999", "count": "0"}, headers=ORIGIN).status_code == 400
+def test_a_ticked_row_must_have_a_car(client, admin):
+    data = tick_all(preview_fields(upload(client).data.decode(), "/import/linkt/confirm"))
+    data["car_id_4"] = ""
+    resp = client.post(CONFIRM, data=data, headers=ORIGIN)
+    assert resp.status_code == 400 and "Choose a car" in resp.data.decode() and rows(admin) == []
 
 
 def test_a_file_with_no_costs_says_so(client):
@@ -142,3 +143,88 @@ def test_a_wrong_amount_or_date_is_said_by_row(client, admin):
     html = client.post(CONFIRM, data=data, headers=ORIGIN).data.decode()
     assert "2 rows need fixing" in html and 'href="#row-2"' in html and 'href="#row-3"' in html
     assert rows(admin) == []
+
+
+# ---- more than one car: the car owned on the day -----------------------------------------------------------------
+
+def own(admin, car_id, bought):
+    """Say a car was bought on `bought` (its Initial purchase expense), as the Cars page does."""
+    admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount) VALUES (%s, %s, %s, 20000)",
+                  (car_id, category_id(admin, "Initial purchase"), bought))
+
+
+@pytest.fixture()
+def second_car(admin):
+    """The test car is bought on 1 January 2026 and sold on 9 March; a second is bought on 10 March."""
+    admin.execute("INSERT INTO garagebooks.car (id, name, kind) VALUES (2, 'Second car', 'ICE')")
+    own(admin, 1, "2026-01-01 12:00+10")
+    own(admin, 2, "2026-03-10 12:00+10")
+    admin.execute("UPDATE garagebooks.car SET sold_at = '2026-03-09 00:00+10', sale_price = 1000 WHERE id = 1")
+    yield
+    admin.execute("DELETE FROM garagebooks.expense WHERE car_id = 2")
+    admin.execute("DELETE FROM garagebooks.car WHERE id = 2")
+    admin.execute("UPDATE garagebooks.car SET sold_at = NULL, sale_price = NULL WHERE id = 1")
+
+
+def test_each_toll_is_for_the_car_owned_on_its_day(client, admin, second_car):
+    data = preview_fields(upload(client).data.decode(), "/import/linkt/confirm")
+    cars = {data[f"date_{n}"]: data[f"car_id_{n}"] for n in range(8)}
+    assert cars["2026-02-10"] == cars["2026-03-01"] == "1"
+    assert cars["2026-03-16"] == cars["2026-03-18"] == "2"
+    client.post(CONFIRM, data=tick_all(data), headers=ORIGIN)
+    tolls = admin.execute("SELECT car_id, count(*) AS n FROM garagebooks.expense e JOIN garagebooks.category k ON k.id = e.category_id "
+                          "WHERE k.name = 'Tolls' GROUP BY car_id ORDER BY car_id").fetchall()
+    assert [(r["car_id"], r["n"]) for r in tolls] == [(1, 4), (2, 4)]
+
+
+def test_duplicates_are_looked_for_in_the_cars_own_expenses(client, admin, second_car):
+    admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount) VALUES (2, %s, '2026-03-18 17:05+10', 3.75)",
+                  (category_id(admin, "Tyres"),))
+    admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount) VALUES (1, %s, '2026-03-18 17:05+10', 2.25)",
+                  (category_id(admin, "Tyres"),))      # another car's, and not a toll's amount for it: neither is flagged
+    html = upload(client).data.decode()
+    assert html.count("Possible duplicate") == 1
+
+
+@pytest.fixture()
+def bought_late(admin):
+    """The test car is bought on 1 March 2026: the tolls before that are from no car here."""
+    own(admin, 1, "2026-03-01 00:00+10")
+
+
+def test_tolls_from_before_any_car_say_so_and_offer_a_new_car_unticked(client, admin, bought_late):
+    html = upload(client).data.decode()
+    assert "2 tolls are" in html and "2026-02-10" in html and 'id="new-car"' in html and "New car (set up above)" in html
+    data = preview_fields(html, "/import/linkt/confirm")
+    assert [data[f"car_id_{n}"] for n in range(2)] == ["new"] * 2 and data["car_id_2"] == "1"
+    assert not re.search(r'name="include_0"[^>]*checked', html) and re.search(r'name="include_2"[^>]*checked', html)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.car").fetchone()["n"] == 1
+
+
+def test_a_new_car_is_made_when_a_toll_for_it_is_ticked(client, admin, bought_late):
+    data = tick_all(preview_fields(upload(client).data.decode(), "/import/linkt/confirm"))
+    data.update(car_name="Old wagon", car_kind="ICE")
+    resp = client.post(CONFIRM, data=data, headers=ORIGIN)
+    assert resp.status_code == 303 and "new_car=Old+wagon" in resp.headers["Location"]
+    made = admin.execute("SELECT id, kind FROM garagebooks.car WHERE name = 'Old wagon'").fetchone()
+    assert made["kind"] == "ICE"
+    assert [r["car_id"] for r in rows(admin)].count(made["id"]) == 2
+    assert len([r for r in rows(admin) if r["car_id"] == 1 and str(r["amount"]) != "20000.00"]) == 6
+    admin.execute("DELETE FROM garagebooks.expense WHERE car_id = %s", (made["id"],))
+    admin.execute("DELETE FROM garagebooks.car WHERE id = %s", (made["id"],))
+
+
+def test_a_new_car_with_no_details_is_refused_and_nothing_is_saved(client, admin, bought_late):
+    data = tick_all(preview_fields(upload(client).data.decode(), "/import/linkt/confirm"))
+    resp = client.post(CONFIRM, data=data, headers=ORIGIN)
+    html = resp.data.decode()
+    assert resp.status_code == 400 and "Enter the make and model, or a name for the car." in html
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.car").fetchone()["n"] == 1
+    assert len(rows(admin)) == 1     # only the purchase
+
+
+def test_a_new_car_is_not_made_when_no_ticked_toll_is_for_it(client, admin, bought_late):
+    data = preview_fields(upload(client).data.decode(), "/import/linkt/confirm")
+    data["include_2"] = "on"
+    assert client.post(CONFIRM, data=data, headers=ORIGIN).status_code == 303
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.car").fetchone()["n"] == 1

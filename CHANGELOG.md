@@ -8,10 +8,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 ## Unreleased
 
 - **Import tolls from Linkt.** **Cars → tolls from Linkt** reads the CSV of a Linkt account's History: each trip is a
-  toll in a **Tolls** category (made on import if you have none), with the road as its vendor, and the account's fees
+  toll in a **Tolls** category (made on import if you have none), with the road as its vendor, for the car you owned on
+  its date (an old car's tolls aren't put on the one that replaced it), and the account's fees
   and credits come across too. Payments (top-ups) are left out. As with the aCar import, every toll is shown to check,
   correct and untick before anything is saved, and a toll that matches an expense you already have is flagged and
-  left unticked. Nothing for installers to do. See *Importing tolls from Linkt* in the docs.
+  left unticked. Tolls from before any car you have are flagged, with a card to make a car for them. Nothing for
+  installers to do. See *Importing tolls from Linkt* in the docs.
 
 ## 0.6.0-rc1 - 2026-12-05
 

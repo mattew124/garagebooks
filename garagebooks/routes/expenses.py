@@ -347,7 +347,8 @@ def index(ctx):
 
 def linkt_message(n):
     skipped = request.args.get("skipped", 0, type=int)
-    text = f"Imported {n} toll{'' if n == 1 else 's'} from Linkt."
+    text = (f"Created the car {request.args.get('new_car', '')[:100]}. " if request.args.get("new_car") else "") \
+        + f"Imported {n} toll{'' if n == 1 else 's'} from Linkt."
     if skipped:
         text += f" Left {skipped} that {'was' if skipped == 1 else 'were'} already saved."
     if request.args.get("new_category"):
