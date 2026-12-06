@@ -125,4 +125,4 @@ With `SCHEDULER=off` no notices are sent.
 ## Upgrading
 
 The app adds the table and columns it needs itself. If you use the restricted database role
-(`scripts/provision-db.sh`), run that script again so the role can use the new `notification` table.
+(`scripts/provision-db.sh`), run that script again so the role can use the new `notification` table and the `notify_token` column.
