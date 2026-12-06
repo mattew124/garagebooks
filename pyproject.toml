@@ -76,8 +76,8 @@ ignore = ["README.md", "template.md.jinja"]
 wrap = false
 
 [[tool.towncrier.type]]
-directory = "upgrade"
-name = "Action needed before upgrading"
+directory = "breaking"
+name = "Breaking changes"
 showcontent = true
 
 [[tool.towncrier.type]]

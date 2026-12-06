@@ -40,7 +40,7 @@ elevation when it copies positions. Don't copy more than that.
    them. For a reviewed exception, excuse that one line and give the reason, for example
    `# nosec B603 - why`. Don't add project-wide ignores.
 6. Add a file to [changelog.d/](changelog.d/README.md); don't edit `CHANGELOG.md`. If installers
-   must do anything to upgrade, say so in an `upgrade` one.
+   must do anything to upgrade, say so in a `breaking` one.
 7. Update the pages in `docs/` that your change affects. A new or changed screen needs a
    screenshot marker (see "Documentation and screenshots" in `docs/development.md`), and no
    screenshot or example may show real data.

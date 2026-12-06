@@ -1,11 +1,13 @@
 # Changelog entries
 
 One file per change, so that two pull requests never edit the same lines. Name it
-`+<branch-or-topic>.<type>.md` and write the entry as plain Markdown, without a leading `-`.
+`+<branch-or-topic>.<type>.md` and write the entry as plain Markdown, without a leading `-`. The name alone
+chooses the subheading, so don't label the text ("**Fixed:**"). A pull request with a feature and a fix adds two
+files.
 
 | Type | Heading in the release |
 |---|---|
-| `upgrade` | Action needed before upgrading |
+| `breaking` | Breaking changes (say what the installer must do) |
 | `added` | Added |
 | `changed` | Changed |
 | `fixed` | Fixed |

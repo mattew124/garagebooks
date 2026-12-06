@@ -26,8 +26,8 @@ Rules of thumb:
 
 1. Pull requests merge into `main`, which the main dev stack runs and the owner tests. Label each pull request (`enhancement`, `bug`,
    `documentation`, `dependencies`, `internal`, or `breaking`): the labels are the groups in the release
-   notes. Each pull request adds a file to `changelog.d/` ([its README](changelog.d/README.md)), with an `upgrade`
-   one for any action installers must take.
+   notes. Each pull request adds a file to `changelog.d/` ([its README](changelog.d/README.md)), with a `breaking`
+   one for anything that breaks or needs action on upgrade.
    Before tagging, run `make changelog VERSION=X.Y.Z-rcN` in its own pull request, and open the entry it writes
    with a short paragraph saying what the release means for an installer and why it is worth having,
    then a **To upgrade** line. That paragraph is the first thing people read in the release notes.
@@ -82,7 +82,7 @@ The same workflow ends by creating a GitHub Release for the tag. The notes have 
 TeslaMate's do:
 
 1. The tag's entry from `CHANGELOG.md` (`scripts/changelog-entry.sh <tag>`): the summary paragraph, the
-   upgrade steps, then Added / Changed / Fixed. Nothing is posted for a tag with no entry, so write it first.
+   breaking changes, then Added / Changed / Fixed. Nothing is posted for a tag with no entry, so write it first.
 2. The merged pull requests since the previous tag, in groups chosen by their labels
    (`.github/release.yml`): new features and improvements, fixes, documentation, dependencies, build and
    internal, and "Other changes" for anything unlabelled. Write a clear pull request title: it is the line.

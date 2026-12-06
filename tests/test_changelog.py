@@ -1,8 +1,10 @@
 """scripts/changelog.py: a release's entry is built from the fragments in changelog.d/ (towncrier), plus the
 dependency updates Dependabot merged, which nobody writes a fragment for."""
 import importlib.util
+import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -38,14 +40,14 @@ def fragment(tree, name, text):
     (tree / "changelog.d" / name).write_text(text + "\n")
 
 
-def test_entries_are_grouped_under_subheadings_with_upgrade_actions_first(tree):
-    for kind in ("dependencies", "security", "fixed", "changed", "added", "upgrade"):
+def test_entries_are_grouped_under_subheadings_with_breaking_changes_first(tree):
+    for kind in ("dependencies", "security", "fixed", "changed", "added", "breaking"):
         fragment(tree, f"+x.{kind}.md", f"A {kind} entry\nover two lines.")
     changelog.build("0.4.0-rc2", "2026-11-20", root=tree)
     text = (tree / "CHANGELOG.md").read_text()
     entry = text.split(changelog.MARKER)[1].split("## 0.4.0-rc1")[0]
     assert [line for line in entry.splitlines() if line.startswith("#")] == [
-        "## 0.4.0-rc2 - 2026-11-20", "### Action needed before upgrading", "### Added", "### Changed",
+        "## 0.4.0-rc2 - 2026-11-20", "### Breaking changes", "### Added", "### Changed",
         "### Fixed", "### Security", "### Dependency updates"]
     assert "### Added\n\n- A added entry\n  over two lines.\n\n### Changed" in entry
     assert entry.endswith("over two lines.\n\n") and text.endswith(OLD)
@@ -68,3 +70,12 @@ def test_a_summary_opens_the_entry(tree):
     fragment(tree, "+x.fixed.md", "A fix.")
     changelog.build("0.4.0-rc2", "2026-11-20", summary="Why it matters.", root=tree)
     assert "## 0.4.0-rc2 - 2026-11-20\n\nWhy it matters.\n\n### Fixed\n" in (tree / "CHANGELOG.md").read_text()
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "changelog.d").glob("+*")), ids=lambda p: p.name)
+def test_each_waiting_fragment_has_a_known_type_and_no_heading_of_its_own(path):
+    """The file's name chooses the subheading: towncrier would drop an unknown type, and a label in the text
+    ("**Fixed:**") would repeat or contradict the subheading."""
+    types = {t["directory"] for t in tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["towncrier"]["type"]}
+    assert path.name.split(".")[-2:-1][0] in types and path.suffix == ".md"
+    assert not re.match(r"#|\*\*[A-Z]\w+:\*\*", path.read_text())
