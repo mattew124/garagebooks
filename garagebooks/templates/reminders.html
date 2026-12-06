@@ -4,6 +4,7 @@
 {% block main_attrs %} class="narrow"{% endblock %}
 {% set icons = {'overdue': '!', 'due_soon': '…', 'unknown': '?', 'upcoming': '–', 'info': 'i', 'resolved': '✓'} %}
 {% macro badge(st) %}<span class="badge status-{{ st.code }}"><span aria-hidden="true">{{ icons[st.code] }}</span> {{ st.label }}</span>{% endmacro %}
+{% macro done_by(r) %}{% if r.resolved_expense_id %}By <a href="{{ url_for('edit', expense_id=r.resolved_expense_id) }}">{{ r.expense_at|day }} · {{ r.expense_category }}{% if r.vendor %} · {{ r.vendor }}{% endif %} · {{ r.amount|money }}</a>{% else %}Resolved without an expense.{% endif %}{% endmacro %}
 {% block content %}
 <div class="page-head"><h1>Reminders</h1></div>
 {% if errors.get('new') %}<p class="notice bad" role="alert">Some details need another look: they are marked below.</p>{% endif %}
@@ -21,6 +22,15 @@
         {% if i.odometer.source == 'teslamate' %}(from TeslaMate){% else %}(entered {{ i.odometer.at|day }}){% endif %}{% else %}not recorded{% endif %}
       {% if i.every_months or i.every_km %}· Repeats every {% if i.every_months %}{{ i.every_months }} month{{ '' if i.every_months == 1 else 's' }}{% endif %}{% if i.every_months and i.every_km %} or {% endif %}{% if i.every_km %}{{ i.every_km|km }}{% endif %}{% endif %}</small></p>
     {% if i.notes %}<p class="meta"><small>{{ i.notes }}</small></p>{% endif %}
+    {% set before = earlier.get(i.reminder_id) %}
+    {% if before %}
+    <details class="history"><summary>Done {{ before|length }} time{{ '' if before|length == 1 else 's' }} before</summary>
+      <ul>
+        {% for r in before %}<li><small>{{ r.resolved_at|day }}{% if r.resolved_km is not none %} at {{ r.resolved_km|km }}{% endif %} · {{ done_by(r) }}</small></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
     {% if i.reminder_id %}
     <div class="reminder-actions">
       <details{{ ' open' if e }}><summary>Resolve</summary>
@@ -121,8 +131,7 @@
     <li class="reminder card" data-status="resolved" data-title="{{ r.title }}">
       <div class="reminder-head"><strong>{{ r.title }}</strong> <span class="badge status-resolved"><span aria-hidden="true">✓</span> Resolved</span></div>
       <p class="meta"><small>{{ r.car_name }} · {{ r.resolved_at|day }}{% if r.resolved_km is not none %} at {{ r.resolved_km|km }}{% endif %}</small></p>
-      <p class="meta"><small>{% if r.resolved_expense_id %}By <a href="{{ url_for('edit', expense_id=r.resolved_expense_id) }}">{{ r.expense_at|day }} · {{ r.expense_category }}{% if r.vendor %} · {{ r.vendor }}{% endif %} · {{ r.amount|money }}</a>
-        {% else %}Resolved without an expense.{% endif %}</small></p>
+      <p class="meta"><small>{{ done_by(r) }}</small></p>
       <form method="post" action="{{ url_for('reminder_unresolve', reminder_id=r.id) }}" data-confirm="Reopen the reminder “{{ r.title }}”?">
         <button type="submit" class="linklike">Reopen (resolved by mistake)</button></form>
     </li>

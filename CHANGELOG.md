@@ -11,6 +11,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   sent (so a server that denies anonymous publishing works), **Save and create topic** publishes the first message,
   notices carry a priority and tag by urgency, and a failed send is retried. An address already saved keeps working.
   Saving a token needs `GARAGEBOOKS_ENCRYPTION_KEY`; with the restricted database role nothing changes.
+- **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
+- **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
+
 - **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
 
 - The provider sign-in card notices a mailbox connected in another tab when you return to it.
