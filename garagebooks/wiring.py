@@ -285,6 +285,7 @@ def add_template_helpers(ctx):
     app.jinja_env.globals["applies"] = db.applies
     app.jinja_env.globals["wheel_names"] = validation.WHEELS
     app.jinja_env.globals["wheels_text"] = db.wheels_text
+    app.jinja_env.filters["model_year"] = validation.model_year_text
     app.jinja_env.filters["every"] = jobtext.every_in_words
     app.jinja_env.filters["job_state"] = jobtext.state
 

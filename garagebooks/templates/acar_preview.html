@@ -26,7 +26,7 @@
       {% if car_errors.model %}<span class="error">{{ car_errors.model }}</span>{% endif %}</label>
   </div>
   <div class="row">
-    <label>Model year <input form="import-form" name="car_model_year" inputmode="numeric" value="{{ new_car.model_year }}">
+    <label>Model year <input form="import-form" name="car_model_year" maxlength="7" value="{{ new_car.model_year }}">
       {% if car_errors.model_year %}<span class="error">{{ car_errors.model_year }}</span>{% endif %}</label>
     <label>Year built <input form="import-form" name="car_build_year" inputmode="numeric" value="{{ new_car.build_year }}">
       {% if car_errors.build_year %}<span class="error">{{ car_errors.build_year }}</span>{% endif %}</label>
