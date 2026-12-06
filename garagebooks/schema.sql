@@ -1745,3 +1745,12 @@ ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_provider text
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_model text
     CHECK (llm_model IS NULL OR llm_model ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$');
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_api_key text;
+
+-- Infotainment map updates (mapupdates.py), off unless switched on for a car on the Reminders page.
+--   map_check       ask the maker's portal about this car's VIN each week
+--   map_seen        the releases already told of ("name|week/year"), so each makes one reminder
+--   map_checked_at  when it was last asked, and map_result what it answered
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_check boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_seen text[] NOT NULL DEFAULT '{}';
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_checked_at timestamptz;
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_result text CHECK (map_result IS NULL OR length(map_result) <= 500);

@@ -11,6 +11,8 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
   registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
   sign-in.
+- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
+  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
 
 ## 0.6.0-rc1 - 2026-12-05
 

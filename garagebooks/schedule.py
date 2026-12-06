@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, jobs, notices, onedrive, outlook, places, storage, tax
+from . import ato, db, jobs, mapupdates, notices, onedrive, outlook, places, storage, tax
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -89,6 +89,10 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "cost of the matching TeslaMate charge. Says no Tesla connected until Tesla is.")
     scheduler.add("tesla_service", timedelta(hours=12), tesla_job(ctx, "service"),
                   "Brings in Tesla's finished service visits as Service expenses. Says no Tesla connected until Tesla is.")
+    scheduler.add("map_updates", timedelta(days=7),
+                  lambda conn: mapupdates.run(conn, mapupdates.http, datetime.now(ZoneInfo(ctx.tz)).date()),
+                  "Asks Škoda's update portal for new infotainment maps for the cars switched on at the Reminders page, "
+                  "and adds a reminder for a new release. This sends the car's VIN to Škoda.")
     ctx.app.extensions["scheduler"] = scheduler
     try:
         ctx.jobs_mode = jobs.mode(os.environ)

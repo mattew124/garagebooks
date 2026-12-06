@@ -4,6 +4,7 @@ import re
 
 from playwright.sync_api import expect
 
+from garagebooks import mapupdates
 from tests.e2e.conftest import OWNER, expect_layout
 
 
@@ -84,6 +85,25 @@ def test_add_a_reminder(page, demo, live_server, admin):
     form.locator("button[type=submit]").click()
     expect(page.locator("main")).to_contain_text("Wiper blades")
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.reminder WHERE title = 'Wiper blades'").fetchone()["n"] == 1
+
+
+def test_check_a_skoda_for_map_updates(page, demo, live_server, admin, monkeypatch):
+    monkeypatch.setattr(mapupdates, "http", lambda vin: (
+        '<h2>Update of your system Amundsen</h2><div class="map-wrapper"><h4>ECE 1 2030.1</h4>'
+        "<small>Valid since CW 6/2030</small></div>"))
+    car = admin.execute("SELECT id FROM garagebooks.car WHERE name = 'Demo Model 3'").fetchone()["id"]
+    try:
+        admin.execute("UPDATE garagebooks.car SET vin = 'TMBZZZ000X0000000' WHERE id = %s", (car,))
+        page.goto(live_server + "/reminders")
+        card = page.locator("#map-updates")
+        card.get_by_role("button", name="Check for map updates").click()
+        expect(card).to_contain_text("Latest: ECE 1 2030.1")
+        expect(page.locator(".reminder", has_text="Map update: Amundsen ECE 1 2030.1")).to_be_visible()
+        card.get_by_role("button", name="Stop checking").click()
+        expect(card.get_by_role("button", name="Check for map updates")).to_be_visible()
+    finally:
+        admin.execute("UPDATE garagebooks.car SET vin = NULL, map_check = false, map_seen = '{}', map_checked_at = NULL,"
+                      " map_result = NULL WHERE id = %s", (car,))
 
 
 def test_the_history_names_the_user_the_proxy_signed_in(page, demo, live_server):

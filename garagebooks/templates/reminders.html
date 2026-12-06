@@ -58,6 +58,26 @@
 {% endif %}
 
 {% include "_suggested_reminders.html" %}
+{% if map_cars %}
+<section class="card stack" id="map-updates">
+  <h2 class="card-title">Infotainment map updates</h2>
+  <p><small>Checked weekly on Škoda's update portal, with a reminder for each new release. Checking sends the car's VIN to Škoda.</small></p>
+  {% for c in map_cars %}
+  <div class="map-car" data-car-id="{{ c.id }}">
+    <p><strong>{{ c.name }}</strong>{% if c.map_check and c.map_result %}
+      <br><small>{{ c.map_result }}{% if c.map_checked_at %} (checked {{ c.map_checked_at|day }}){% endif %}</small>{% endif %}</p>
+    <div class="reminder-actions">
+      <form method="post" action="{{ url_for('reminder_map_check', car_id=c.id) }}">
+        <input type="hidden" name="on" value="1">
+        <button type="submit" class="secondary">{{ 'Check now' if c.map_check else 'Check for map updates' }}</button></form>
+      {% if c.map_check %}<form method="post" action="{{ url_for('reminder_map_check', car_id=c.id) }}">
+        <input type="hidden" name="on" value="0">
+        <button type="submit" class="linklike">Stop checking</button></form>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 <form method="post" action="{{ url_for('reminder_add') }}" class="card stack" id="add-reminder">
   <h2 class="card-title">Add a reminder</h2>
   {{ fields(values.get('new', {}), errors.get('new', {}), cars, categories, lead_days, lead_km, standard=standard, odometers=odometers, today=today_iso, items=item_choices) }}

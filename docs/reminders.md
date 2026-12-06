@@ -54,6 +54,22 @@ sold car's are not offered. Saving an expense with service items ticked goes str
 
 An error is shown beside the field it is about, and what you typed is kept.
 
+## Infotainment map updates
+
+For a Škoda with its VIN entered on the **Cars** page, the Reminders page has an **Infotainment map updates**
+card. Press **Check for map updates** and GarageBooks asks [Škoda's update portal](https://updateportal.skoda-auto.com/)
+which maps it offers for that car, then asks again each week. A release it hasn't seen on the car becomes a reminder
+due that day, so your [notifications](notifications.md) tell you about it. The first check makes one for the maps
+offered now: if the car already has them, resolve it.
+
+- Checking **sends the car's VIN to Škoda**, so it is off until you switch it on. **Stop checking** switches it off.
+- GarageBooks can't see which maps the car has installed, and downloads nothing: do that from the portal.
+- Some VINs have no maps on the portal; the card says so.
+- Only Škoda is supported so far. The portal has no public interface, so if its page changes the card says it
+  couldn't be read.
+
+<!-- screenshot: reminders-map-updates - The Infotainment map updates card, with a car switched on -->
+
 ## What the statuses mean
 
 Each reminder shows a word as well as a colour:
