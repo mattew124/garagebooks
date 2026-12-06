@@ -7,6 +7,22 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+## 0.6.0-rc1 - 2026-12-05
+
+**Tesla invoices, receipts that read themselves, and a fuller picture of what a car costs.** GarageBooks can now
+connect to your Tesla account to bring in each charging invoice and service visit, and set the matching TeslaMate
+charge's cost to the invoiced amount. A receipt, scan or phone photo is read into the expense (the date, amount,
+vendor, litres and address), with an optional Google Gemini fallback for what the built-in rules can't read.
+There is more besides: fuel types and a fuel dashboard, a Location for every expense, reminders that start from how
+often a job is done, an after-tax cost of ownership on the dashboard, service items, an aCar import, and a
+sign-in code the claims feature can read from your mailbox. It also brings everything in 0.5.0-rc1.
+
+**To upgrade:** pull the new image; the app adds its new tables and columns itself. Installers on the restricted
+database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first: it grants the new tables, and
+`UPDATE (cost)` on TeslaMate's `charging_processes`, the only write to TeslaMate, used only while **Set the cost in
+TeslaMate** is on the Tesla page. Reading documents with AI and the Tesla sync are off until you set them up, and
+both need `GARAGEBOOKS_ENCRYPTION_KEY`.
+
 - **Development:** every green push to the default branch now publishes a dev image, `:edge` (and a fixed
   `:sha-<commit>`), which is not a release and never moves `:rc` or `:latest`. `make ship PR=<number>` merges a pull
   request, waits for that image and runs it on the main dev stack. Nothing for installers to do.
@@ -101,7 +117,6 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   area, each with `register(app, ctx)`), the start-up wiring is in `garagebooks/wiring.py` and `garagebooks/schedule.py`,
   and the long import, categories and lease-form functions are split into small ones. Endpoint names, URLs and
   behaviour are unchanged. Nothing for installers to do.
-- **Tesla charging invoices and service history.** Connect your Tesla account (**Settings → Tesla**) and GarageBooks
 - **The Tesla settings page is now called "Tesla invoices and service history"** in the Settings menu and on the page,
   so the name says what it is for. The address (`/tesla`) and the redirect URI registered with Tesla are unchanged. A
   new **Register the app** step fixes Tesla's *HTTP 412* ("Unregistered account"): each Tesla app has to be registered
@@ -125,7 +140,7 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   `UPDATE (cost)` on `charging_processes`, the only write to TeslaMate, used only while **Set the cost in TeslaMate** is on.
 
 - **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
-  containers made, keeping the dev stack's test database.
+  containers made, keeping the dev stack's test database. The test databases are on disk again, not in RAM.
 - **Development:** a `Makefile` is now the one way in to the developer tooling: `make help` lists every target
   (`make up`, `make test-browser FAILED=1`, `make demo-screenshots`, `make prune DRY_RUN=1`, and so on), and also
   runs pytest, CodeQL and the docs preview. Every `scripts/dev.sh` command has a target, options are variables
@@ -198,8 +213,6 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   restart a stack started with `STAND_IN=1` on the connector `dev.env` names, and `test-browser`, which submits
   claims, only checked its own settings. It now refuses unless the running app is on the stand-in, and
   `onedrive-link` keeps a stack on it. Nothing changes for installers.
-- **Development:** `scripts/dev.sh down` and the test runs now delete the anonymous Docker volumes their
-  containers made, keeping the dev stack's test database. The test databases are on disk again, not in RAM.
 - **Ask the provider to pay a registration.** Claiming a Registration expense now offers a **registration renewal
   request** as well as a claim for one already paid, with the notice's payment references filled in and the
   provider's declaration to accept. The lease's **The provider renews it** tick picks which the page starts on. It
