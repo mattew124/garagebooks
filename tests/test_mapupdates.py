@@ -11,9 +11,15 @@ from tests.test_reminders import ORIGIN, connect, start
 VIN = "TMBZZZ000X0000000"      # invented
 
 
-def page(*maps, system="Amundsen"):
+URL = "https://download.updateportal.skoda-auto.com/maps/EXAMPLE_203001.zip"
+
+
+def page(*maps, system="Amundsen", url=URL):
     blocks = "".join(f'<div class="map-wrapper" style="display:block;">\n<h4>{name}</h4>\n'
-                     f"<small>Valid since CW {week}</small>\n<div><small>Use an empty SD card</small></div></div>"
+                     f"<small>Valid since CW {week}</small>\n<div><small>Use an empty SD card with a capacity at least\n"
+                     "<b>32 GB</b></small></div></div>\n<table><tr><td><img /></td></tr><tr><td style=\"x\">\n"
+                     "<small>Andorra, Spain</small></td></tr><tr><td><div class=\"map-download-btn\" "
+                     f"onclick=\"showEula(event, '{url}', 'EXAMPLE_203001', 'Map')\">\n<i></i>\n17.00GB (zip)\n</div></td></tr></table>"
                      for name, week in maps)
     return f"<html><h2>Update of your system {system}</h2>{blocks}<h4>Radio station logos</h4></html>"
 
@@ -24,7 +30,11 @@ NOT_FOUND = ('<h2>Update of your system </h2><div class="alert bg-white">\n'
 
 def test_the_maps_and_their_system_are_read_from_the_page():
     found = mapupdates.parse(page(("ECE 1 2030.1", "6/2030"), ("ECE &amp; 2 2030.1", "45/2030")))
-    assert found == mapupdates.Found("Amundsen", (("ECE 1 2030.1", "6/2030"), ("ECE & 2 2030.1", "45/2030")))
+    assert found.system == "Amundsen"
+    assert [(m.name, m.week) for m in found.maps] == [("ECE 1 2030.1", "6/2030"), ("ECE & 2 2030.1", "45/2030")]
+    first = found.maps[0]
+    assert (first.sd_card, first.countries, first.package, first.size, first.url) == (
+        "32 GB", "Andorra, Spain", "EXAMPLE_203001", "17.00GB (zip)", URL)
 
 
 def test_a_vin_the_portal_does_not_know_has_no_maps():
@@ -146,7 +156,18 @@ def test_the_job_is_scheduled_weekly(setup):
 
 
 def test_several_new_maps_make_one_reminder_with_a_short_title():
-    found = mapupdates.Found("Amundsen", tuple((f"ECE {n} 2030.1", "6/2030") for n in range(1, 9)))
+    found = mapupdates.parse(page(*((f"ECE {n} 2030.1", "6/2030") for n in range(1, 9))))
     made = mapupdates.reminder_for(1, found, list(found.maps), date(2030, 3, 1))
     assert made["title"] == "Map update: Amundsen ECE 1 2030.1 and 7 more"
-    assert all(name in made["notes"] for name, _ in found.maps)
+    assert all(m.name in made["notes"] for m in found.maps)
+
+
+@pytest.mark.parametrize("package,version,region", [("HIGH2_P433_ROW_202545", "P433", "ROW"),
+                                                    ("HIGH12_P310_EU_202245", "P310", "EU"), ("STD2_2610_EU1_2026", "", ""), ("", "", "")],
+                         ids=["ROW", "EU", "another naming", "none"])
+def test_the_version_the_car_shows_is_read_from_the_package_name(package, version, region):
+    url = f"https://download.updateportal.skoda-auto.com/maps/{package}.zip" if package else ""
+    [m] = mapupdates.parse(page(("MRM 2030", "45/2030"), url=url).replace("EXAMPLE_203001", package)).maps
+    assert (m.version, m.region) == (version, region)
+    title = mapupdates.reminder_for(1, mapupdates.Found("Columbus", (m,)), [m], date(2030, 3, 1))["title"]
+    assert title == "Map update: Columbus MRM 2030" + (f" ({version})" if version else "")
