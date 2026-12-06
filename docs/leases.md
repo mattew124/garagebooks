@@ -240,7 +240,7 @@ is more than $0, falls inside a lease of the car and has not been claimed yet.
 3. If the provider has signed you out, the page offers **Sign in**, and a box for the code it sends you. Choose
    whether the code comes by **SMS** or **Email**. For email, give a word to look for in the sender or subject
    (smartsalary if left empty); with the [mailbox](mailbox.md) connected, the code is read from its Inbox and sent
-   for you, and otherwise you type it. If it isn't connected, **Connect your mailbox** on that page opens its setup in a
+   for you, and otherwise you type it. If it isn't connected, the **Connect your mailbox** link beside the box opens its setup in a
    new tab.
 4. A warning, such as one saying the invoice was already claimed, is shown in red and **Submit claim**
    is withheld. Otherwise choose **Submit claim**. This sends a real claim to the provider.
