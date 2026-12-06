@@ -39,8 +39,9 @@ def test_the_upload_page_asks_for_a_file_and_a_car(client):
     assert 'class="drop" id="linkt-drop" data-drop-ext=".csv"' in html
 
 
-def test_the_cars_page_links_to_it(client):
-    assert 'href="/import/linkt"' in client.get("/cars").data.decode()
+def test_the_settings_menu_links_to_it_beside_the_tesla_invoices(client):
+    menu = client.get("/").data.decode().split('id="settings-menu"')[1].split("</div>")[0]
+    assert menu.index("Tesla invoices") < menu.index('href="/import/linkt"')
 
 
 def test_the_preview_lists_every_cost_oldest_first_and_saves_nothing(client, admin):

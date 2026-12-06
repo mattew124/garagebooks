@@ -283,7 +283,8 @@ fill-ups out or import one vehicle at a time for more.
 # Importing tolls from Linkt
 
 The tolls on a **Linkt** account (its Queensland, New South Wales and Victorian toll roads) can be brought in from the CSV of its account history. On the Linkt website, open
-**History** and download it as a CSV file. Then, on the **Cars** page, press **tolls from Linkt** and choose the file (with the button, or by dropping it onto the box). There is no
+**History** and download it as a CSV file. Then open
+**Settings → Linkt toll import** and choose the file (with the button, or by dropping it onto the box). There is no
 car to choose first: each toll is matched to a car by its date, tag and plate.
 
 <!-- screenshot: linkt-import - The Linkt import page: the file, the car and the preview table -->
