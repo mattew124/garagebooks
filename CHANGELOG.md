@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
+  package, and can download the package into a maps folder (a NAS share) over many connections.
+  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
+
 - **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
 
 - **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
