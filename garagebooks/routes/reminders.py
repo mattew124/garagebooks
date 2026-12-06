@@ -62,12 +62,13 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         items = open_items(ctx, conn)
         done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
+        earlier = reminders.occurrences(items, db.resolved_reminders(conn)[0], db.previous_reminder_ids(conn))
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
         map_cars = checkable_cars(conn)
         downloads = db.map_downloads(conn)
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
-                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
+                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices, earlier=earlier,
                            map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(),
                            # Not looked at while a download is writing to it: a busy share can be slow to answer.
                            maps_problem=None if any(d["state"] == "running" and not d["stalled"] for d in downloads.values())
@@ -155,14 +156,37 @@ def reminder_map_download(ctx, car_id):
     return redirect(url_for("reminders_page") + "#map-updates", 303)
 
 
+def chosen_intervals(suggestion, form, today):
+    """The suggestion at the intervals typed beside it (the usual ones when the form has none).
+    ValueError when they are unusable."""
+    pick = f"{suggestion['car_id']}:{suggestion['key']}"
+    typed = [form.get(f"every_{unit}:{pick}", str(suggestion[unit] or "")) for unit in ("months", "km")]
+    changed = reminders.with_intervals(suggestion, *validation.parse_intervals(*typed), today)
+    if changed["due_date"] is None and changed["due_km"] is None:
+        raise ValueError("That expense has no odometer reading to count km from: enter months.")
+    return changed
+
+
 @routes.post("/reminders/suggested")
 def reminders_add_suggested(ctx):
-    """Add the standard reminders ticked on the suggestions list. A pick that is no longer offered is skipped."""
+    """Add the standard reminders ticked on the suggestions list, at the intervals beside each. A pick that is no
+    longer offered is skipped; one unusable interval adds none."""
     wanted = set(request.form.getlist("pick"))
+    today = today_here(ctx)
+    chosen, errors = [], {}
     with ctx.connect() as conn:
-        chosen = [s for s in reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz)) if f"{s['car_id']}:{s['key']}" in wanted]
-        for s in chosen:
-            db.add_reminder(conn, reminders.suggested_reminder(s))
+        for s in reminders.suggestions(conn, today, tz=ZoneInfo(ctx.tz)):
+            pick = f"{s['car_id']}:{s['key']}"
+            if pick in wanted:
+                try:
+                    chosen.append(chosen_intervals(s, request.form, today))
+                except ValueError as exc:
+                    errors[pick] = str(exc)
+        if not errors:
+            for s in chosen:
+                db.add_reminder(conn, reminders.suggested_reminder(s))
+    if errors:
+        return render_reminders(ctx, {"suggested": errors}, {"suggested": request.form}, 400)
     ctx.log.info("%d suggested reminder(s) added", len(chosen))
     return redirect(url_for("reminders_page", msg="reminder_added"), 303)
 
