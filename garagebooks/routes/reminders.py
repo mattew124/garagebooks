@@ -1,12 +1,13 @@
 """Reminders: the page, adding, editing, resolving, and the ones tied to an expense."""
 
+from contextlib import suppress
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from flask import (abort, g, redirect, render_template, request,
                    url_for)
 
-from .. import db, reminders, sources, validation
+from .. import db, mapupdates, reminders, sources, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import or_404, today_here
@@ -61,10 +62,32 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
+        map_cars = checkable_cars(conn)
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
                            pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
+                           map_cars=map_cars,
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
                            message=MESSAGES.get(request.args.get("msg", "")), **form), status
+
+
+def checkable_cars(conn):
+    return [c for c in db.map_cars(conn) if mapupdates.eligible(c["vin"])]
+
+
+@routes.post("/reminders/maps/<int:car_id>")
+def reminder_map_check(ctx, car_id):
+    """Switch a car's map check on (and check at once) or off."""
+    on = request.form.get("on") == "1"
+    with ctx.connect() as conn:
+        car = next((c for c in checkable_cars(conn) if c["id"] == car_id), None)
+        or_404(car is not None)
+        db.set_map_check(conn, car_id, on)
+    if on:
+        # A failure is swallowed after being kept as the car's result, which the page shows; the commit still happens.
+        with ctx.connect() as conn, suppress(mapupdates.MapError):
+            mapupdates.check_car(conn, car, mapupdates.http, today_here(ctx))
+    ctx.log.info("map check %s for car %s", "on" if on else "off", car_id)
+    return redirect(url_for("reminders_page") + "#map-updates", 303)
 
 
 @routes.post("/reminders/suggested")

@@ -73,6 +73,16 @@ def no_ato_network(monkeypatch):
     monkeypatch.setattr(ato, "get", refuse)
 
 
+@pytest.fixture(autouse=True)
+def no_map_portal_network(monkeypatch):
+    """The map_updates job and its button must never ask Škoda's portal in a test."""
+    from garagebooks import mapupdates
+
+    def refuse(vin):
+        raise mapupdates.MapError("no network in tests")
+    monkeypatch.setattr(mapupdates, "http", refuse)
+
+
 def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("teslamate") and not TESLAMATE:
@@ -189,7 +199,8 @@ def admin(pg):
             script.append(OWN_CAR)       # a test may have deleted it
         script += [
             f"UPDATE garagebooks.car SET name = 'Test car', kind = 'BEV', name_from_teslamate = {'true' if TESLAMATE else 'false'},"
-            " vin = NULL, build_year = NULL, model_year = NULL, body_type = NULL WHERE id = 1",
+            " vin = NULL, build_year = NULL, model_year = NULL, body_type = NULL,"
+            " map_check = false, map_seen = '{}', map_checked_at = NULL, map_result = NULL WHERE id = 1",
             "SELECT garagebooks.build_ownership(true)",
             "DELETE FROM garagebooks.category WHERE sort_order = 100",
             "DELETE FROM garagebooks.fuel_type WHERE sort_order = 100",          # types a test added
