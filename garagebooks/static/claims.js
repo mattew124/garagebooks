@@ -39,6 +39,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const channelBox = box.querySelector("[name=channel]");
   const showFrom = () => box.querySelectorAll("[data-signin-from], [data-signin-from-hint]").forEach((el) => { el.hidden = channelBox.value !== "email"; });
   channelBox.addEventListener("change", showFrom);
+  // The mailbox is linked in another tab: on coming back, ask once and update the hint. No reload, which would
+  // lose a sign-in under way.
+  const mailHint = box.querySelector("[data-connected-text]");
+  const checkMailbox = async () => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const state = await (await fetch(box.dataset.statusUrl)).json();
+      if (!state.mail_connected) return;
+      mailHint.textContent = mailHint.dataset.connectedText;
+      document.removeEventListener("visibilitychange", checkMailbox);
+    } catch (e) { /* ask again next time */ }
+  };
+  if (mailHint) document.addEventListener("visibilitychange", checkMailbox);
   let timer = null;
   let giveUp = 0;
   const poll = async () => {

@@ -7,6 +7,8 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- The provider sign-in card notices a mailbox connected in another tab when you return to it.
+
 - The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
 
 

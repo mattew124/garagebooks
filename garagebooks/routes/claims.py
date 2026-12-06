@@ -458,7 +458,8 @@ def claims_signin_status(ctx):
     view = signin_view(reply.body)
     if view["state"] == "code_needed" and code_from_mailbox(ctx, reply.body.get("signin")):
         view = {"state": "checking"}
-    return jsonify(ok=True, provider=claim_lib.text(reply.body.get("provider"), 100), signin=view)
+    return jsonify(ok=True, provider=claim_lib.text(reply.body.get("provider"), 100), signin=view,
+                   mail_connected=claims_code_choice(ctx)["mail_connected"])
 
 
 @routes.post("/claims/signin")
