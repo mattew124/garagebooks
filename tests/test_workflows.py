@@ -34,6 +34,8 @@ def test_the_edge_workflow_publishes_a_dev_build_and_never_a_release_tag():
     assert set(trigger) == {"push"}, "a push only: no pull request or workflow_run runs this with untrusted code"
     jobs = workflow["jobs"]
     assert jobs["test"]["uses"] == "./.github/workflows/ci.yml"
+    # Merges close together make one image: a newer push cancels the run still building an older one.
+    assert workflow["concurrency"] == {"group": "edge-image", "cancel-in-progress": True}
     job = jobs["image"]
     assert job["needs"] == "test"
     assert job["if"] == "github.ref_name == github.event.repository.default_branch"

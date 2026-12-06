@@ -235,7 +235,8 @@ copies your `dev.env` into new Claude Code worktrees.
 Every green push to the default branch also publishes an image, `ghcr.io/<owner>/garagebooks:edge` (and a fixed
 `:sha-<commit>`), built by `.github/workflows/edge.yml` after CI passes. `make ship PR=<number>` squash-merges a
 pull request once its required checks pass, then waits in the background for that commit's image and runs it on the
-main checkout's stack (`make up IMAGE=...`). Its progress is in `~/.cache/garagebooks/ship.log`. Set
+main checkout's stack (`make up IMAGE=...`). Merges close together make one image: a newer push cancels the build
+of an older commit, and only the newest is deployed. Its progress is in `~/.cache/garagebooks/ship.log`. Set
 `SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
 finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 

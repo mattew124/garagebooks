@@ -19,6 +19,7 @@ case "$1 $2" in
   "pr merge") exit 0 ;;
   "pr view") echo "$MERGE_SHA" ;;
   "run list")
+      case "$*" in *headSha*) echo "${NEWEST_SHA:-$MERGE_SHA}"; exit 0 ;; esac
       n=$(($(cat "$STUB_DIR/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STUB_DIR/n"
       if [ "$n" -le "${FIND_AFTER:-0}" ]; then echo ""; else echo "4242"; fi ;;
   "run watch") exit 0 ;;
@@ -80,7 +81,7 @@ def test_it_gives_up_when_no_image_run_ever_appears(tmp_path):
 
 def test_a_failed_or_skipped_image_run_deploys_nothing(tmp_path):
     """CI failing makes the edge workflow's run 'skipped', and `gh run watch` exits 0 for that."""
-    for conclusion in ("failure", "skipped", "cancelled"):
+    for conclusion in ("failure", "skipped"):
         r, calls = run(tmp_path, "123", RUN_CONCLUSION=conclusion)
         assert r.returncode != 0, conclusion
         assert not any(c.startswith("make ") for c in calls), conclusion
@@ -89,10 +90,63 @@ def test_a_failed_or_skipped_image_run_deploys_nothing(tmp_path):
         (tmp_path / "n").unlink(missing_ok=True)
 
 
+def test_a_run_cancelled_by_a_newer_merge_is_left_to_the_newer_waiter(tmp_path):
+    """The edge workflow cancels the build of an older commit when a newer one is pushed: one image for a burst of
+    merges. The newer commit's own waiter deploys it, so this one stops quietly."""
+    r, calls = run(tmp_path, "--wait", SHA, RUN_CONCLUSION="cancelled", NEWEST_SHA="f" * 40)
+    assert r.returncode == 0, r.stderr
+    assert not any(c.startswith(("make ", "notify error")) for c in calls)
+    assert "newer" in r.stdout
+
+
+def test_a_run_cancelled_with_nothing_newer_is_an_error(tmp_path):
+    r, calls = run(tmp_path, "--wait", SHA, RUN_CONCLUSION="cancelled")
+    assert r.returncode != 0
+    assert any(c.startswith("notify error") for c in calls)
+
+
 def test_a_failed_deploy_is_reported_as_an_error(tmp_path):
     r, calls = run(tmp_path, "123", MAKE_RC="2")
     assert r.returncode != 0
     assert any(c.startswith("notify error") for c in calls)
+
+
+def history(tmp_path):
+    """A scratch checkout with two commits, old then new: what ship.sh asks about ancestry."""
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    shas = []
+    for name in ("old", "new"):
+        (repo / name).write_text(name)
+        for args in (["init", "-q"] if not shas else [], ["add", name], ["commit", "-q", "-m", name]):
+            if args:
+                subprocess.run(["git", *args], cwd=repo, check=True, env=env, capture_output=True)
+        shas.append(subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, env=env,
+                                   capture_output=True, text=True).stdout.strip())
+    return repo, shas
+
+
+def test_an_older_commit_that_finishes_later_does_not_replace_a_newer_deploy(tmp_path):
+    """Two merges close together: both waiters queue on the lock, and the older one can get there second."""
+    repo, (old, new) = history(tmp_path)
+    kw = {"SHIP_MAIN": str(repo), "SHIP_STATE": str(tmp_path / "last")}
+    _, first = run(tmp_path, "--wait", new, **kw)
+    assert any(c.endswith(f"sha-{new[:7]}") for c in first if c.startswith("make "))
+    r, calls = run(tmp_path, "--wait", old, **kw)
+    assert r.returncode == 0, r.stderr
+    assert not any(c.startswith("make ") for c in calls[len(first):]), calls
+    assert (tmp_path / "last").read_text().strip() == new
+
+
+def test_a_newer_commit_after_an_older_one_deploys(tmp_path):
+    repo, (old, new) = history(tmp_path)
+    kw = {"SHIP_MAIN": str(repo), "SHIP_STATE": str(tmp_path / "last")}
+    run(tmp_path, "--wait", old, **kw)
+    _, calls = run(tmp_path, "--wait", new, **kw)
+    assert len([c for c in calls if c.startswith("make ")]) == 2
+    assert (tmp_path / "last").read_text().strip() == new
 
 
 def test_wait_mode_skips_the_merge(tmp_path):

@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# Merges close together make one image: a newer push cancels the run still testing or building an older commit
+# (scripts/ship.sh sees that and leaves the deploy to the newer commit's own waiter).
+concurrency:
+  group: edge-image
+  cancel-in-progress: true
+
 jobs:
   test:
     if: github.ref_name == github.event.repository.default_branch
