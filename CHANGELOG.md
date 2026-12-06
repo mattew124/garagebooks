@@ -7,6 +7,8 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Fixed:** a map download's progress updates by itself (the Update progress link did nothing).
+
 - The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
 
 

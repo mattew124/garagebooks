@@ -73,7 +73,7 @@ offered now: if the car already has them, resolve it.
 ### Downloading a map
 
 **Download to the maps folder** fetches the package over 16 connections at once, because one connection to Škoda's
-server is slow. It runs on the server, so you can close the page; **Update progress** reloads it. If it stops, press
+server is slow. It runs on the server, so you can close the page; while it is open, the percentage updates by itself. If it stops, press
 Download again and it carries on. A file already in the folder is never written over. Downloading accepts Škoda's
 legal terms, shown on its portal. Unzip the package onto an empty SD card as Škoda's manual describes.
 

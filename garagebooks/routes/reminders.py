@@ -6,7 +6,7 @@ from contextlib import suppress
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from flask import (abort, g, redirect, render_template, request,
+from flask import (abort, g, jsonify, redirect, render_template, request,
                    url_for)
 
 from .. import db, mapdownload, mapupdates, reminders, sources, validation
@@ -65,11 +65,13 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
         map_cars = checkable_cars(conn)
-        downloads = {**db.map_downloads(conn)}
+        downloads = db.map_downloads(conn)
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
                            pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
                            map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(),
-                           maps_problem=mapdownload.folder_problem(maps_dir()),
+                           # Not looked at while a download is writing to it: a busy share can be slow to answer.
+                           maps_problem=None if any(d["state"] == "running" and not d["stalled"] for d in downloads.values())
+                           else mapdownload.folder_problem(maps_dir()),
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
                            message=MESSAGES.get(request.args.get("msg", "")), **form), status
 
@@ -125,6 +127,16 @@ def download_map(ctx, url, folder, name):
         raise
     note("done")
     ctx.log.info("map %s downloaded", name)
+
+
+@routes.get("/reminders/maps/progress")
+def reminder_map_progress(ctx):
+    """How far a download has got, for the page to show without reloading."""
+    with ctx.connect() as conn:
+        d = db.map_downloads(conn).get(request.args.get("file", ""))
+    or_404(d is not None)
+    return jsonify(state="stalled" if d["stalled"] else d["state"],
+                   percent=round(100 * d["done_bytes"] / d["total_bytes"]) if d["total_bytes"] else 0)
 
 
 @routes.post("/reminders/maps/<int:car_id>/download")
