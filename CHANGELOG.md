@@ -5,26 +5,7 @@ steps are in [RELEASING.md](RELEASING.md). Newest first.
 
 Each entry says what an installer must do to upgrade. Where nothing is said, pull the new image.
 
-## Unreleased
-
-- **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
-
-- The provider sign-in card notices a mailbox connected in another tab when you return to it.
-
-- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
-
-- **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
-  registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
-  registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
-  sign-in.
-- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
-  package, and can download the package into a maps folder (a NAS share) over many connections.
-  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
-
-- **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
-
-- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
-  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
+<!-- towncrier release notes start -->
 
 ## 0.6.0-rc1 - 2026-12-05
 

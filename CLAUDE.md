@@ -143,7 +143,8 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
 - Dashboard panel ids are unique across the file. Before adding a panel, list the ids on `main` and the
   open branches (`git grep '"id":' origin/<branch> -- grafana`), and take the next free number. Add new
   panels as a row below existing ones, and don't move existing panels.
-- A CHANGELOG entry goes at the top of **Unreleased**. Expect to resolve it by hand when branches merge.
+- A changelog entry is its own file in `changelog.d/` (`+<topic>.<type>.md`, see its README). Never edit
+  `CHANGELOG.md` outside a release (`make changelog VERSION=...`).
 - A branch that depends on another is stacked on it (`gh pr create --base <that branch>`), says so at
   the top of its pull request, and is retargeted to `main` when the base merges.
 - Give each `gh pr create` its own body file (`--body-file`) with a unique name: `/tmp/pr_body.md` is
@@ -176,7 +177,7 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   - When steps fail, fix them and run `make test-browser FAILED=1`, which reruns only the steps that failed.
     Never rerun the whole suite for one failure. A step that fails once and passes on `--failed` with no
     change is load or timing: say so in the pull request and don't chase it.
-- After merging `main` into a branch, rerun nothing locally if only the CHANGELOG or docs conflicted: CI
+- After merging `main` into a branch, rerun nothing locally if only docs conflicted: CI
   checks the merge. If code conflicted, run the tests of the files involved.
 - Browser tests: select within one form (`form[action$="/readings"] input[name=date]`), not
   `.car input[name=date]`, because a card holds several forms. Clean up what a test adds in a

@@ -1,0 +1,8 @@
+{% for section in sections.values() %}{% for type, definition in definitions.items() if type in section %}
+### {{ definition.name }}
+
+{% for text in section[type] %}
+- {{ text }}
+{% endfor %}
+
+{% endfor %}{% endfor %}

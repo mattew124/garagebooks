@@ -26,8 +26,9 @@ Rules of thumb:
 
 1. Pull requests merge into `main`, which the main dev stack runs and the owner tests. Label each pull request (`enhancement`, `bug`,
    `documentation`, `dependencies`, `internal`, or `breaking`): the labels are the groups in the release
-   notes. Add each change to "Unreleased" in `CHANGELOG.md` as you go, and note any action installers must take.
-   Before tagging, rename "Unreleased" to `## X.Y.Z-rcN - date` in its own pull request, and open the entry
+   notes. Each pull request adds a file to `changelog.d/` ([its README](changelog.d/README.md)), with an `upgrade`
+   one for any action installers must take.
+   Before tagging, run `make changelog VERSION=X.Y.Z-rcN` in its own pull request, and open the entry it writes
    with a short paragraph saying what the release means for an installer and why it is worth having,
    then a **To upgrade** line. That paragraph is the first thing people read in the release notes.
 2. Tag a **release candidate**: `git tag -a v0.3.0-rc1 -m "v0.3.0-rc1" && git push origin v0.3.0-rc1`.
