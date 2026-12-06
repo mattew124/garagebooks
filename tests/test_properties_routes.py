@@ -489,11 +489,11 @@ def test_onedrive_credentials_save_only_what_validates(world, form):
 @EXAMPLES
 @given(st.dictionaries(st.sampled_from(["state", "code", "error", "error_description"]),
                        st.one_of(text, st.just("AUTH-CODE"))), st.one_of(st.none(), text.filter(lambda s: s.isascii() and s.isprintable() and ";" not in s)))
-def test_onedrive_callback_takes_any_query(world, query, cookie):
+def test_microsoft_callback_takes_any_query(world, query, cookie):
     client = world.prepare() if world.client is None else world.client
     if cookie is not None:
         client.set_cookie("onedrive_sign_in", cookie)
-    assert client.get("/onedrive/callback", query_string=query).status_code in OK
+    assert client.get("/microsoft/callback", query_string=query).status_code in OK
     client.delete_cookie("onedrive_sign_in")
     world.prepare()
 
