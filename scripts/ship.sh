@@ -8,7 +8,8 @@
 # outlives the terminal or session that started it, and logs to $SHIP_LOG. It waits for the "Edge image"
 # workflow (.github/workflows/edge.yml) to finish on that commit, and deploys only if that run succeeded: a
 # failed CI run makes the workflow's run "skipped", which `gh run watch` reports as success, so the conclusion is
-# checked. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
+# checked. A run cancelled because a newer commit was pushed (merges close together make one image) is left to
+# that commit's own waiter. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
 # queue on a lock, and the images can finish in either order: a commit is skipped when a descendant of it was
 # already deployed, so the newest image is the one left running.
 #
@@ -47,6 +48,11 @@ find_run() {
     gh run list --workflow edge.yml --commit "$1" --limit 1 --json databaseId --jq '.[0].databaseId // empty'
 }
 
+# The commit of the newest edge run: when it isn't this one, a newer merge has replaced it.
+newest_run_sha() {
+    gh run list --workflow edge.yml --limit 1 --json headSha --jq '.[0].headSha // empty'
+}
+
 wait_and_deploy() {
     local sha="$1" short image run waited=0 conclusion last
     short="${sha:0:7}"
@@ -64,6 +70,10 @@ wait_and_deploy() {
     done
     gh run watch "$run" --exit-status >/dev/null 2>&1 || true
     conclusion="$(gh run view "$run" --json conclusion --jq .conclusion)"
+    if [ "$conclusion" = "cancelled" ] && [ "$(newest_run_sha)" != "$sha" ]; then
+        say "the edge image of $short was cancelled because a newer commit was pushed; that commit's image is deployed instead"
+        return 0
+    fi
     if [ "$conclusion" != "success" ]; then
         notify error "the edge image of $short did not publish ($conclusion); the dev stack is unchanged"
         return 1

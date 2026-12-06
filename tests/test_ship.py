@@ -19,6 +19,7 @@ case "$1 $2" in
   "pr merge") exit 0 ;;
   "pr view") echo "$MERGE_SHA" ;;
   "run list")
+      case "$*" in *headSha*) echo "${NEWEST_SHA:-$MERGE_SHA}"; exit 0 ;; esac
       n=$(($(cat "$STUB_DIR/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STUB_DIR/n"
       if [ "$n" -le "${FIND_AFTER:-0}" ]; then echo ""; else echo "4242"; fi ;;
   "run watch") exit 0 ;;
@@ -80,13 +81,28 @@ def test_it_gives_up_when_no_image_run_ever_appears(tmp_path):
 
 def test_a_failed_or_skipped_image_run_deploys_nothing(tmp_path):
     """CI failing makes the edge workflow's run 'skipped', and `gh run watch` exits 0 for that."""
-    for conclusion in ("failure", "skipped", "cancelled"):
+    for conclusion in ("failure", "skipped"):
         r, calls = run(tmp_path, "123", RUN_CONCLUSION=conclusion)
         assert r.returncode != 0, conclusion
         assert not any(c.startswith("make ") for c in calls), conclusion
         assert any(c.startswith("notify error") for c in calls), conclusion
         (tmp_path / "log").write_text("")
         (tmp_path / "n").unlink(missing_ok=True)
+
+
+def test_a_run_cancelled_by_a_newer_merge_is_left_to_the_newer_waiter(tmp_path):
+    """The edge workflow cancels the build of an older commit when a newer one is pushed: one image for a burst of
+    merges. The newer commit's own waiter deploys it, so this one stops quietly."""
+    r, calls = run(tmp_path, "--wait", SHA, RUN_CONCLUSION="cancelled", NEWEST_SHA="f" * 40)
+    assert r.returncode == 0, r.stderr
+    assert not any(c.startswith(("make ", "notify error")) for c in calls)
+    assert "newer" in r.stdout
+
+
+def test_a_run_cancelled_with_nothing_newer_is_an_error(tmp_path):
+    r, calls = run(tmp_path, "--wait", SHA, RUN_CONCLUSION="cancelled")
+    assert r.returncode != 0
+    assert any(c.startswith("notify error") for c in calls)
 
 
 def test_a_failed_deploy_is_reported_as_an_error(tmp_path):
