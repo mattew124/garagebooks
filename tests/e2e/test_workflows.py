@@ -100,7 +100,7 @@ def test_check_a_skoda_for_map_updates(page, demo, live_server, admin, monkeypat
         card.get_by_role("button", name="Check for map updates").click()
         expect(card).to_contain_text("Latest: ECE 1 2030.1")
         expect(page.locator(".reminder", has_text="Map update: Amundsen ECE 1 2030.1")).to_be_visible()
-        card.get_by_role("button", name="Stop checking").click()
+        card.get_by_role("button", name="Turn off weekly check").click()
         expect(card.get_by_role("button", name="Check for map updates")).to_be_visible()
     finally:
         admin.execute("UPDATE garagebooks.car SET vin = NULL, map_check = false, map_seen = '{}', map_checked_at = NULL,"

@@ -88,7 +88,7 @@
         <button type="submit" class="secondary">{{ 'Check now' if c.map_check else 'Check for map updates' }}</button></form>
       {% if c.map_check %}<form method="post" action="{{ url_for('reminder_map_check', car_id=c.id) }}">
         <input type="hidden" name="on" value="0">
-        <button type="submit" class="linklike">Stop checking</button></form>{% endif %}
+        <button type="submit" class="secondary">Turn off weekly check</button></form>{% endif %}
     </div>
   </div>
   {% endfor %}

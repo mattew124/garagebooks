@@ -62,7 +62,7 @@ which maps it offers for that car, then asks again each week. A release it hasn'
 due that day, so your [notifications](notifications.md) tell you about it. The first check makes one for the maps
 offered now: if the car already has them, resolve it.
 
-- Checking **sends the car's VIN to Škoda**, so it is off until you switch it on. **Stop checking** switches it off.
+- Checking **sends the car's VIN to Škoda**, so it is off until you switch it on. **Turn off weekly check** switches it off.
 - The card lists what the portal says about each map: the version (compare it with the one your car shows), the
   region, the week it is valid from, the download size, the SD card size and the package name.
 - GarageBooks can't see which maps the car has installed.
