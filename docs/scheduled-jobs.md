@@ -15,6 +15,7 @@ move it to a container of its own.
 | `mail` | every 30 minutes | Looks in each car's [mailbox folder](mailbox.md) and counts the emails not yet imported, for the Invoice storage page and a notice. It only reads. Says *no mailbox connected* until the mailbox is. |
 | `tesla_charging` | every hour | Brings in new Tesla charging sessions with their invoices, adds each as a charging expense and sets the matching TeslaMate charge's cost (see [Tesla invoices](tesla.md)). Says *no Tesla connected* until Tesla is. |
 | `places` | every 10 minutes | Finds the map point of expenses saved with a Location but no point yet (an import, say) on OpenStreetMap, a few at a time and never faster than a request a second (see [Address lookup](reference.md#address-lookup)). Does nothing if `ADDRESS_LOOKUP=0`. |
+| `map_updates` | every 7 days | Asks Škoda's update portal about each car switched on for [map updates](reminders.md#infotainment-map-updates), and adds a reminder for a new release. It sends the car's VIN to Škoda; with no car switched on it sends nothing. |
 | `tesla_service` | every 12 hours | Brings in Tesla's finished service visits as Service expenses. Says *no Tesla connected* until Tesla is. |
 | `notifications` | every 15 minutes | Sends the [notices](notifications.md) you asked for: a reminder coming due, the Microsoft client secret nearing its expiry, the OneDrive or mailbox sign-in lost. Does nothing, and says *off*, until an address is set on the Settings page. |
 

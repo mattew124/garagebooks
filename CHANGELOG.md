@@ -7,6 +7,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
+  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
+
 ## 0.6.0-rc1 - 2026-12-05
 
 **Tesla invoices, receipts that read themselves, and a fuller picture of what a car costs.** GarageBooks can now

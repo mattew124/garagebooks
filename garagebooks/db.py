@@ -1173,6 +1173,28 @@ def fbt_years_with_expenses(conn, car_id, tz):
         "FROM garagebooks.expense WHERE car_id = %(car)s ORDER BY 1", {"car": car_id, "tz": tz}).fetchall()]
 
 
+# ---- infotainment map updates ---------------------------------------------------------
+
+def map_cars(conn):
+    """The unsold cars with a VIN, and how their map check stands."""
+    return conn.execute("SELECT id, name, vin, map_check, map_checked_at, map_result FROM garagebooks.car "
+                        "WHERE vin IS NOT NULL AND sold_at IS NULL ORDER BY id").fetchall()
+
+
+def set_map_check(conn, car_id, on):
+    conn.execute("UPDATE garagebooks.car SET map_check = %s WHERE id = %s", (on, car_id))
+
+
+def map_seen(conn, car_id):
+    """The map releases already told of, with the car locked until commit."""
+    return set(conn.execute("SELECT map_seen FROM garagebooks.car WHERE id = %s FOR UPDATE", (car_id,)).fetchone()["map_seen"])
+
+
+def note_map_check(conn, car_id, result, new_releases):
+    conn.execute("UPDATE garagebooks.car SET map_checked_at = now(), map_result = %s, map_seen = map_seen || %s::text[] "
+                 "WHERE id = %s", (result, new_releases, car_id))
+
+
 # ---- reminders (roadmap item 4) --------------------------------------------------------
 
 REMINDER_FIELDS = ("car_id", "title", "category_id", "service_item_id", "due_date", "due_km", "lead_days", "lead_km",
