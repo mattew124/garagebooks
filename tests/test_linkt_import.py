@@ -35,7 +35,7 @@ def confirmed(client, admin):
 
 def test_the_upload_page_asks_for_a_file_and_a_car(client):
     html = client.get("/import/linkt").data.decode()
-    assert 'name="file"' in html and 'name="car_id"' not in html and "the car you owned on its date" in html
+    assert 'name="file"' in html and 'name="car_id"' not in html and "matched to the cars owned on its date" in html
     assert 'class="drop" id="linkt-drop" data-drop-ext=".csv"' in html
 
 
@@ -228,3 +228,97 @@ def test_a_new_car_is_not_made_when_no_ticked_toll_is_for_it(client, admin, boug
     data["include_2"] = "on"
     assert client.post(CONFIRM, data=data, headers=ORIGIN).status_code == 303
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.car").fetchone()["n"] == 1
+
+
+# ---- two cars owned at once (two accounts, say): asked, and remembered --------------------------------------------
+
+@pytest.fixture()
+def two_at_once(admin):
+    """Both cars are owned over the whole history."""
+    admin.execute("INSERT INTO garagebooks.car (id, name, kind) VALUES (2, 'Second car', 'ICE')")
+    yield
+    admin.execute("DELETE FROM garagebooks.expense WHERE car_id = 2")
+    admin.execute("DELETE FROM garagebooks.car WHERE id = 2")
+
+
+def questions(html):
+    """{what is asked about: the field names of its answer and hidden key}"""
+    names = re.findall(r"<strong>([^<]+)</strong><br>", html)
+    keys = re.findall(r'name="group_(\d+)" value="([^"]*)"', html)
+    return {name: (n, key) for name, (n, key) in zip(names, keys, strict=True)}
+
+
+def answer(client, html, choices, data=None):
+    """Send the question page back: `choices` is {what is asked about: car}."""
+    fields = {"csv_text": (FIXTURES / "linkt-history.csv").read_text() if data is None else data}
+    for name, (n, key) in questions(html).items():
+        fields[f"group_{n}"], fields[f"answer_{n}"] = key, choices.get(name, "")
+    return client.post("/import/linkt", data=fields, headers=ORIGIN)
+
+
+ALL = {"Tag 10000000001": "2", "Plate ABC123": "1", "No tag or plate (fees and credits)": "skip"}
+
+
+def cars_of(html):
+    data = preview_fields(html, "/import/linkt/confirm")
+    return {data[f"label_{n}"]: data[f"car_id_{n}"] for n in range(8)}
+
+
+def test_with_two_cars_owned_each_tag_and_plate_is_asked_about_once(client, admin, two_at_once):
+    html = upload(client).data.decode()
+    assert "Which car?" in html and "Second car" in html and "Test car" in html
+    assert set(questions(html)) == set(ALL) and "import-form" not in html
+    assert rows(admin) == []
+
+
+def test_the_answers_set_the_cars_and_a_skipped_group_is_left_unticked(client, two_at_once):
+    html = answer(client, upload(client).data.decode(), ALL).data.decode()
+    cars = cars_of(html)
+    assert cars["Tunnel East"] == cars["Northgate West"] == "2"
+    assert cars["M7 North Motorway to South Motorway"] == "1" and cars["VISA Surcharge"] == ""
+    assert not re.search(r'name="include_0"[^>]*checked', html)
+
+
+def test_an_unanswered_question_is_asked_again(client, two_at_once):
+    resp = answer(client, upload(client).data.decode(), {"Plate ABC123": "1"})
+    html = resp.data.decode()
+    assert resp.status_code == 400 and "Answer every question" in html and re.search(r'<option value="1" selected', html)
+
+
+def test_a_car_that_was_not_offered_is_not_accepted(client, two_at_once):
+    resp = answer(client, upload(client).data.decode(), dict.fromkeys(ALL, "99"))
+    assert resp.status_code == 400 and "Which car?" in resp.data.decode()
+
+
+def test_importing_remembers_the_tag_and_plate_so_they_are_not_asked_again(client, admin, two_at_once):
+    html = answer(client, upload(client).data.decode(), ALL).data.decode()
+    data = preview_fields(html, "/import/linkt/confirm")
+    data.update({f"include_{n}": "on" for n in range(8) if data[f"car_id_{n}"]})
+    assert client.post(CONFIRM, data=data, headers=ORIGIN).status_code == 303
+    known = {(r["identifier"], r["car_id"]) for r in admin.execute("SELECT * FROM garagebooks.linkt_vehicle")}
+    assert known == {("tag:10000000001", 2), ("plate:ABC123", 1)}
+    assert set(questions(upload(client).data.decode())) == {"No tag or plate (fees and credits)"}
+
+
+def test_a_changed_plate_is_asked_about_and_then_both_plates_are_the_car(client, admin, two_at_once):
+    admin.execute("INSERT INTO garagebooks.linkt_vehicle VALUES ('tag:10000000001', 2), ('plate:ABC123', 1)")
+    moved = (FIXTURES / "linkt-history.csv").read_text().replace("ABC123", "XYZ789")
+    html = upload(client, moved.encode()).data.decode()
+    assert set(questions(html)) == {"Plate XYZ789", "No tag or plate (fees and credits)"}
+    preview = answer(client, html, {"Plate XYZ789": "1", "No tag or plate (fees and credits)": "skip"}, moved).data.decode()
+    data = preview_fields(preview, "/import/linkt/confirm")
+    data.update({f"include_{n}": "on" for n in range(8) if data[f"car_id_{n}"]})
+    client.post(CONFIRM, data=data, headers=ORIGIN)
+    plates = {r["identifier"] for r in admin.execute("SELECT identifier FROM garagebooks.linkt_vehicle WHERE car_id = 1")}
+    assert plates == {"plate:ABC123", "plate:XYZ789"}
+
+
+def test_correcting_a_car_replaces_what_was_remembered(client, admin, two_at_once):
+    admin.execute("INSERT INTO garagebooks.linkt_vehicle VALUES ('tag:10000000001', 2), ('plate:ABC123', 1)")
+    html = answer(client, upload(client).data.decode(), {"No tag or plate (fees and credits)": "skip"}).data.decode()
+    data = preview_fields(html, "/import/linkt/confirm")
+    for n in range(8):
+        if "tag" in data[f"ids_{n}"]:
+            data[f"include_{n}"], data[f"car_id_{n}"] = "on", "1"
+    client.post(CONFIRM, data=data, headers=ORIGIN)
+    assert [r["car_id"] for r in admin.execute("SELECT car_id FROM garagebooks.linkt_vehicle WHERE identifier = 'tag:10000000001'")] == [1]

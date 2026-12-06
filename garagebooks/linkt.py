@@ -40,6 +40,7 @@ class Record:
     vendor: str                 # the toll road, or Linkt for its own fees
     label: str                  # the gantry or trip, or the adjustment's name
     notes: str = ""
+    identifiers: tuple = ()     # "tag:..." and "plate:...", whichever the row has
 
 
 @dataclass
@@ -54,13 +55,21 @@ def category_name(names):
     return next((by_name[n] for n in CATEGORY_NAMES if n in by_name), None)
 
 
-def owner(day, owned):
-    """The car that was the person's on `day`. `owned` is [(car id, first day or None, last day or None)]: the day it
-    was bought and the day it was sold, either unknown (open). The car you bought most recently is the one in use, as
-    an old car is sold when its replacement arrives; None when no car was owned that day."""
-    held = [(start or date.min, -car_id, car_id) for car_id, start, end in owned
+def owned_on(day, owned):
+    """The ids of the cars that were yours (or the household's) on `day`. `owned` is [(car id, day bought or None, day
+    sold or None)]; an unknown day is open."""
+    return [car_id for car_id, start, end in owned
             if (start is None or start <= day) and (end is None or day <= end)]
-    return max(held)[2] if held else None
+
+
+def car_for(identifiers, candidates, known):
+    """Which of `candidates` (the cars owned that day) a row is, or None when it can't be told: the only one there is,
+    or the one its tag or plate was confirmed as before (`known`: {identifier: car ids}). A tag and a plate that point
+    at different cars settle nothing."""
+    if len(candidates) == 1:
+        return candidates[0]
+    said = {car_id for identifier in identifiers for car_id in known.get(identifier, ()) if car_id in candidates}
+    return said.pop() if len(said) == 1 else None
 
 
 def _when(raw):
@@ -93,8 +102,10 @@ def _record(kind, when, amount, row):
     """A trip or a fee row as a Record: a trip's `Details` is 'Road  (spaces or a tab)  gantry or trip'."""
     parts = [p.strip() for p in re.split(r"\s{2,}|\t", row["Details"].strip()) if p.strip()]
     road, label = (parts[0], " ".join(parts[1:])) if len(parts) > 1 else ("", parts[0] if parts else "")
+    identifiers = tuple(f"{name}:{value[:40]}" for name, value in
+                        (("tag", row["Tag number"]), ("plate", "".join(row["LPN"].split()).upper())) if value)
     return Record(kind, *when, -amount, _clip(road if kind == "trip" and road else OWN_VENDOR, MAX_VENDOR), label,
-                  _clip(_notes(kind, label, row), MAX_NOTES))
+                  _clip(_notes(kind, label, row), MAX_NOTES), identifiers)
 
 
 def parse(data):

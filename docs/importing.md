@@ -284,7 +284,7 @@ fill-ups out or import one vehicle at a time for more.
 
 The tolls on a **Linkt** account (its Queensland, New South Wales and Victorian toll roads) can be brought in from the CSV of its account history. On the Linkt website, open
 **History** and download it as a CSV file. Then, on the **Cars** page, press **tolls from Linkt** and choose the file (with the button, or by dropping it onto the box). There is no
-car to choose first: each toll goes to the car you owned on its date.
+car to choose first: each toll is matched to a car by its date, tag and plate.
 
 <!-- screenshot: linkt-import - The Linkt import page: the file, the car and the preview table -->
 
@@ -303,10 +303,23 @@ Every row goes in a category called **Tolls**. If you have one, it is chosen; if
 category is made when you press Import. Change the category on any row, or choose **New category…**, as on the other
 import pages.
 
-**One account serves every car you have had**, so each toll is given **the car you owned on its date**: bought on or before
-it (the date of the car's purchase on the Cars page) and not sold before it (its sale date). Where the car you bought
-most recently overlaps an older one with no sale date, the newer one is used. Change the car in a row's **Car** list if
-the guess is wrong; each row's notes name its **tag number** or **plate**.
+**Which car each toll is for.** A history doesn't say, and a household can have more than one Linkt account and more
+than one car, so each toll is matched to the cars owned on its date: bought on or before it (the car's purchase on the
+**Cars** page) and not sold before it (its sale date). Enter those dates: a car with no purchase date counts as owned
+from the start.
+
+- **One car owned that day:** the toll is for it. A car of the household that isn't in GarageBooks yet can't be told
+  apart, so add every car (or change the **Car** in the row) before importing its tolls.
+- **More than one:** a **Which car?** page asks, once for each tag or plate, before the table is shown. You can also say
+  it is a car that isn't here yet, or not to import those tolls. Fees and credits carry no tag or plate, so they are
+  asked about each time.
+- **Next time:** Import remembers the car of every tag and plate it saved, so it isn't asked again. A car can have
+  several: a replaced tag, or new plates after moving interstate, are asked about once and then also remembered. A tag
+  moved to your next car works too, because only cars owned on the day are considered.
+
+<!-- screenshot: linkt-which-car - The Which car? page: one question for each tag or plate -->
+
+Change the car in a row's **Car** list if a match is wrong; importing the corrected row replaces what was remembered.
 
 **A toll from before any car you have here** (or after the last was sold) is left unticked, and the page says how many and
 over which dates. If it was a car that isn't in GarageBooks yet, a **New car** card appears above the table: give it a

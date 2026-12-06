@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Which car?{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<h1>Which car?</h1>
+{% if error %}<p class="notice bad" role="alert">{{ error }}</p>{% endif %}
+<p>More than one car was owned when these tolls were charged, and the file doesn't say which they are for. Answer once
+  for each tag or plate: it is remembered when you import. Nothing is saved yet.</p>
+<form method="post" action="{{ url_for('linkt_import_preview') }}" class="card stack">
+  <textarea name="csv_text" hidden>{{ csv_text }}</textarea>
+  {% for g in groups %}{% set n = loop.index0 %}
+  <label><span><strong>{{ g.name }}</strong><br>
+    <small>{{ g.n }} {{ 'cost' if g.n == 1 else 'costs' }}, {{ g.first.strftime('%d %b %Y') }}{% if g.last != g.first %} to {{ g.last.strftime('%d %b %Y') }}{% endif %}
+      · {{ g.roads|join(', ') }}</small></span>
+    <input type="hidden" name="group_{{ n }}" value="{{ g.key }}">
+    <select name="answer_{{ n }}" required>
+      <option value="">Choose a car…</option>
+      {% for c in cars if c.id in g.candidates %}<option value="{{ c.id }}" {{ 'selected' if chosen.get(g.key) == c.id|string }}>{{ c.name }}</option>{% endfor %}
+      <option value="new" {{ 'selected' if chosen.get(g.key) == 'new' }}>A car that isn't here yet</option>
+      <option value="skip" {{ 'selected' if chosen.get(g.key) == 'skip' }}>Don't import these</option>
+    </select></label>
+  {% endfor %}
+  <div class="row"><button type="submit" class="button">Show the tolls</button> <a href="{{ url_for('linkt_import_page') }}">Start again</a></div>
+</form>
+{% endblock %}

@@ -718,18 +718,24 @@ LINKT_CSV = (
 
 
 def test_linkt_import(phone, live_server, admin):
-    """Upload a Linkt history on a phone: the tolls are listed (the payment is left out), one is unticked, and
-    importing saves the other in a Tolls category made for it, then says so."""
+    """Upload a Linkt history on a phone with two cars owned: the page asks which car the tag is, then lists the tolls
+    (the payment is left out). One is unticked, and importing saves the other for that car in a Tolls category made for
+    it, then says so and remembers the tag."""
     page = phone
     try:
+        admin.execute("INSERT INTO garagebooks.car (id, name, kind) VALUES (2, 'Second car', 'ICE')")
         page.goto(live_server + "/import/linkt")
         expect(page.locator("#linkt-drop-hint")).to_have_text("You can also drop the CSV file onto this box.")
         page.set_input_files("input[name=file]", {"name": "History.csv", "mimeType": "text/csv", "buffer": LINKT_CSV.encode()})
         page.click("button[type=submit]")
+        expect(page.locator("main h1")).to_have_text("Which car?")
+        no_sideways_scroll(page)
+        page.select_option("select[name=answer_0]", label="Second car")
+        page.get_by_role("button", name="Show the tolls").click()
         expect(page.locator("table.import-table tbody tr")).to_have_count(2)
         expect(page.locator("#new-category-notice")).to_be_visible()
-        expect(page.locator("#unowned-notice")).to_have_count(0)            # the only car is owned throughout
-        expect(page.locator("select[name=car_id_0] option:checked")).to_have_text("Test car")
+        expect(page.locator("#unowned-notice")).to_have_count(0)            # both cars are owned throughout
+        expect(page.locator("select[name=car_id_0] option:checked")).to_have_text("Second car")
         assert "1 payment" in page.inner_text("main")
         no_sideways_scroll(page)
         assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
@@ -739,9 +745,11 @@ def test_linkt_import(phone, live_server, admin):
         saved = admin.execute("SELECT e.amount, e.vendor, k.name FROM garagebooks.expense e JOIN garagebooks.category k "
                               "ON k.id = e.category_id").fetchall()
         assert [(str(r["amount"]), r["vendor"], r["name"]) for r in saved] == [("3.75", "Example Motorway", "Tolls")]
+        assert admin.execute("SELECT car_id FROM garagebooks.linkt_vehicle").fetchone()["car_id"] == 2
     finally:
         admin.execute("DELETE FROM garagebooks.expense WHERE category_id IN (SELECT id FROM garagebooks.category WHERE name = 'Tolls')")
         admin.execute("DELETE FROM garagebooks.category WHERE name = 'Tolls'")
+        admin.execute("DELETE FROM garagebooks.car WHERE id = 2")
 
 
 # ---- reminders --------------------------------------------------------------------------------------------------

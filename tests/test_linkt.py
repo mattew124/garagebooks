@@ -68,25 +68,32 @@ def test_a_byte_order_mark_and_a_utf16_file_are_read():
     assert len(linkt.parse(text.encode("utf-16")).records) == 8
 
 
-CARS = [(1, date(2020, 1, 1), date(2024, 6, 30)), (2, date(2024, 7, 1), None)]
+CARS = [(1, date(2020, 1, 1), date(2024, 6, 30)), (2, date(2024, 7, 1), None), (3, None, None)]
 
 
-@pytest.mark.parametrize(("day", "car"), [
-    (date(2022, 5, 5), 1), (date(2024, 6, 30), 1), (date(2024, 7, 1), 2), (date(2026, 3, 1), 2),
-    (date(2019, 12, 31), None)], ids=["the first car", "its sale day", "the next car's purchase day", "the current car", "before any"])
-def test_a_toll_belongs_to_the_car_owned_on_its_day(day, car):
-    assert linkt.owner(day, CARS) == car
+@pytest.mark.parametrize(("day", "cars"), [
+    (date(2022, 5, 5), [1, 3]), (date(2024, 6, 30), [1, 3]), (date(2024, 7, 1), [2, 3]), (date(2019, 12, 31), [3])],
+    ids=["the first car and an undated one", "its sale day", "the next car's purchase day", "only the undated one"])
+def test_the_cars_owned_on_a_day(day, cars):
+    assert linkt.owned_on(day, CARS) == cars
 
 
-@pytest.mark.parametrize(("owned", "day", "car"), [
-    ([(1, None, None)], date(2026, 1, 1), 1),
-    ([(1, None, date(2024, 1, 1)), (2, date(2024, 2, 1), None)], date(2023, 6, 1), 1),
-    ([(1, None, None), (2, date(2024, 2, 1), None)], date(2026, 1, 1), 2),
-    ([(3, None, None), (4, None, None)], date(2026, 1, 1), 3)],
-    ids=["no dates at all", "an old car, then a new one", "an undated car and a later one", "a tie goes to the first"])
-def test_a_car_with_no_dates_is_owned_until_another_is_bought(owned, day, car):
-    assert linkt.owner(day, owned) == car
+@pytest.mark.parametrize(("ids", "candidates", "known", "car"), [
+    ((), [4], {}, 4),
+    (("tag:1",), [1, 2], {}, None),
+    (("tag:1",), [1, 2], {"tag:1": {2}}, 2),
+    (("tag:1",), [1, 2], {"tag:1": {9}}, None),
+    (("tag:1",), [1, 2], {"tag:1": {1, 2}}, None),
+    (("tag:1", "plate:ABC123"), [1, 2], {"tag:1": {1}, "plate:ABC123": {2}}, None),
+    (("plate:XYZ789",), [1, 2], {"plate:ABC123": {1}, "plate:XYZ789": {1}}, 1),
+    (("tag:1",), [], {"tag:1": {1}}, None),
+], ids=["only one car", "two and nothing known", "the tag was confirmed", "confirmed as a car not owned then",
+        "the tag has been both", "tag and plate disagree", "a changed plate is learnt as well", "no car owned"])
+def test_which_car_a_row_is(ids, candidates, known, car):
+    assert linkt.car_for(ids, candidates, known) == car
 
 
-def test_no_cars_owns_nothing():
-    assert linkt.owner(date(2026, 1, 1), []) is None
+def test_a_row_carries_its_tag_or_plate():
+    assert by_label("Tunnel East").identifiers == ("tag:10000000001",)
+    assert by_label("M7 North Motorway to South Motorway").identifiers == ("plate:ABC123",)
+    assert by_label("VISA Surcharge").identifiers == ()

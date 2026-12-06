@@ -1,8 +1,12 @@
 """Import from Linkt: upload the toll account's History CSV, preview the costs it holds, then confirm. Nothing is
-saved before confirm. Tolls go in a category called Tolls (made on import when there is none). One account can
-serve several cars over the years, so each toll is given the car that was owned on its day (bought on or before it,
-not sold before it); a toll no car you have owned is left for you to give a car, or to make one for."""
+saved before confirm. Tolls go in a category called Tolls (made on import when there is none).
 
+A history doesn't say which car it is for, and a household can have several accounts and cars, so each toll is
+matched to the cars owned on its day (bought on or before it, not sold before it). With one, that's the car. With
+more, the car its tag or plate was confirmed as before is used, and otherwise the person is asked, once for each tag
+or plate; Import remembers the answer. A toll from no car's time is left for a car to be chosen or made."""
+
+import re
 from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -10,6 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import redirect, request, url_for
 
 from .. import db, linkt, validation
+from ..acar import decode
 from .acar_import import acar_error_list, import_page, new_category_choice
 from .expenses import dup_view, powertrain_errors
 from .registry import Routes
@@ -26,6 +31,8 @@ LINKT_MAX_BYTES = 5 * 1024 * 1024
 NEW_CATEGORY = "new:tolls"      # the Tolls category that is made on import when there is none
 NEW_CATEGORY_ID = -1            # stands in for it while rows are checked
 NEW_CAR = "new"                 # a row's car when it is for the car this import makes
+SKIP = "skip"                   # the answer for tolls not to be imported
+IDENTIFIER = re.compile(r"(tag|plate):.{1,40}")
 SAME_TOLL_DAYS = 1              # an expense this close with the same amount is shown as a possible duplicate
 
 
@@ -49,29 +56,79 @@ def ownership(ctx, conn):
     return [(c["id"], day(c["purchased_at"]), day(c["sold_at"])) for c in db.car_details(conn)]
 
 
-def linkt_preview_rows(ctx, export, category_names):
-    """One row per cost, oldest first, each in the Tolls category (or the one to be made) and for the car owned that
-    day. A toll no car was owned for is left unticked, for the new car to be set up; one that looks like an expense the
-    car already has (same amount within a day) is flagged and unticked. -> (rows, whether Tolls is to be made)."""
+def match_cars(ctx, records):
+    """The records oldest first, each with the car it can be told to be: -> [(record, car id or None, candidates)]."""
+    with ctx.connect() as conn:
+        owned, known = ownership(ctx, conn), db.linkt_vehicles(conn)
+    out = []
+    for rec in sorted(records, key=lambda r: (r.date, r.time)):
+        candidates = linkt.owned_on(rec.date, owned)
+        out.append((rec, linkt.car_for(rec.identifiers, candidates, known), candidates))
+    return out
+
+
+def group_key(rec, candidates):
+    """Rows asked about together: the same tag and plate, among the same cars."""
+    return "|".join(rec.identifiers) + "#" + ",".join(str(c) for c in candidates)
+
+
+def questions(matched):
+    """What has to be asked: one entry for each group of rows whose car can't be told, in order of first date."""
+    groups = {}
+    for rec, car_id, candidates in matched:
+        if car_id is not None or not candidates:
+            continue
+        group = groups.setdefault(group_key(rec, candidates), {
+            "key": group_key(rec, candidates), "candidates": candidates, "first": rec.date, "n": 0, "roads": [],
+            "name": ", ".join(f"{kind.capitalize()} {value}" for kind, value in (i.split(":", 1) for i in rec.identifiers))
+                    or "No tag or plate (fees and credits)"})
+        group["n"] += 1
+        group["last"] = rec.date
+        if rec.vendor not in group["roads"] and len(group["roads"]) < 4:
+            group["roads"].append(rec.vendor)
+    return list(groups.values())
+
+
+def answers(asked):
+    """What was chosen on the question page, {group key: car id, NEW_CAR or SKIP}, kept only when it was offered."""
+    sent = {request.form.get(f"group_{n}"): request.form.get(f"answer_{n}", "") for n in range(len(asked))}
+    got = {}
+    for group in asked:
+        choice = sent.get(group["key"], "")
+        if choice in {NEW_CAR, SKIP} | {str(c) for c in group["candidates"]}:
+            got[group["key"]] = choice
+    return got
+
+
+def linkt_preview_rows(ctx, matched, chosen, category_names):
+    """One row per cost, each in the Tolls category (or the one to be made) and for its car, as matched or as chosen.
+    A toll from no car's time is left unticked, for the new car to be set up; one that looks like an expense the car
+    already has (same amount within a day) is flagged and unticked. -> (rows, whether Tolls is to be made)."""
     match = linkt.category_name(category_names)
     value = str(category_names[match]) if match else NEW_CATEGORY
     rows = []
     with ctx.connect() as conn:
-        owned = ownership(ctx, conn)
-        for n, rec in enumerate(sorted(export.records, key=lambda r: (r.date, r.time))):
+        for n, (rec, car_id, candidates) in enumerate(matched):
             when = datetime.combine(rec.date, rec.time, tzinfo=ZoneInfo(ctx.tz))
-            car_id = linkt.owner(rec.date, owned)
-            found = [] if car_id is None else db.find_duplicates(conn, car_id, when, rec.amount, window_days=SAME_TOLL_DAYS)
-            rows.append({"n": n, "include": car_id is not None and not found, "date": rec.date.isoformat(),
-                         "time": rec.time.strftime("%H:%M"), "car_id": NEW_CAR if car_id is None else str(car_id),
-                         "category_id": value, "vendor": rec.vendor, "amount": f"{rec.amount:.2f}", "notes": rec.notes,
-                         "label": rec.label, "duplicates": dup_view(ctx, found)})
+            if car_id is not None:
+                car = str(car_id)
+            elif candidates:
+                car = chosen[group_key(rec, candidates)]
+            else:
+                car = NEW_CAR
+            found = (db.find_duplicates(conn, int(car), when, rec.amount, window_days=SAME_TOLL_DAYS)
+                     if car.isdigit() else [])
+            rows.append({"n": n, "include": bool(candidates) and car != SKIP and not found, "date": rec.date.isoformat(),
+                         "time": rec.time.strftime("%H:%M"), "car_id": "" if car == SKIP else car,
+                         "unowned": not candidates, "ids": "|".join(rec.identifiers), "category_id": value,
+                         "vendor": rec.vendor, "amount": f"{rec.amount:.2f}", "notes": rec.notes, "label": rec.label,
+                         "duplicates": dup_view(ctx, found)})
     return rows, match is None and bool(rows)
 
 
 def unowned(rows):
     """The rows given the new car because no car was owned that day: how many, and the first and last date (or None)."""
-    days = sorted(r["date"] for r in rows if r["car_id"] == NEW_CAR)
+    days = sorted(r["date"] for r in rows if r["car_id"] == NEW_CAR and r["unowned"])
     return {"n": len(days), "first": days[0], "last": days[-1]} if days else None
 
 
@@ -86,29 +143,48 @@ def blank_new_car():
     return {"name": "", "kind": "ICE", "make": "", "model": "", "vin": "", "model_year": "", "build_year": "", "body_type": ""}
 
 
-@routes.post("/import/linkt")
-def linkt_import_preview(ctx):
-    with ctx.connect() as conn:
-        categories = db.categories(conn)
+def upload_error(ctx, message):
+    return import_page(ctx, "linkt_upload.html", error=message, status=400)
+
+
+def read_upload(ctx):
+    """The file sent (or carried over from the question page), read: -> (bytes, export, None) or (None, None, page)."""
     upload = request.files.get("file")
-    data = upload.read(LINKT_MAX_BYTES + 1) if upload and upload.filename else b""
+    data = upload.read(LINKT_MAX_BYTES + 1) if upload and upload.filename else request.form.get("csv_text", "").encode()
     if not data:
-        return import_page(ctx, "linkt_upload.html", error="Choose the CSV file from Linkt's History page.", status=400)
+        return None, None, upload_error(ctx, "Choose the CSV file from Linkt's History page.")
     if len(data) > LINKT_MAX_BYTES:
-        return import_page(ctx, "linkt_upload.html", error="That file is too large to be a Linkt history.", status=400)
+        return None, None, upload_error(ctx, "That file is too large to be a Linkt history.")
     try:
         export = linkt.parse(data)
     except linkt.NotAnExport as exc:
-        return import_page(ctx, "linkt_upload.html", error=str(exc), status=400)
+        return None, None, upload_error(ctx, str(exc))
     if len(export.records) > LINKT_MAX_ROWS:
-        return import_page(ctx, "linkt_upload.html", status=400,
-                           error=f"That has {len(export.records)} costs, more than one import takes ({LINKT_MAX_ROWS}). "
-                                 "Download a shorter period from Linkt and import it in parts.")
-    rows, with_new = linkt_preview_rows(ctx, export, {c["name"]: c["id"] for c in categories})
-    ctx.log.debug("linkt preview records=%d left_out=%s", len(rows), dict(export.left_out))
+        return None, None, upload_error(ctx, f"That has {len(export.records)} costs, more than one import takes "
+                                             f"({LINKT_MAX_ROWS}). Download a shorter period from Linkt and import it in parts.")
+    return data, export, None
+
+
+@routes.post("/import/linkt")
+def linkt_import_preview(ctx):
+    data, export, refused = read_upload(ctx)
+    if refused:
+        return refused
+    matched = match_cars(ctx, export.records)
+    asked = questions(matched)
+    chosen = answers(asked)
+    if len(chosen) < len(asked):
+        return import_page(ctx, "linkt_which.html", groups=asked, chosen=chosen, csv_text=decode(data),
+                           status=400 if "csv_text" in request.form else 200,
+                           error="Answer every question." if "csv_text" in request.form else None)
+    with ctx.connect() as conn:
+        categories = db.categories(conn)
+    rows, with_new = linkt_preview_rows(ctx, matched, chosen, {c["name"]: c["id"] for c in categories})
+    ctx.log.debug("linkt preview records=%d asked=%d left_out=%s", len(rows), len(asked), dict(export.left_out))
+    needs_car = any(r["car_id"] == NEW_CAR for r in rows)
     return import_page(ctx, "linkt_preview.html", rows=rows, errors={}, error_list=[], car_errors={},
                        left_out=left_out_text(export.left_out),
-                       **page_lists(categories, rows, with_new, blank_new_car() if unowned(rows) else None))
+                       **page_lists(categories, rows, with_new, blank_new_car() if needs_car else None))
 
 
 # ---- confirming --------------------------------------------------------------------------------------------------
@@ -118,7 +194,7 @@ def _form_row(n):
         return request.form.get(f"{key}_{n}", "")
     return {"n": n, "include": bool(get("include")), "date": get("date"), "time": get("time"), "category_id": get("category_id"),
             "car_id": get("car_id"), "vendor": get("vendor"), "amount": get("amount"), "notes": get("notes"),
-            "label": get("label"), "duplicates": []}
+            "label": get("label"), "ids": get("ids"), "unowned": bool(get("unowned")), "duplicates": []}
 
 
 def _check_row(ctx, plan, row):
@@ -133,7 +209,7 @@ def _check_row(ctx, plan, row):
     if errors:
         plan.errors[row["n"]] = " ".join(errors.values())
     else:
-        plan.new.append(values)
+        plan.new.append((values, [i for i in row["ids"].split("|") if IDENTIFIER.fullmatch(i)]))
 
 
 def _new_car(plan):
@@ -187,8 +263,9 @@ def save_plan(ctx, plan):
     saved = skipped = 0
     tolls = {"id": None, "created": None}
     with ctx.connect() as conn:
+        owned = ownership(ctx, conn)
         made_car = db.add_car(conn, plan.car_values) if plan.making else None
-        for values in plan.new:
+        for values, identifiers in plan.new:
             if values["car_id"] == 0:
                 values["car_id"] = made_car
             if values["category_id"] == NEW_CATEGORY_ID:
@@ -197,6 +274,9 @@ def save_plan(ctx, plan):
                     tolls.update(id=made if made is not None else db.category_id_named(conn, linkt.CATEGORY),
                                  created=linkt.CATEGORY if made is not None else None)
                 values["category_id"] = tolls["id"]
+            day = values["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date()
+            for identifier in identifiers:         # what was confirmed, for next time
+                db.learn_linkt_vehicle(conn, identifier, values["car_id"], linkt.owned_on(day, owned))
             if db.expense_exists(conn, values):      # a double submit imports once
                 skipped += 1
                 continue

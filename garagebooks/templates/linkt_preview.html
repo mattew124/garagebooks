@@ -12,13 +12,13 @@
   judging by the dates cars were bought and sold. If {{ 'it was' if unowned.n == 1 else 'they were' }} a car that isn't in
   GarageBooks yet, set it up below and tick {{ 'the toll' if unowned.n == 1 else 'the tolls' }} to import: the car is made when you
   press Import. Otherwise leave {{ 'it' if unowned.n == 1 else 'them' }} unticked, or choose the car in the row's <em>Car</em> list.</p>{% endif %}
-{% set new_car_note = "Tolls from before your other cars were bought (or after they were sold) go to this one." %}
+{% set new_car_note = "For the tolls set to New car." %}
 {% include "_new_car_card.html" %}
 {% if rows %}
 <p>Each toll and fee has the date it started, the road as its vendor and a category: your <em>Tolls</em> category, or
   one made for you. A credit (a refunded fee) is a negative amount. A cost that looks like one you already have (the same
   amount within a day) is flagged and left unticked. Check them over, and untick any that aren't yours: the tag or
-  plate is in the row's notes. Each toll is for the car you owned on its date: change it in the row's <em>Car</em> list. Nothing is saved until you press Import.
+  plate is in the row's notes. Check each row's <em>Car</em>: importing remembers which car each tag or plate is. Nothing is saved until you press Import.
   {% if left_out %}Left out: {{ left_out }}.{% endif %}</p>
 {% if with_new %}<p class="notice" id="new-category-notice">You have no <strong>Tolls</strong> category, so it is made when
   you press Import.</p>{% endif %}
@@ -37,6 +37,8 @@
         {% if r.notes %}<br><small>{{ r.notes }}</small>{% endif %}
         {% for d in r.duplicates %}<br><small class="dup">Possible duplicate: <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">{{ d.date }} · {{ d.category }}{% if d.vendor %} · {{ d.vendor }}{% endif %} · {{ d.amount_text }}</a></small>{% endfor %}
         {% if errors.get(n) %}<br><span class="error">{{ errors[n] }}</span><br>{{ row_links(n, errors) }}{% endif %}
+        <input type="hidden" name="ids_{{ n }}" value="{{ r.ids }}">
+        {% if r.unowned %}<input type="hidden" name="unowned_{{ n }}" value="1">{% endif %}
         <input type="hidden" name="time_{{ n }}" value="{{ r.time }}">
         <input type="hidden" name="notes_{{ n }}" value="{{ r.notes }}">
         <input type="hidden" name="label_{{ n }}" value="{{ r.label }}">

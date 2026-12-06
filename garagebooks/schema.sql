@@ -1746,3 +1746,12 @@ ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_provider text
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_model text
     CHECK (llm_model IS NULL OR llm_model ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$');
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_api_key text;
+
+-- Which car a Linkt tag or number plate belongs to, as confirmed on its import page ('tag:123', 'plate:ABC123'): the
+-- import uses it when more than one car was owned on a toll's day. A car can have several (a tag is replaced, a plate
+-- changes with a move interstate), and one can pass to the next car.
+CREATE TABLE IF NOT EXISTS garagebooks.linkt_vehicle (
+    identifier text NOT NULL CHECK (identifier ~ '^(tag|plate):.{1,40}$'),
+    car_id     smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    PRIMARY KEY (identifier, car_id)
+);
