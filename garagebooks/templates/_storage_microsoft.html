@@ -26,8 +26,8 @@
       <li><strong>Supported account types:</strong> <strong>Personal Microsoft accounts only</strong>
         (“any organizational directory and personal Microsoft accounts” also works).</li>
       <li><strong>Redirect URI:</strong> choose the platform <strong>Web</strong> and enter exactly this address, then <strong>Register</strong>:
-        <code class="copy">{{ new_callback_url }}</code>
-        <button type="button" class="linklike" data-copy="{{ new_callback_url }}">Copy address</button>
+        <code class="copy">{{ callback_url }}</code>
+        <button type="button" class="linklike" data-copy="{{ callback_url }}">Copy address</button>
         <small>It must match character for character. Microsoft only accepts <code>http://</code> for <code>localhost</code>.
           A newly added address can take a few minutes to take effect: if connecting shows
           “invalid request” straight after adding it, wait a few minutes and try again.</small></li>
@@ -56,12 +56,6 @@
       <button type="submit" class="button">Save</button>
     </form>
   </details>
-  {% if account and account.client_id and callback_url != new_callback_url %}
-  <p class="notice"><small>This registration signs in at the address it was set up with,
-    <code>{{ callback_url }}</code>, which keeps working. To move to the new one, add
-    <code>{{ new_callback_url }}</code> as a <strong>Web</strong> redirect URI on the registration, then save the
-    registration here again (the client secret too) and connect again.</small></p>
-  {% endif %}
   <p><small>Microsoft and Outlook logos: <a href="{{ icon_credit.url }}" target="_blank" rel="noopener noreferrer">{{ icon_credit.text }}</a>,
   <a href="{{ icon_credit.licence_url }}" target="_blank" rel="noopener noreferrer">{{ icon_credit.licence }}</a>.
   Microsoft, OneDrive and Outlook are trademarks of Microsoft Corporation.</small></p>
