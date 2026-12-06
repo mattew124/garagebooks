@@ -43,6 +43,7 @@ def run(tmp_path, *args, **env):
         ["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=60,
         env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "STUB_LOG": str(log), "STUB_DIR": str(tmp_path),
              "MERGE_SHA": SHA, "SHIP_FOREGROUND": "1", "SHIP_LOCK": str(tmp_path / "lock"),
+             "SHIP_STATE": str(tmp_path / "state" / "last"),
              "SHIP_NOTIFY_CMD": str(bin_dir / "notify"), "SHIP_WAIT_SECONDS": "30", **env},
     )
     return r, log.read_text().splitlines()
@@ -147,6 +148,15 @@ def test_a_newer_commit_after_an_older_one_deploys(tmp_path):
     _, calls = run(tmp_path, "--wait", new, **kw)
     assert len([c for c in calls if c.startswith("make ")]) == 2
     assert (tmp_path / "last").read_text().strip() == new
+
+
+def test_it_makes_its_own_state_folder_the_first_time(tmp_path):
+    """A fresh machine (or CI runner) has no cache folder yet: the lock and the last-deployed file go in it."""
+    cache = tmp_path / "fresh"
+    r, calls = run(tmp_path, "--wait", SHA, XDG_CACHE_HOME=str(cache), SHIP_LOCK="", SHIP_STATE="")
+    assert r.returncode == 0, r.stderr
+    assert (cache / "garagebooks" / "ship.last").read_text().strip() == SHA
+    assert any(c.startswith("make ") for c in calls)
 
 
 def test_wait_mode_skips_the_merge(tmp_path):
