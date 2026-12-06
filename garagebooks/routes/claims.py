@@ -408,11 +408,12 @@ def connector_json(call):
 
 
 def claims_code_choice(ctx):
-    """-> {channel, mail_from, mail_connected}: what the sign-in card shows (see code_from_mailbox)."""
+    """-> {channel, mail_from, mail_connected, mail_available}: what the sign-in card shows (see code_from_mailbox)."""
     with ctx.connect() as conn:
         channel, mail_from = db.get_claims_code(conn)
         connected = bool(ctx.mailbox and (db.onedrive_account(conn) or {}).get("mail_refresh_token"))
-    return {"channel": channel, "mail_from": mail_from, "mail_connected": connected}
+    return {"channel": channel, "mail_from": mail_from, "mail_connected": connected,
+            "mail_available": ctx.mailbox is not None}
 
 
 def code_from_mailbox(ctx, signin):
