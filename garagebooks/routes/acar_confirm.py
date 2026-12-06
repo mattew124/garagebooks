@@ -10,7 +10,7 @@ from flask import abort, redirect, request, url_for
 
 from .. import db, validation
 from .acar_import import (ACAR_CATCHALL, ACAR_CATCHALL_ID, ACAR_CATCHALL_NAME, ACAR_MAX_ROWS, acar_error_list,
-                          acar_lists, acar_matches, acar_page)
+                          acar_lists, acar_matches, import_page)
 from .expenses import category_wheels, powertrain_errors, save_services, wheels_from
 from .registry import Routes
 
@@ -176,12 +176,12 @@ def again(ctx, plan, notice=None):
                 when = amount = None
             also = int(row["action"]) if row["action"].isdigit() else None
             _, row["duplicates"], row["candidates"] = acar_matches(ctx, conn, plan.car_id, when, amount, also)
-    return acar_page(ctx, "acar_preview.html", rows=plan.rows,
-                     **acar_lists(ctx, plan.all_categories, plan.car_kind, plan.proposed, plan.with_catchall),
-                     errors=plan.errors, car_errors=plan.car_errors,
-                     error_list=acar_error_list(plan.rows, plan.errors, plan.car_errors),
-                     left_out="", vehicle="", status=400, error=notice, new_car=plan.new_car, kinds=db.CAR_KINDS,
-                     car_id="new" if plan.making else str(plan.car_id))
+    return import_page(ctx, "acar_preview.html", rows=plan.rows,
+                       **acar_lists(ctx, plan.all_categories, plan.car_kind, plan.proposed, plan.with_catchall),
+                       errors=plan.errors, car_errors=plan.car_errors,
+                       error_list=acar_error_list(plan.rows, plan.errors, plan.car_errors),
+                       left_out="", vehicle="", status=400, error=notice, new_car=plan.new_car, kinds=db.CAR_KINDS,
+                       car_id="new" if plan.making else str(plan.car_id))
 
 
 # ---- saving ------------------------------------------------------------------------------------------------------

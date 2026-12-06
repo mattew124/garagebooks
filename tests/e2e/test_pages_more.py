@@ -1,4 +1,4 @@
-"""Cars, leases, the FBT report, cost after tax, aCar import, Tesla and reminders, in a real browser.
+"""Cars, leases, the FBT report, cost after tax, aCar and Linkt imports, Tesla and reminders, in a real browser.
 
 Ported from the stack suite (tests/browser/run.py), which needed the live dev stack. These run in-process on a
 bare database (or the demo data) with the app served on a local port. What they don't carry over is whatever
@@ -706,6 +706,41 @@ def test_acar_import_preview(phone, live_server, admin):
     page.goto(live_server + "/cars")
     assert page.locator(".car", has_text="Hatch").count() == 0      # previewing made no car
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
+
+
+# ---- Linkt import -----------------------------------------------------------------------------------------------
+
+LINKT_CSV = (
+    '"Start Date","End Date","Type","Details","LPN","Tag number","Fleet ID","Vehicle class","Amount"\n'
+    '"10/03/2026 00:17","","Payments","Direct Debit","","","","","10"\n'
+    '"09/03/2026 13:00","09/03/2026 13:00","Trips","Example Motorway  \t  Northgate West","","10000000001","","Car","-3.75"\n'
+    '"09/03/2026 12:50","09/03/2026 12:50","Trips","Example Motorway  \t  Southgate West","","10000000001","","Car","-2.25"\n')
+
+
+def test_linkt_import(phone, live_server, admin):
+    """Upload a Linkt history on a phone: the tolls are listed (the payment is left out), one is unticked, and
+    importing saves the other in a Tolls category made for it, then says so."""
+    page = phone
+    try:
+        page.goto(live_server + "/import/linkt")
+        page.select_option("select[name=car_id]", index=1)
+        expect(page.locator("#linkt-drop-hint")).to_have_text("You can also drop the CSV file onto this box.")
+        page.set_input_files("input[name=file]", {"name": "History.csv", "mimeType": "text/csv", "buffer": LINKT_CSV.encode()})
+        page.click("button[type=submit]")
+        expect(page.locator("table.import-table tbody tr")).to_have_count(2)
+        expect(page.locator("#new-category-notice")).to_be_visible()
+        assert "1 payment" in page.inner_text("main")
+        no_sideways_scroll(page)
+        assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
+        page.locator("input[name=include_0]").uncheck()               # the older one, Southgate West
+        page.get_by_role("button", name=re.compile("^Import")).click()
+        expect(page.locator(".notice")).to_contain_text("Imported 1 toll from Linkt. Created the category Tolls.")
+        saved = admin.execute("SELECT e.amount, e.vendor, k.name FROM garagebooks.expense e JOIN garagebooks.category k "
+                              "ON k.id = e.category_id").fetchall()
+        assert [(str(r["amount"]), r["vendor"], r["name"]) for r in saved] == [("3.75", "Example Motorway", "Tolls")]
+    finally:
+        admin.execute("DELETE FROM garagebooks.expense WHERE category_id IN (SELECT id FROM garagebooks.category WHERE name = 'Tolls')")
+        admin.execute("DELETE FROM garagebooks.category WHERE name = 'Tolls'")
 
 
 # ---- reminders --------------------------------------------------------------------------------------------------

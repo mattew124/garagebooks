@@ -345,8 +345,20 @@ def index(ctx):
     return render_template("index.html", **page)
 
 
+def linkt_message(n):
+    skipped = request.args.get("skipped", 0, type=int)
+    text = f"Imported {n} toll{'' if n == 1 else 's'} from Linkt."
+    if skipped:
+        text += f" Left {skipped} that {'was' if skipped == 1 else 'were'} already saved."
+    if request.args.get("new_category"):
+        text += f" Created the category {request.args['new_category'][:60]}."
+    return text
+
+
 def import_message():
     n, renamed, failed = (request.args.get(k, 0, type=int) for k in ("n", "renamed", "rename_failed"))
+    if request.args.get("from") == "linkt":
+        return linkt_message(n)
     if request.args.get("from") == "acar":
         merged, sale = request.args.get("merged", 0, type=int), request.args.get("sale", 0, type=int)
         text = (f"Created the car {request.args.get('new_car', '')[:100]}. " if request.args.get("new_car") else "") \

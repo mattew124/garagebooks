@@ -25,10 +25,10 @@ def upload(client, name="acar-records.csv", **over):
     return client.post("/import/acar", data=data, headers=ORIGIN, content_type="multipart/form-data")
 
 
-def preview_fields(html):
-    """The preview's inputs as the browser would send them back."""
+def preview_fields(html, action="/import/acar/confirm"):
+    """The preview's inputs as the browser would send them back (`action`: the form to read, for the other imports)."""
     card = html.find('id="new-car"')       # the new car's inputs sit above the form and point at it
-    form = html[card if card >= 0 else html.index('<form method="post" action="/import/acar/confirm"'):]
+    form = html[card if card >= 0 else html.index(f'<form method="post" action="{action}"'):]
     data = {}
     for tag in re.findall(r"<input[^>]*>", form):
         name = re.search(r'name="([^"]+)"', tag)
