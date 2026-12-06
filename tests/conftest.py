@@ -184,7 +184,7 @@ def admin(pg):
         script = [
             "TRUNCATE garagebooks.expense, garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
             " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip,"
-            " garagebooks.odometer_reading, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync RESTART IDENTITY CASCADE",
+            " garagebooks.odometer_reading, garagebooks.map_download, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync RESTART IDENTITY CASCADE",
         ]
         if TESLAMATE:
             # CASCADE: real TeslaMate tables (drives...) reference them
@@ -200,7 +200,7 @@ def admin(pg):
         script += [
             f"UPDATE garagebooks.car SET name = 'Test car', kind = 'BEV', name_from_teslamate = {'true' if TESLAMATE else 'false'},"
             " vin = NULL, build_year = NULL, model_year = NULL, body_type = NULL,"
-            " map_check = false, map_seen = '{}', map_checked_at = NULL, map_result = NULL WHERE id = 1",
+            " map_check = false, map_seen = '{}', map_checked_at = NULL, map_result = NULL, map_details = NULL WHERE id = 1",
             "SELECT garagebooks.build_ownership(true)",
             "DELETE FROM garagebooks.category WHERE sort_order = 100",
             "DELETE FROM garagebooks.fuel_type WHERE sort_order = 100",          # types a test added
