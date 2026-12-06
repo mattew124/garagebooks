@@ -6,6 +6,7 @@
   <p class="notice" role="status" data-signin-message hidden></p>
   <p class="notice bad" role="alert" data-signin-error hidden></p>
   {% set choice = claims_code_choice() %}
+  {% set connected_hint = "With this filled in, the code is read from your connected mailbox's Inbox and sent for you." %}
   <div class="stack" data-signin-options>
     <label>Send the code by
       <select name="channel">
@@ -16,7 +17,7 @@
     <label data-signin-from{% if choice.channel != 'email' %} hidden{% endif %}>Word in the email's sender or subject
       <input name="mail_from" maxlength="200" value="{{ choice.mail_from or 'smartsalary' }}">
     </label>
-    <p class="hint" data-signin-from-hint{% if choice.channel != 'email' %} hidden{% endif %}>{% if choice.mail_connected %}With this filled in, the code is read from your connected mailbox's Inbox and sent for you.{% elif choice.mail_available %}<a href="{{ url_for('storage_page') }}#mail" target="_blank" rel="noopener">Connect your mailbox ↗</a> and the code is read from its Inbox for you; until then, type it below.{% else %}Type the code below when it arrives.{% endif %}</p>
+    <p class="hint" data-signin-from-hint{% if choice.mail_available and not choice.mail_connected %} data-connected-text="{{ connected_hint }}"{% endif %}{% if choice.channel != 'email' %} hidden{% endif %}>{% if choice.mail_connected %}{{ connected_hint }}{% elif choice.mail_available %}<a href="{{ url_for('storage_page') }}#mail" target="_blank" rel="noopener">Connect your mailbox ↗</a> and the code is read from its Inbox for you; until then, type it below.{% else %}Type the code below when it arrives.{% endif %}</p>
   </div>
   <div class="row"><button type="button" class="button" data-signin-start>Sign in</button></div>
   <form class="stack" data-signin-code hidden>
