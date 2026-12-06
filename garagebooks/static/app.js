@@ -1462,3 +1462,21 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 });
+
+// A map download shows how far it has got, and reloads the page once it is no longer running.
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-map-progress]").forEach((line) => {
+    const ask = async () => {
+      try {
+        const res = await fetch(line.dataset.mapProgress);
+        if (res.ok) {
+          const got = await res.json();
+          if (got.state !== "running") { window.location.reload(); return; }
+          line.querySelector("span").textContent = `${got.percent}%`;
+        }
+      } catch (err) { /* offline for a moment: ask again */ }
+      window.setTimeout(ask, 3000);
+    };
+    window.setTimeout(ask, 3000);
+  });
+});

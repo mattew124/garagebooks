@@ -1,5 +1,6 @@
 """The things an owner does: add, find, change and delete an expense, keep cars and reminders, and see who did it."""
 
+import json
 import re
 
 from playwright.sync_api import expect
@@ -99,7 +100,7 @@ def test_check_a_skoda_for_map_updates(page, demo, live_server, admin, monkeypat
         card.get_by_role("button", name="Check for map updates").click()
         expect(card).to_contain_text("Latest: ECE 1 2030.1")
         expect(page.locator(".reminder", has_text="Map update: Amundsen ECE 1 2030.1")).to_be_visible()
-        card.get_by_role("button", name="Stop checking").click()
+        card.get_by_role("button", name="Turn off weekly check").click()
         expect(card.get_by_role("button", name="Check for map updates")).to_be_visible()
     finally:
         admin.execute("UPDATE garagebooks.car SET vin = NULL, map_check = false, map_seen = '{}', map_checked_at = NULL,"
@@ -163,3 +164,25 @@ def test_fuel_types_are_edited_on_the_categories_page_and_chosen_on_a_fill_up(pa
     page.once("dialog", lambda d: d.accept())
     page.locator("li[id^=fuel-type-]", has=page.locator("input[value='Diesel Plus']")).get_by_role("button", name="Delete Diesel Plus").click()
     expect(page.locator("input[value='Diesel Plus']")).to_have_count(0)
+
+
+def test_a_map_download_updates_its_own_progress(page, demo, live_server, admin):
+    car = admin.execute("SELECT id FROM garagebooks.car WHERE name = 'Demo Model 3'").fetchone()["id"]
+    url = "https://download.updateportal.skoda-auto.com/maps/EXAMPLE_203001.zip"
+    details = json.dumps({"system": "Columbus", "maps": [{"name": "MRM 2030", "week": "45/2030", "url": url, "version": "",
+                          "region": "", "size": "17.00GB (zip)", "sd_card": "32 GB", "package": "", "countries": ""}]})
+    try:
+        admin.execute("UPDATE garagebooks.car SET vin = 'TMBZZZ000X0000000', map_check = true, map_details = %s WHERE id = %s",
+                      (details, car))
+        admin.execute("INSERT INTO garagebooks.map_download (file, state, done_bytes, total_bytes) "
+                      "VALUES ('EXAMPLE_203001.zip', 'running', 10, 100)")
+        page.goto(live_server + "/reminders")
+        card = page.locator("#map-updates")
+        expect(card).to_contain_text("10%")
+        admin.execute("UPDATE garagebooks.map_download SET done_bytes = 60, updated_at = now()")
+        expect(card).to_contain_text("60%", timeout=10000)
+        admin.execute("UPDATE garagebooks.map_download SET state = 'done', done_bytes = 100, updated_at = now()")
+        expect(card).to_contain_text("Downloaded to the maps folder", timeout=10000)
+    finally:
+        admin.execute("DELETE FROM garagebooks.map_download")
+        admin.execute("UPDATE garagebooks.car SET vin = NULL, map_check = false, map_details = NULL WHERE id = %s", (car,))

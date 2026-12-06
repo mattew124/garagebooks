@@ -112,3 +112,27 @@ def test_with_no_folder_the_page_says_how_to_set_one_up(setup, monkeypatch):  # 
     html = client.get("/reminders").get_data(as_text=True)
     assert "MAPS_DIR" in html and "/etc/fstab" in html and "Download to the maps folder" not in html
     assert VIN not in html.split('id="map-updates"')[1].split("</section>")[0]
+
+
+@pytest.mark.parametrize("state,age,expected", [("running", "0", {"state": "running", "percent": 25}),
+                                                ("running", "10 minutes", {"state": "stalled", "percent": 25}),
+                                                ("done", "0", {"state": "done", "percent": 25})],
+                         ids=["running", "stalled", "done"])
+def test_the_progress_of_a_download_can_be_asked_for(setup, state, age, expected):  # noqa: F811
+    client, db_url, *_ = setup
+    with connect(db_url) as conn:
+        conn.execute("INSERT INTO garagebooks.map_download (file, state, done_bytes, total_bytes, updated_at) "
+                     "VALUES (%s, %s, 25, 100, now() - %s::interval)", (NAME, state, age))
+    assert client.get(f"/reminders/maps/progress?file={NAME}").get_json() == expected
+    assert client.get("/reminders/maps/progress?file=other.zip").status_code == 404
+
+
+def test_the_share_is_left_alone_while_a_download_runs(setup, monkeypatch):  # noqa: F811
+    client, db_url, car_id, portal = setup
+    portal.pages = [page(("MRM 2030", "45/2030"))]
+    switch(client, car_id)
+    with connect(db_url) as conn:
+        conn.execute("INSERT INTO garagebooks.map_download (file, state) VALUES (%s, 'running')", (NAME,))
+    monkeypatch.setattr(mapdownload, "folder_problem", lambda folder: pytest.fail("looked at the share"))
+    html = client.get("/reminders").get_data(as_text=True)
+    assert f'data-map-progress="/reminders/maps/progress?file={NAME}"' in html and "Update progress" not in html
