@@ -7,6 +7,8 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
+
 - **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
 
 - **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
