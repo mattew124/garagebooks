@@ -43,10 +43,8 @@ def test_days_in_an_fbt_year_count_the_leap_day_only_when_it_falls_inside():
     assert lease.days_in_fbt_year(2099) == 365       # 2100 is not a leap year
 
 
-def test_the_income_tax_year_runs_from_1_july_to_30_june():
-    assert lease.income_tax_year(date(2026, 6, 30)) == 2025 and lease.income_tax_year(date(2026, 7, 1)) == 2026
+def test_the_income_tax_year_is_labelled_by_the_year_it_starts_in():
     assert lease.income_tax_label(2025) == "2025–26"
-    assert lease.fbt_year(date(2026, 5, 1)) == 2026 and lease.income_tax_year(date(2026, 5, 1)) == 2025   # the two differ
 
 
 def test_days_held_are_clipped_to_the_year_with_both_ends_counted():

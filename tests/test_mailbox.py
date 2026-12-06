@@ -9,6 +9,7 @@ Microsoft is FakeOutlook (FakeMicrosoft plus the mail calls); PDF text is canned
 """
 
 import base64
+import contextlib
 import html
 import re
 from datetime import datetime, timezone
@@ -86,12 +87,18 @@ class FakeOutlook(FakeMicrosoft):
                                    for k, (n, p) in MAIL_FOLDERS.items() if p == parent]}
         m = re.search(r"/mailFolders/([^/]+)/messages$", path)
         if m:
-            assert m.group(1) == "CARMAIL"
+            assert m.group(1) in ("CARMAIL", "inbox")
             assert 'IdType="ImmutableId"' in headers.get("Prefer", "")
+            query = parse_qs(parsed.query)
+            floor = re.search(r"receivedDateTime ge (\S+)", (query.get("$filter") or [""])[0])
+            found = [m for m in self.messages if not floor or m["receivedDateTime"] >= floor.group(1)]
+            found = found[:int((query.get("$top") or ["1000"])[0])]
+            preview = "bodyPreview" in (query.get("$select") or [""])[0]
             return 200, {"value": [{k: v for k, v in msg.items() if not k.startswith("_")}
+                                   | ({"bodyPreview": msg["_body"][:255]} if preview else {})
                                    | {"attachments": [{k: v for k, v in a.items() if not k.startswith("_")}
                                                       for a in msg["attachments"]]}
-                                   for msg in self.messages]}
+                                   for msg in found]}
         m = re.search(r"/mailFolders/([^/]+)$", path)
         if m:
             if m.group(1) not in MAIL_FOLDERS:
@@ -391,10 +398,8 @@ def test_lost_mail_sign_in_is_noted_and_told(mailbox, ms, admin, monkeypatch):
     app = mailbox.application
     with app.app_context():
         jobs = app.extensions["scheduler"].jobs
-        try:
+        with contextlib.suppress(Exception):   # the job reports the failure; what matters is what was noted
             jobs["mail"].run(admin)
-        except Exception:   # noqa: BLE001 - the job reports the failure; what matters is what was noted
-            pass
     row = account(admin)
     assert row["mail_signin_lost_at"] is not None
     (n,) = notices.mail_signin_notices(row, datetime.now(timezone.utc))

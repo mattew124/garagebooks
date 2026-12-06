@@ -38,11 +38,12 @@ release that replaces them. One on a stable release is only told about stable re
 
 ## Address lookup
 
-When a fuel receipt is chosen on the Add page, the app asks OpenStreetMap's public search
-(`nominatim.openstreetmap.org`) where the station is. It sends only the station's street, suburb, state and
-postcode as read from the receipt's heading: at most four tries, no faster than one a second. OpenStreetMap sees
-those, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing is sent for other documents.
-An answer is only used when it is on the street asked for, and the form shows the address it came from. Set
+The app asks OpenStreetMap's public search (`nominatim.openstreetmap.org`) where a place is, in two cases: when a
+fuel receipt is chosen on the Add page (only the station's street, suburb, state and postcode as read from the
+receipt's heading are sent, at most four tries; an answer is only used when it is on the street asked for), and when
+an expense with a **Location** is saved, or a Tesla charging session is brought in (only that place or address text is
+sent, once for each place, kept until the app restarts). Never faster than one request a second. OpenStreetMap sees
+the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 
@@ -67,7 +68,7 @@ The app looks at the database once a minute and is in one of four states, shown 
 | Untested | A newer TeslaMate than this release was tested with | Its figures are held back, as above |
 | Unavailable | Its tables can't be read (permissions, or a table that changed) | The same, with the error as the reason |
 
-Held-back figures are shown as *unavailable*, never as zero, and nothing else stops. When TeslaMate appears, is repaired or is upgraded past, the app notices within a minute, with no restart: it adds TeslaMate's cars, and rewrites the dashboard and the `garagebooks.ownership` view to match. GarageBooks only ever reads TeslaMate's `cars`, `positions` and `charging_processes` tables, and none of its own tables points at them, so TeslaMate can be removed, or delete a car, without touching your expenses.
+Held-back figures are shown as *unavailable*, never as zero, and nothing else stops. When TeslaMate appears, is repaired or is upgraded past, the app notices within a minute, with no restart: it adds TeslaMate's cars, and rewrites the dashboard and the `garagebooks.ownership` view to match. GarageBooks reads TeslaMate's `cars`, `positions` and `charging_processes` tables, and writes only one thing: the `cost` of a charge, when you've connected [Tesla invoices](tesla.md) and left **Set the cost in TeslaMate** on, and none of its own tables points at them, so TeslaMate can be removed, or delete a car, without touching your expenses.
 
 ## Scheduled jobs
 
@@ -93,9 +94,11 @@ running costs after tax per car and income year (what the dashboard's after-tax 
 
 ## Logs
 
-`docker logs` shows gunicorn's request lines plus the app's own events. `LOG_LEVEL` (`debug`, `info` the default, `warning`, `error`; set in `.env`, restart to change) sets both. `info` records startup, the update check's result, schema changes, expenses saved, updated or deleted, OneDrive sign-in and upload results, and anything the invoice folder on the server refuses (a missing folder, no permission). `debug` adds detail such as retries. Tokens, secrets, vendors, notes and amounts are never logged, except that file names, which can contain a vendor, appear at `debug`.
+`docker logs` shows gunicorn's request lines plus the app's own events. `LOG_LEVEL` (`debug`, `info` the default, `warning`, `error`; set in `.env`, restart to change) sets both. `info` records startup, the update check's result, schema changes, expenses saved, updated or deleted, OneDrive sign-in and upload results, and anything the invoice folder on the server refuses (a missing folder, no permission). `debug` adds detail such as retries and, for Tesla, one line per call to Tesla (method, path, status, size and Tesla's short reason for a refusal). Tokens, secrets, vendors, notes and amounts are never logged, except that file names, which can contain a vendor, appear at `debug`.
 
 ## Change history
+
+![The History page, listing each change with who made it](images/history-page.png)
 
 A trigger in the `garagebooks` schema writes a row to `garagebooks.change_log` for every insert, update
 and delete of an expense, a category or a recorded [claim](claims-connector.md#what-the-app-stores), with the time, the whole row before and after (as JSON) and who

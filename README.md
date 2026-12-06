@@ -83,3 +83,8 @@ track works from the odometer on its expenses and charging or fuel costs entered
 
 MIT. No TeslaMate code or schema is included: the tests pull the real [TeslaMate](https://github.com/teslamate-org/teslamate)
 image (AGPL-3.0) to create its tables in a throwaway database.
+
+## Acknowledgements
+
+The Tesla invoice feature owes its starting point to [tesla_invoice_downloader](https://github.com/deece/tesla_invoice_downloader)
+by Alastair D'Silva (deece), GPLv3. No code is shared; see [Tesla invoices and service history](docs/tesla.md#acknowledgements).

@@ -81,6 +81,11 @@ demo-screenshots: ## Take the documentation screenshots (demo stack only, never 
 
 # ---- housekeeping across stacks -----------------------------------------------------------------
 
+.PHONY: ship
+ship: ## Squash-merge PR=<number> once its checks pass, then deploy its edge image to the main dev stack
+	@test -n "$(PR)" || { echo "usage: make ship PR=<number>"; exit 2; }
+	scripts/ship.sh $(PR)
+
 .PHONY: prune auto-prune auto-prune-on auto-prune-off
 prune: ## Destroy stacks of merged branches and removed checkouts; DRY_RUN=1 only lists them
 	$(DEV) prune $(if $(DRY_RUN),--dry-run)
@@ -93,13 +98,15 @@ auto-prune-off: ## Stop the hourly prune
 
 # ---- tests, analysis and docs -------------------------------------------------------------------
 
-.PHONY: test test-plain test-failed codeql codeql-setup docs
+.PHONY: test test-plain test-failed test-e2e codeql codeql-setup docs
 test: ## pytest (needs docker); FILES='tests/test_x.py' limits it
 	$(PY) -m pytest -q $(FILES)
 test-plain: ## pytest with TeslaMate absent (TEST_TESLAMATE=0), as CI runs it
 	TEST_TESLAMATE=0 $(PY) -m pytest -q $(FILES)
 test-failed: ## Rerun only what the last pytest run failed
 	$(PY) -m pytest -q --lf
+test-e2e: ## Playwright e2e suite (tests/e2e, no stack needed); FILES='tests/e2e/test_pages.py' limits it, WORKERS=3
+	$(PY) -m pytest -m e2e -q -n $(or $(WORKERS),3) $(or $(FILES),tests/e2e)
 codeql: ## CodeQL as in CI (run codeql-setup once)
 	scripts/codeql.sh
 codeql-setup: ## Download the CodeQL bundle, once
@@ -109,4 +116,4 @@ docs: ## Preview the documentation site (needs requirements-docs.txt)
 
 .PHONY: help
 help: ## This list
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z0-9-]*:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

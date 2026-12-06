@@ -1,12 +1,13 @@
-"""Where is a fuel receipt's station? Its address, looked up on OpenStreetMap (Nominatim).
+"""Where is it? An address or place, looked up on OpenStreetMap (Nominatim).
 
-Only what invoices.station_queries read off a fuel receipt is sent: the station's street, suburb, state and
-postcode. Nothing else from the receipt or the installation goes with it (OpenStreetMap sees the server's address
-and a User-Agent naming this app and its version). ADDRESS_LOOKUP=0 switches it off. Nominatim's usage policy
-asks for a named User-Agent, at most a request a second and no repeats: answers are kept for the process's life.
+Only an address is sent: what invoices.station_queries read off a fuel receipt (the station's street, suburb, state
+and postcode), or what was typed into an expense's Location. Nothing else from the receipt or the installation goes
+with it (OpenStreetMap sees the server's address and a User-Agent naming this app and its version). ADDRESS_LOOKUP=0
+switches it off. Nominatim's usage policy asks for a named User-Agent, at most a request a second and no repeats:
+answers are kept for the process's life.
 
-An answer is only believed when it is on the street that was asked for. A failed or refused lookup finds nothing,
-and the form offers the current location instead.
+A receipt's address is only believed when it is on the street that was asked for. A failed or refused lookup finds
+nothing, and the expense is saved with the place as typed and no point on the map.
 """
 
 import json
@@ -17,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from decimal import Decimal
 
 SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 TIMEOUT_SECONDS = 5
@@ -59,6 +61,32 @@ class Lookup:
             if found:
                 return found
         return None
+
+    def unfound(self, text):
+        """True when OpenStreetMap was already asked about this text and didn't know it."""
+        text = " ".join((text or "").split())
+        return text in self._answers and self._answers[text] is None
+
+    def find_place(self, text):
+        """Where a place or address typed in (Exampleton, QLD) is, as OpenStreetMap's first answer.
+        -> (latitude, longitude) as Decimals, or None. Unlike `find` it takes any place, not just a street."""
+        text = " ".join((text or "").split())
+        if not self.enabled or not text:
+            return None
+        try:
+            place = self._ask(text)
+            if place is None and " - " in text:            # "Exampleton, QLD - The Big Thing": the town will do
+                place = self._ask(text.split(" - ")[0].strip())
+                self._answers[text] = place
+            if place is None:
+                return None
+            lat, lon = Decimal(str(place["lat"])), Decimal(str(place["lon"]))
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            log.info("place lookup failed: %s", type(exc).__name__)
+            return None
+        if not (lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
+            return None
+        return lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
 
     def _ask(self, query):
         with self._lock:

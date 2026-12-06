@@ -25,24 +25,61 @@ the `empty_db` fixture for one about a database with no TeslaMate, which then ru
 never queries TeslaMate's tables itself: it asks `garagebooks/sources.py` ("which cars?", "what was the
 odometer?", "what did charging cost?") and handles "no answer".
 
+## Where the pages are
+
+`create_app` (`garagebooks/__init__.py`) only wires things together. `wiring.py` sets up the database, TeslaMate,
+the invoice storages, the template helpers and the request hooks; `schedule.py` adds the scheduled jobs. Each area's
+pages are one module of `garagebooks/routes/` with a `register(app, ctx)`. A view takes the application context
+(`ctx`: `ctx.connect()`, `ctx.tz`, `ctx.teslamate()` and so on, see `routes/context.py`) as its first argument and is
+put on the app with `@routes.get(...)` / `@routes.post(...)`, so endpoint names stay plain for `url_for`. Keep a view
+short: reading the form, checking it and saving are separate functions, because the lint caps a function's branches.
+
 ## Reuse before you build
 
 A second page that shows something an existing page already shows uses that page's code, not a copy that
 drifts. Before writing a list, a form, a filter, a table or a query, look for the one that exists, and extend
 it so both places use it. For example, the expense list (its filters, sort links, rows and tiles, and the live
 filtering in `app.js`) is the partial `templates/_expense_list.html`, built by `list_context()` in
-`garagebooks/__init__.py`: the All page and the Claims page both render it, and a new filter (a car, say) is
+`garagebooks/routes/expenses.py`: the All page and the Claims page both render it, and a new filter (a car, say) is
 added there once and appears on both. Put a new column or state behind a flag that the partial's callers set,
 the way `ledger` adds the claim column. If the existing code can't do what you need without bending it out of
 shape, change it first, in its own commit, then use it. Reviewers will ask where the duplicate came from.
+
+## Browser tests (`tests/e2e/`)
+
+The in-process Playwright suite: the real app is served on a local port over the throwaway Postgres of the
+unit tests and driven by headless Chromium. It sends one user header (with `AUTH_USER_HEADER` set, as the
+forward-auth proxy does) so the change history's "who" is tested, and fails a test on any console
+error, uncaught page exception, HTTP 5xx or failed request, and when a page lacks the core layout.
+
+```bash
+.venv/bin/playwright install chromium    # once
+```
+
+```bash
+.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3
+```
+
+A plain `pytest` run leaves them out (they need Chromium); CI runs them in the `e2e` job and uploads traces and
+screenshots when one fails. `make test-e2e` runs it (`FILES=` and `WORKERS=` are options). This is separate from `make test-browser`, which drives
+a running dev stack and holds only what needs it (Grafana, OneDrive, the claims connector) and is run by area (`ONLY=text`). A new route or screen needs a row in `tests/e2e/test_pages.py` (and a
+workflow test if it changes data), and a screenshot row if the docs show it.
 
 ## Quality gates
 
 CI fails a pull request that does not clear these, and you can run each of them yourself first:
 
-- **Coverage floor of 90%.** `pytest -q --cov` fails under the `fail_under` value in `pyproject.toml`
-  (`.venv/bin/coverage report` lists the lines that are not covered). Write a test for the behaviour, rather
-  than excluding the code.
+- **Lint and dead code.** `ruff check .` enforces, besides the usual errors, McCabe complexity (15), branches (15),
+  statements (60) and the simplification rules (`SIM`, `C4`, `PERF`, `RET`, `PIE`). Split a function that trips
+  them; don't raise the limits. `vulture` finds unused code: delete it. A name only a framework calls goes in
+  `vulture_whitelist.py` with the reason.
+- **Coverage floor of 90%, branches counted.** `pytest -q --cov -n auto` (xdist, one throwaway Postgres per
+  worker) fails under the `fail_under` value in `pyproject.toml`
+  (`.venv/bin/coverage report` lists the lines that are not covered). An `if` never taken one way is a gap even
+  when its line ran. Write a test for the behaviour, rather than excluding the code.
+- **ZAP baseline.** `.github/workflows/zap.yml` runs OWASP ZAP's passive scan against the app filled with the demo
+  data. The app has no sign-in of its own, so it needs no credentials. Exceptions go in `.zap/rules.tsv`, each
+  with its reason.
 - **Property-based tests.** [Hypothesis](https://hypothesis.readthedocs.io) generates the input, so the tests
   in `tests/test_properties.py` (every parser in `validation.py`, the invoice text reading, release tags)
   and `tests/test_properties_routes.py` (every route that takes a form, a query string, JSON or an
@@ -152,6 +189,9 @@ network, so it can't touch live data. It listens on localhost unless `dev.env` s
 (see `dev.env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
 
+Only one `make test-browser` runs at a time on a host (others wait up to an hour for the lock), and its container is
+capped at 2 CPUs and 3 GB (`BROWSER_CPUS`, `BROWSER_MEMORY`).
+
 Everything is run with `make` from the checkout's root; `make help` lists every target. The Makefile is the
 interface: it calls `scripts/dev.sh`, which holds the Docker and database logic, so you never need to run the
 script yourself. Options are variables, because `make` would take a flag for itself
@@ -162,6 +202,7 @@ make up                       # http://localhost:8089/garagebooks-dev/ and :8090
 make test-browser             # Playwright in a container; screenshots in .dev/screenshots
 make test-browser FAILED=1    # only the steps the last run failed (seconds, not the whole suite)
 make test-browser ONLY=header # only the steps whose name contains "header"
+make test-e2e                 # in-process Playwright suite, no stack needed (see "Browser tests")
 make refresh                  # re-copy TeslaMate data, keeping your test expenses
 make reset                    # wipe the test database
 make demo-up                  # second stack of invented data, for screenshots (see below)
@@ -190,6 +231,14 @@ Each git worktreeEach git worktree gets its own stack and test database at `/gar
 parallel branches never share running code. `make info` shows a checkout's path and
 ports, `make list` shows every running dev stack, and `make destroy` removes one (its containers, test database, image and `.dev` folder). `.worktreeinclude`
 copies your `dev.env` into new Claude Code worktrees.
+
+Every green push to the default branch also publishes an image, `ghcr.io/<owner>/garagebooks:edge` (and a fixed
+`:sha-<commit>`), built by `.github/workflows/edge.yml` after CI passes. `make ship PR=<number>` squash-merges a
+pull request once its required checks pass, then waits in the background for that commit's image and runs it on the
+main checkout's stack (`make up IMAGE=...`). Merges close together make one image: a newer push cancels the build
+of an older commit, and only the newest is deployed. Its progress is in `~/.cache/garagebooks/ship.log`. Set
+`SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
+finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 
 Stacks add up when several branches are in flight, and each holds a database, Grafana and the app in
 memory. Two commands clear away the ones nobody needs:
@@ -285,7 +334,18 @@ A pull request that changes what a user or installer sees updates the pages it a
 visibly changed screen also needs a screenshot in the docs.
 
 **Screenshots must never show real data, so they can't come from the dev stack**, which copies your
-real cars and charging costs. They come from the demo stack instead, whose data is invented.
+real cars and charging costs. They come from invented data only, in two ways:
+
+- **The app's own pages** (the expense list, the Add form, Settings, Invoice storage, Cars, Categories,
+  Reminders, History) are taken by the browser suite, `tests/e2e/test_screenshots.py`, from the fixed-date data in
+  `tests/e2e/seed.py`. The same bytes come out every run, so an unchanged page gives an unchanged file. When
+  `main` changes, the *Docs screenshots* workflow retakes them into `docs/images/` and commits any that
+  differ (`[skip ci]`). Don't edit those files by hand; to see them locally run
+  `TEST_TESLAMATE=0 .venv/bin/python -m pytest -m e2e tests/e2e/test_screenshots.py` (files land in
+  `.dev/e2e-screenshots`; `TEST_TESLAMATE=0` matches CI, and a run with TeslaMate draws a few pages differently).
+  A new page is a new row in `SHOTS` there plus a reference in the docs.
+- **Pages that need a whole stack** (the Grafana dashboard, the OneDrive folder picker, the import preview) come from the
+  demo stack, below.
 
 **They must not show the OneDrive logo either**: Microsoft's brand terms don't allow it in published
 material. The app shows the logo to its own users, so take care with the pages that carry it (the

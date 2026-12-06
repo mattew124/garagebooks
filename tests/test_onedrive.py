@@ -242,15 +242,7 @@ def test_the_registration_is_a_microsoft_account_card(client):
     assert "<h2>Microsoft account</h2>" in card or "Microsoft account</h2>" in card
     assert 'name="client_secret"' in card and CALLBACK in card
     assert "OneDrive and the Outlook mailbox" in card
-
-
-def test_new_registration_signs_in_at_the_microsoft_address(client, ms, admin):
-    save_credentials(client)
-    assert account(admin)["callback"] == "microsoft"
-    q = start_sign_in(client, ms)
-    assert q["redirect_uri"] == CALLBACK
-    resp = client.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}")
-    assert resp.status_code == 303 and "msg=connected" in resp.headers["Location"]
+    assert "Connect OneDrive</button>" not in page   # nothing to connect with yet
 
 
 def test_registration_saved_before_keeps_the_onedrive_address(client, ms, admin):
@@ -295,12 +287,6 @@ def test_bad_token_key_refuses_to_start(app_for, ms):
 
 # ---- setup ----------------------------------------------------------------------
 
-def test_setup_page_shows_the_redirect_uri_to_register(client):
-    page = client.get("/storage").data.decode()
-    assert CALLBACK in page and 'name="client_secret"' in page
-    assert "Connect OneDrive</button>" not in page   # nothing to connect with yet
-
-
 def test_redirect_uri_follows_the_proxy(app_for, ms, monkeypatch):
     monkeypatch.setenv("BASE_PATH", "/expenses")
     c = app_for(ms)
@@ -341,6 +327,7 @@ def test_new_credentials_drop_the_old_sign_in(client, ms, admin):
 
 def test_web_sign_in(client, ms, admin):
     save_credentials(client)
+    assert account(admin)["callback"] == "microsoft"        # a new registration uses the Microsoft address
     q = start_sign_in(client, ms)
     assert q["client_id"] == CLIENT_ID and q["redirect_uri"] == CALLBACK
     assert q["response_type"] == "code" and q["code_challenge_method"] == "S256"
@@ -449,22 +436,17 @@ def test_folder_can_be_cleared(client, ms, admin):
 
 # ---- upload ---------------------------------------------------------------------
 
-def test_upload_name_follows_the_date_format_setting(client, ms, admin):
+@pytest.mark.parametrize("column, value, name", [
+    ("invoice_date_format", "yyyy-mm-dd", "2026-11-07 Tyres - Tyre Shop.pdf"),
+    ("invoice_name_format", "%date - %category - %vendor", "261107 - Tyres - Tyre Shop.pdf"),
+], ids=["date-format", "name-template"])
+def test_upload_name_follows_the_naming_settings(client, ms, admin, column, value, name):
     sign_in(client, ms)
     choose_folder(client)
-    admin.execute("UPDATE garagebooks.setting SET invoice_date_format = 'yyyy-mm-dd'")
+    admin.execute(f"UPDATE garagebooks.setting SET {column} = %s", (value,))
     client.post("/new", data=with_pdf(form(admin, invoice_url="")), headers=ORIGIN)
     (put,) = ms.uploads()
-    assert unquote(urlparse(put[1]).path).endswith(":/2026-11-07 Tyres - Tyre Shop.pdf:/content")
-
-
-def test_upload_name_follows_the_name_template(client, ms, admin):
-    sign_in(client, ms)
-    choose_folder(client)
-    admin.execute("UPDATE garagebooks.setting SET invoice_name_format = '%date - %category - %vendor'")
-    client.post("/new", data=with_pdf(form(admin, invoice_url="")), headers=ORIGIN)
-    (put,) = ms.uploads()
-    assert unquote(urlparse(put[1]).path).endswith(":/261107 - Tyres - Tyre Shop.pdf:/content")
+    assert unquote(urlparse(put[1]).path).endswith(f":/{name}:/content")
 
 
 def test_upload_on_create(client, ms, admin):
@@ -543,7 +525,7 @@ def test_other_errors_mean_no_upload(client, ms, admin):
     sign_in(client, ms)
     choose_folder(client)
     resp = client.post("/new", data=with_pdf(form(admin, amount="abc")), headers=ORIGIN)
-    assert resp.status_code == 400 and b"choose the PDF again" in resp.data
+    assert resp.status_code == 400 and b"choose the file again" in resp.data
     assert ms.uploads() == []
 
 
@@ -704,12 +686,13 @@ def test_the_pdf_field_follows_the_car_choice_and_leads_the_rest(client, ms, adm
     assert 'id="prefill-hint"' in page and "filled in from what can be read" in page
 
 
-def test_the_edit_page_has_the_pdf_field_too_but_doesnt_promise_prefill(client, ms, admin):
+def test_the_edit_page_has_the_pdf_field_too_and_reads_it_into_the_empty_fields(client, ms, admin):
     sign_in(client, ms)
     choose_folder(client)
     client.post("/new", data=form(admin), headers=ORIGIN)
     page = client.get("/1/edit").data.decode()
-    assert 'name="invoice_file"' in page and 'id="prefill-hint"' not in page and "data-prefill-url" not in page
+    assert 'name="invoice_file"' in page and 'id="prefill-hint"' in page and "data-prefill-url" in page and 'data-editing="1"' in page
+    assert "data-duplicates-url" not in page       # an edit isn't checked for duplicates of itself
     assert page.index('name="car_id"') < page.index('name="invoice_file"') < page.index('name="category_id"')
 
 

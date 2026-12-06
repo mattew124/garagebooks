@@ -5,6 +5,7 @@ The connector is tests/fake_connector.py on 127.0.0.1, never a real provider. Al
 Runs on either kind of database (the car is the suite's own test car)."""
 
 import html as htmllib
+from pathlib import Path
 import re
 import runpy
 from datetime import date
@@ -259,7 +260,7 @@ def test_a_slow_connector_is_given_long_enough_and_gunicorn_waits_longer():
     assert claims.TIMEOUT_SECONDS >= 150
     conf = runpy.run_path("gunicorn.conf.py")
     assert conf["timeout"] > claims.TIMEOUT_SECONDS
-    assert "--timeout" not in open("Dockerfile").read()          # the command line would override the file
+    assert "--timeout" not in Path("Dockerfile").read_text()          # the command line would override the file
 
 
 # ---- the invoice -----------------------------------------------------------------------------------

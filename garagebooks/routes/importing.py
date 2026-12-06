@@ -1,0 +1,394 @@
+"""What importing invoices from a folder or mailbox shares: the file picker, reading a file into a row, learning from corrections."""
+
+from datetime import datetime, time as dtime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from flask import (redirect, render_template, request,
+                   url_for)
+
+from .. import db, docinfo, invoices, leaseform, onedrive, outlook, sources, storage, validation
+from ..constants import LEARN_FIELDS, SOURCES
+from .registry import Routes
+from .common import car_or_404
+from .expenses import dup_view, upload_invoice
+from .onedrive_routes import render_storage
+from .stores import car_folder, connected, store_for, upload_ready
+
+routes = Routes()
+
+
+def register(app, ctx):
+    routes.install(app, ctx)
+
+
+NEW_CAR = {"id": 0, "name": "", "kind": "BEV", "make": None, "model": None, "teslamate_car_id": None}
+
+
+CAR_KEYS = ("make", "model") + db.CAR_DETAIL_FIELDS
+
+
+def attach_rows(rows, count, ticked, ref_field, errors):
+    """Which rows are merged into which expense: {main row n: [the rows attached to it]}. A row attached to a
+    row that is itself attached follows the chain to the one that makes the expense. Problems go into `errors`
+    (by row number): a row to attach to that doesn't exist, itself, a loop, a main row that isn't ticked, or a
+    bad link."""
+    pointing = {}
+    for row in rows:
+        if row["attach"] == "":
+            continue
+        try:
+            target = int(row["attach"])
+        except ValueError:
+            target = -1
+        if not 0 <= target < count or target == row["n"]:
+            errors[row["n"]] = "Choose another row to attach this one to."
+        else:
+            pointing[row["n"]] = target
+    attachments = {}
+    for n, target in pointing.items():
+        if n in errors:
+            continue
+        seen = {n}
+        while target in pointing and target not in seen:
+            seen.add(target)
+            target = pointing[target]
+        row = rows[n]
+        try:
+            ref = validation.parse_invoice_path(row["url"]) if ref_field == "invoice_path" else validation.parse_invoice_url(row["url"])
+        except ValueError as exc:
+            errors[n] = str(exc)
+            continue
+        if target in seen or target in pointing:
+            errors[n] = "These rows are attached to each other in a loop."
+        elif not ref or not row["name"]:
+            errors[n] = "Missing link to the PDF."
+        elif target not in ticked:
+            errors[n] = "The row it is attached to isn't ticked for import."
+        else:
+            attachments.setdefault(target, []).append({"name": row["name"], "url": ref})
+    return attachments
+
+
+def ctx_folder(ctx, kind):
+    return new_car_folder(ctx, kind)
+
+
+def new_car_spec(fresh, cat_kinds, folder):
+    """The new car an import builds -> (the values for db.add_car, None), or (None, errors) when the dialog's
+    fields are needed. The purchase invoice, when one is ticked, gives the make, model and details; what the
+    dialog was given on top of that wins. A car with no make and model is called by its folder's name."""
+    form = request.form
+    purchase = next((r for r, v in fresh if cat_kinds.get(v["category_id"]) == "purchase" and r["car_fill"]), None) \
+        or next((r for r, v in fresh if cat_kinds.get(v["category_id"]) == "purchase"), None)
+    typed = {k: (form.get(f"new_car_{k}") or "").strip() for k in ("name", "kind", "make", "model") + db.CAR_DETAIL_FIELDS}
+    if purchase is None and not typed["name"]:
+        return None, {"name": "Enter the car's name (or its make and model)."} if form.get("new_car_asked") else {}
+    base = {k: purchase.get(f"car_{k}", "") if purchase and purchase["car_fill"] else "" for k in CAR_KEYS}
+    data = {**base, **{k: v for k, v in typed.items() if v}}
+    data.setdefault("kind", "BEV")
+    if not data.get("name") and not (data.get("make") or data.get("model")):
+        data["name"] = (folder["folder_path"].rstrip("/").rsplit("/", 1)[-1] if folder else "") or "New car"
+    values, errors = validation.parse_car_form(data, db.CAR_KINDS)
+    return (values, None) if not errors else (None, errors)
+
+
+def car_or_new(ctx, car_id):
+    return dict(NEW_CAR) if car_id == 0 else car_or_404(ctx, car_id)
+
+
+def render_browse(ctx, store, car, folder_id, error=None, status=200):
+    kind = store.kind
+    try:
+        if kind == "mail":
+            here, children = store.folder(folder_id), store.subfolders(folder_id)
+        else:       # no ?folder: browsing has just started, so see what has changed
+            here, children, _ = store.browse(folder_id, fresh=folder_id is None)
+    except onedrive.NotConnected:
+        return redirect(url_for("storage_page"), 303)
+    except onedrive.SignInExpired as exc:
+        ctx.log.warning("OneDrive sign-in has expired: %s", exc)
+        return render_storage(ctx, status=400, notice=exc.user_message)
+    except storage.StorageError as exc:
+        ctx.log.warning("%s folder browse failed: %s", kind, exc)
+        return render_storage(ctx, status=502, notice=exc.user_message)
+    return render_template("browse.html", kind=kind, car=car, here=here, children=children,
+                           is_root=folder_id is None or here["is_root"], error=error,
+                           new_name=request.form.get("name", "") if error else ""), status
+
+
+def import_row(n, **fields):
+    return {"n": n, "include": False, "skip": False, "date": "", "category_id": "", "vendor": "",
+            "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
+            "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
+            "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
+            "car_body_type": "", "car_make": "", "car_model": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "lease": None,
+            "candidates": [], "action": "new", **fields}
+
+
+def import_page(store, car, **page):
+    """The import page's template with what every version of it needs. A row's `url` is the file's
+    reference (what the expense will store); `link` turns it into an address to open."""
+    # For a car that doesn't exist yet, every request of the page carries the folder it was chosen for.
+    link_args = {"folder": request.values.get("folder", "")} if car["id"] == 0 else {}
+    return render_template("import.html", car=car, kind=store.kind, info=SOURCES[store.kind], link=store.link,
+                           learn_after=invoices.LEARN_AFTER, link_args=link_args, kinds=db.CAR_KINDS, **page)
+
+
+def render_import(ctx, store, car, rows, remaining=0, errors=None, status=200, notice=None, skipped=None, **extra):
+    with ctx.connect() as conn:
+        categories = db.categories(conn)
+        if skipped is None:
+            skipped = len(db.skipped_import_urls(conn, car["id"]))
+    by_n = {r["n"]: r for r in rows}
+    error_list = [{"href": f"#row-{n}", "text": f"{by_n[n]['name']}: {message}"} for n, message in sorted((errors or {}).items())]
+    return import_page(store, car, rows=rows, remaining=remaining, errors=errors or {}, error_list=error_list, categories=categories,
+                       notice=notice, skipped=skipped, **extra), status
+
+
+def new_car_folder(ctx, kind):
+    """The folder chosen for a car that doesn't exist yet (the request's `folder`), or None."""
+    store = store_for(ctx, kind)
+    wanted = request.values.get("folder")
+    if store is None or not wanted:
+        return None
+    try:
+        here = store.folder(wanted)
+    except (storage.StorageError, onedrive.NotConnected, onedrive.SignInExpired):
+        return None
+    return {"folder_id": here["id"], "folder_path": here["path"], "backend": kind}
+
+
+def import_context(ctx, car_id, kind):
+    """What reading a file needs: the folder, category names, learned labels and settings."""
+    with ctx.connect() as conn:
+        return {"folder": car_folder(conn, car_id, kind) if car_id else new_car_folder(ctx, kind),
+                "categories": db.categories(conn),
+                "learned": db.learned(conn, invoices.LEARN_AFTER), "settings": db.get_settings(conn),
+                "connected": connected(conn, kind)}
+
+
+def pending_files(ctx, store, imp, car_id):
+    """-> (all PDFs in the folder, those with no expense yet and not skipped, how many were skipped)."""
+    files = store.pdfs(imp["folder"]["folder_id"])
+    with ctx.connect() as conn:
+        known = db.known_invoices(conn, [f["web_url"] for f in files])
+        skipped = db.skipped_import_urls(conn, car_id)
+    left = [f for f in files if f["web_url"] not in known]
+    pending = [f for f in left if f["web_url"] not in skipped]
+    return files, pending, len(left) - len(pending)
+
+
+def read_document(store, item_id):
+    """-> (text, the PDF's bytes or None, the email or None) of one thing to import. From a mailbox, an
+    attached PDF is read with its email (for the refund words and what to fall back on), and an email
+    with none is read from its subject and text."""
+    if store.kind != "mail":
+        pdf = store.download(item_id)
+        return invoices.extract_text(pdf), pdf, None
+    message_id, attachment_id = outlook.split_id(item_id)
+    email = store.message(message_id)
+    if attachment_id is None:
+        return f"{email['subject']}\n\n{email['text']}", None, email
+    pdf = store.download(item_id)
+    return invoices.extract_text(pdf), pdf, email
+
+
+def from_email(ctx, guess, email, text):
+    """What an email adds to the guesses from its text or PDF: a refund is a negative amount (the figure
+    beside "refunded" first), and the day it arrived and who sent it stand in for a date and vendor
+    that couldn't be read."""
+    if invoices.is_refund(email["subject"], text):
+        amount = invoices.refund_amount(text)
+        amount = amount if amount is not None else guess["amount"]
+        guess["amount"] = -abs(amount) if amount is not None else None
+    if guess["date"] is None and email["received"]:
+        guess["date"] = email["received"].astimezone(ZoneInfo(ctx.tz)).date()
+    guess["vendor"] = guess["vendor"] or email["sender"] or None
+    guess["missing"] = [f for f in ("date", "category", "amount") if guess[f] is None]
+    return guess
+
+
+def lease_document_row(ctx, car, text):
+    """What the import offers for a PDF that is a lease form or agreement, or None for any other PDF:
+    {doc, label, lease_id (the lease it can be kept with, or None), add_url, note}. A lease matches by the
+    start date its form states (an agreement states none: it matches when the car has one lease)."""
+    doc = leaseform.document_kind(text)
+    if doc is None or car["id"] == 0:
+        return None
+    start = leaseform.parse_date(leaseform.read(text).get("start_date"))
+    label = validation.LEASE_DOCUMENTS[doc]
+    with ctx.connect() as conn:
+        leases = db.car_leases(conn, car["id"])
+    match = next((x for x in leases if start and x["start_date"] == start), None)
+    if match is None and doc == "agreement" and len(leases) == 1:
+        match = leases[0]
+    found = {"doc": doc, "label": label, "lease_id": None, "add_url": url_for("car_lease_new", car_id=car["id"]),
+             "kept": False, "lease_start": ""}
+    if match is not None:
+        started = f"{match['start_date']:%d %b %Y}".lstrip("0")
+        kept = bool(match[f"{doc}_url"] or match[f"{doc}_path"])
+        found.update(lease_id=None if kept else match["id"], kept=kept, lease_start=started)
+    found["note"] = (
+        f"This looks like a {label.lower()}, not an invoice, so it isn't offered as an expense. "
+        + (f"The lease from {found['lease_start']} already has one." if found["kept"] else
+           f"Tick it to keep it with the lease from {found['lease_start']}; the file isn't renamed or moved."
+           if found["lease_id"] else "No lease matches it yet: add one from it first."))
+    return found
+
+
+def read_file(ctx, store, car, imp, n, f):
+    """Read one PDF (or email) and propose its expense: an import row. A file that can't be fetched
+    becomes a row saying why, never an error for the whole page."""
+    by_name = {c["name"]: c["id"] for c in imp["categories"]}
+    row = import_row(n, url=f["url"], name=f["name"], folder=f["folder"], id=f["id"])
+    timer = docinfo.Timer()
+    try:
+        text, pdf, email = read_document(store, f["id"])
+        lease_doc = lease_document_row(ctx, car, text) if email is None else None
+        if lease_doc:
+            # A lease form or agreement is kept with its lease, not imported as an expense, and the file is
+            # never renamed or moved: the row has no rename option at all.
+            row.update(lease=lease_doc, note=lease_doc["note"])
+            return row
+        guess = invoices.propose(f["folder"], f["name"], text, list(by_name), imp["learned"],
+                                 imp["settings"]["multi_amount"])
+        if email is not None:
+            guess = from_email(ctx, guess, email, text)
+    except storage.StorageError as exc:
+        ctx.log.warning("import file=%s folder=%s skipped: %s", docinfo.quote(f["name"]), docinfo.quote(f["folder"]), exc)
+        row["note"] = exc.user_message
+        return row
+    have, missing = docinfo.found(guess)
+    # The bytes actually read, not the size the page sent back: that is only what the listing said.
+    content = pdf if pdf is not None else text.encode()
+    ctx.log.debug("import file=%s folder=%s bytes=%d sha256=%s found=%s missing=%s ms=%d", docinfo.quote(f["name"]),
+              docinfo.quote(f["folder"]), len(content), docinfo.sha12(content), have, missing, timer.ms)
+    guessed = next((c for c in imp["categories"] if c["name"] == guess["category"]), None)
+    if guessed and not db.applies(guessed["applies_to"], car.get("kind") if car["id"] else None):
+        guess = {**guess, "category": None}       # a guess that doesn't suit this car (fuel for an EV) isn't offered
+    row.update(
+        date=guess["date"].isoformat() if guess["date"] else "",
+        category_id=str(by_name.get(guess["category"], "")),
+        vendor=guess["vendor"] or "", odometer_km=guess["odometer_km"] or "",
+        amount=f"{guess['amount']:.2f}" if guess["amount"] is not None else "",
+        include=not guess["missing"], notes=guess["notes"],
+        gst_amount=f"{guess['gst_amount']:.2f}" if guess["gst_amount"] is not None else "",
+        card_payment_ref=guess["card_payment_ref"] or "", bpay_biller_code=guess["bpay_biller_code"] or "",
+        bpay_ref=guess["bpay_ref"] or "",
+        period_start=guess["period_start"].isoformat() if guess["period_start"] else "",
+        period_end=guess["period_end"].isoformat() if guess["period_end"] else "",
+        note=("Couldn't read the " + ", ".join(guess["missing"]) + ": fill in to import."
+              if guess["missing"] else ""))
+    kinds = {c["name"]: c["kind"] for c in imp["categories"]}
+    if guess["car_details"] and kinds.get(guess["category"]) == "purchase":
+        with ctx.connect() as conn:           # only what the car doesn't have yet (a new car has nothing)
+            blank = db.car_blank_details(conn, car["id"])
+        offered = [k for k in guess["car_details"] if k in blank or (car["id"] == 0 and k in ("make", "model"))]
+        if offered:
+            row["car_fill"], row["car_fields"] = True, offered
+            row.update({f"car_{k}": str(guess["car_details"][k]) for k in offered})
+    with ctx.connect() as conn:         # the service items this PDF names: shown when the category is Service
+        named = {i["name"]: str(i["id"]) for i in db.service_items(conn)}
+    row["services"] = [named[n] for n in invoices.service_items_in(text, list(named))]
+    if guess["suggest_skip"]:        # a brochure or letter: not offered again unless the owner un-ticks Skip
+        row.update(skip=True, include=False,
+                   note="Doesn't look like an invoice (no amount, no invoice words): skipped. Untick Skip to import it.")
+    if guess["date"] and not row["odometer_km"]:
+        with ctx.connect() as conn:
+            reading = sources.odometer_at(conn, ctx.teslamate(), car["id"],
+                                          datetime.combine(guess["date"], dtime(12), ZoneInfo(ctx.tz)), manual=False)
+        if reading is not None:
+            row["odometer_km"] = f"{reading.km:.1f}".rstrip("0").rstrip(".")
+            row["odo_note"] = "from TeslaMate"
+    if guess["date"] and guess["amount"] is not None:
+        with ctx.connect() as conn:
+            same = db.find_duplicates(conn, car["id"], datetime.combine(guess["date"], dtime(12), ZoneInfo(ctx.tz)),
+                                      guess["amount"])
+        if same:
+            row["duplicates"] = dup_view(ctx, same)
+            row["include"] = False          # the owner decides, not the default
+            # An expense with no invoice yet (one imported from aCar, say) takes this file instead of a second
+            # expense being made: the closest such one is chosen, unless the file is missing something.
+            bare = [] if store.kind == "mail" else [m for m in same if not (m["invoice_url"] or m["invoice_path"])]
+            row["candidates"] = [{"id": m["id"], "text": f"{d['date']} · {d['category']}"
+                                  + (f" · {d['vendor']}" if d["vendor"] else "") + f" · {d['amount_text']}"
+                                  + (f" · {m['odometer_km']:.0f} km" if m["odometer_km"] is not None else " · no odometer")}
+                                 for m, d in zip(same, row["duplicates"], strict=True) if m in bare]
+            if bare and not guess["missing"]:
+                row["action"], row["include"] = str(bare[0]["id"]), True
+    if guess["date"] and guess["category"] and store.kind != "mail":    # an email's PDF is copied, not renamed
+        target = validation.invoice_filename(
+            datetime.combine(guess["date"], dtime(12)), guess["category"], guess["vendor"],
+            imp["settings"]["invoice_date_format"], imp["settings"]["invoice_name_format"],
+            car=car["name"], amount=guess["amount"])
+        row["new_name"] = "" if target == f["name"] else target
+    # What was proposed, sent back with the form so confirming can tell what the owner changed.
+    if guessed and guessed["kind"] == "energy" and not guessed["has_litres"]:       # a charging invoice says where it was
+        row["location"] = charging_location(f["name"], text)
+    row["guess"] = {k: row[k] for k in LEARN_FIELDS}
+    return row
+
+
+def charging_location(name, text):
+    """Where a charge was: the full address the invoice itself prints, else the place in its file name
+    ("240110 Charging - Exampleton, QLD.pdf"), else '' for the person to type."""
+    return invoices.charging_details(text)["location"] or invoices.place_in_filename(name, charging=True) or ""
+
+
+def file_entry(f):
+    return {"id": f["id"], "name": f["name"], "folder": f["folder"], "url": f["web_url"], "size": f["size"]}
+
+
+def learn_from(ctx, store, imported):
+    """Remember what the owner's corrections show: the label printed beside a value they
+    changed, and which category a vendor's invoices get. Best effort: whatever goes
+    wrong here must never undo or block the import that has just been saved."""
+    try:
+        with ctx.connect() as conn:
+            for row, values in imported:
+                if row["vendor"]:
+                    db.record_vendor(conn, row["vendor"].strip().lower()[:100], values["category_id"])
+                typed = {"amount": values["amount"], "odometer_km": values["odometer_km"],
+                         "date": values["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date()}
+                guess = row["guess"]
+                changed = [f for f in invoices.LEARNABLE if typed[f] is not None and not same_value(f, typed[f], guess.get(f))]
+                if not changed or not row["id"]:
+                    continue
+                text = read_document(store, row["id"])[0]
+                for field in changed:
+                    for label in invoices.find_labels(text, field, typed[field]):
+                        db.record_label(conn, field, label)
+                        ctx.log.debug("learned field=%s label=%r file=%s", field, label, docinfo.quote(row["name"]))
+    except Exception:
+        ctx.log.warning("learning from the import failed", exc_info=True)
+
+
+def same_value(field, typed, guessed):
+    """Did the owner keep what was proposed? (guess is the form text it was shown as)"""
+    try:
+        if field == "amount":
+            return Decimal(guessed) == typed
+        if field == "date":
+            return guessed == typed.isoformat()
+        return float(guessed) == float(typed)
+    except (ArithmeticError, ValueError, TypeError):
+        return False
+
+
+def keep_attachment(ctx, store, row, values):
+    """An email's PDF goes into the car's invoice storage like an uploaded one (category subfolder, the
+    file name template), and the expense links that copy. -> "copied", "failed" (it links the email
+    instead), or None when there is nothing to copy (no PDF, or no storage folder for the car)."""
+    if outlook.split_id(row["id"])[1] is None or not upload_ready(ctx, values["car_id"]):
+        return None
+    try:
+        pdf = validation.parse_invoice_pdf(row["name"] if row["name"].lower().endswith(".pdf") else "attachment.pdf",
+                                           store.download(row["id"]))
+        kept_in, ref = upload_invoice(ctx, values, pdf)
+    except (ValueError, storage.StorageError) as exc:
+        ctx.log.warning("emailed PDF %s not saved in the car's storage: %s", docinfo.quote(row["name"]), exc)
+        return "failed"
+    values["invoice_url"] = values["invoice_path"] = None
+    values[kept_in.ref_field] = ref
+    return "copied"

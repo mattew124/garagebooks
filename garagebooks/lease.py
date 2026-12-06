@@ -24,7 +24,6 @@ POOLS = {
 FREQUENCIES = {"weekly": ("Weekly", 52), "fortnightly": ("Fortnightly", 26), "monthly": ("Monthly", 12)}
 
 FBT_METHODS = {"statutory": "Statutory formula", "operating_cost": "Operating cost"}
-DEFAULT_STATUTORY_PERCENT = Decimal("20")   # the schema default; stored per lease, never used to calculate in code
 
 TAX_TREATMENTS = {"employee_contribution": "Employee contribution method", "other": "Other"}
 
@@ -134,11 +133,6 @@ def derived(lease, budgets, today):
     }
 
 
-def overlaps(start, end, other_start, other_end):
-    """Whether two date ranges, each including both ends, share a day."""
-    return start <= other_end and other_start <= end
-
-
 # ---- the FBT year and the car's taxable value (roadmap L2) -----------------------------------------
 # The FBT year runs 1 April to 31 March and the income tax year 1 July to 30 June. Nobody picks one:
 # a date decides both. A year is named by the calendar year it starts in (2025 is "FBT 2025–26"). The
@@ -168,11 +162,6 @@ def _span(year):
 
 def fbt_label(year):
     return f"FBT {_span(year)}"
-
-
-def income_tax_year(day):
-    """The income tax year (1 July to 30 June) a date falls in, as the year it starts in."""
-    return day.year if day.month >= 7 else day.year - 1
 
 
 def income_tax_label(year):

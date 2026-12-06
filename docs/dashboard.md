@@ -51,8 +51,14 @@ litres, see `garagebooks/schema.sql`), so the figures are the ones the app shows
 | L/100 km per fill-up, Average L/100 km per week, month or year | economy over time |
 | Price per litre, Fuel cost and Litres per week, month or year | each fill-up's pump price where you entered it, else amount ÷ litres; and what you spent and filled |
 | Distance between fill-ups | the distance since the previous fuel-up, partial or not |
-| Fill-ups | each one with litres, price, odometer, distance, L/100 km, and whether it was partial or a fuel-up was missed |
+| Fuel by vendor | a pie of each vendor's share of the fuel cost in the time range; fill-ups with no vendor are "Unknown" |
+| Fill-ups | each one with its vendor, fuel type, litres, price, odometer, distance, L/100 km, and whether it was partial or a fuel-up was missed, with an **Open expense** link to the expense in GarageBooks |
 | Where fuel was bought | a heat map, like TeslaMate's charging heat map, of the fill-ups with a [location](index.md#fuel) (read from the receipt, or entered), weighted by litres, with a dot for each. The map tiles come from Grafana's default basemap, which your browser fetches |
+
+The **Cost shown** choice at the top of the dashboard (beside Car and Period) switches Fuel cost, Fuel cost per week, month or
+year, Fuel by vendor and the table's Amount between **Invoice** (what the invoices say, the default) and **After tax**: for a car
+paid from pre-tax salary, the GST claimed back and the rest from pre-tax pay, at the rate set under Settings. An expense with no tax
+rate set is counted at its invoice amount. For a car that isn't paid that way the two are the same.
 
 <!-- screenshot: dashboard-fuel - The Fuel dashboard in Grafana, with the stats, L/100 km per fill-up and the fill-ups table -->
 

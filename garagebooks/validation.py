@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from . import leaseform
+from . import images, leaseform, recurrence
 
 MAX_AMOUNT = Decimal("9999999999.99")  # numeric(12,2)
 MAX_ODOMETER = 9_999_999.9  # numeric(9,1)
@@ -128,10 +128,59 @@ def parse_invoice_pdf(filename, data):
     if not data:
         raise ValueError("That file is empty.")
     if len(data) > MAX_PDF_BYTES:
-        raise ValueError("Invoice PDF is too large (max 20 MB).")
+        raise ValueError("Invoice file is too large (max 20 MB).")
     if b"%PDF-" not in data[:1024]:
         raise ValueError("Only PDF invoices can be uploaded.")
     return data
+
+
+def parse_invoice_upload(filename, data):
+    """The Add and Edit form's invoice: a PDF, or a photo (JPEG, PNG, WebP, HEIC) made into one. -> the PDF's
+    bytes, or None when no file was chosen. The kind is read from the bytes, never the name. Other places
+    that take an invoice (a storage folder, Outlook, the lease) use parse_invoice_pdf and stay PDF-only."""
+    if images.kind_of(data or b"") is None:
+        if data and len(data) <= MAX_PDF_BYTES and b"%PDF-" not in data[:1024]:
+            raise ValueError("Only a PDF or a photo (JPEG, PNG, WebP or HEIC) can be uploaded as an invoice.")
+        return parse_invoice_pdf(filename, data)
+    if len(data) > MAX_PDF_BYTES:
+        raise ValueError("Invoice file is too large (max 20 MB).")
+    try:
+        pdf = images.to_pdf(data)
+    except images.ImageRefused as exc:
+        raise ValueError(str(exc)) from exc
+    if len(pdf) > MAX_PDF_BYTES:
+        raise ValueError("Invoice file is too large (max 20 MB).")
+    return pdf
+
+
+def pdf_name(filename):
+    """A chosen file's name as the PDF made from it is called: IMG_0001.HEIC is IMG_0001.pdf."""
+    if not filename:
+        return "invoice.pdf"
+    stem, dot, ext = filename.rpartition(".")
+    return filename if ext.lower() == "pdf" and dot else f"{stem if dot and stem else filename}.pdf"
+
+
+TESLA_CLIENT_ID = re.compile(r"[A-Za-z0-9._-]{8,100}")
+
+
+def parse_tesla_client_id(raw):
+    """The Client ID of an app registered at developer.tesla.com."""
+    value = (raw or "").strip()
+    if not TESLA_CLIENT_ID.fullmatch(value):
+        raise ValueError("Paste the Client ID from the app's page at developer.tesla.com.")
+    return value
+
+
+TESLA_DOMAIN = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
+
+
+def parse_tesla_domain(raw):
+    """The domain that serves the app's public key for Tesla: a lowercase host name, no scheme, path or port."""
+    value = (raw or "").strip().lower()
+    if not TESLA_DOMAIN.fullmatch(value) or ".." in value or "." not in value:
+        raise ValueError("Enter a domain such as example.com: lowercase, with no https:// and no path.")
+    return value
 
 
 def parse_client_id(raw):
@@ -321,6 +370,9 @@ def parse_category_name(raw):
 MAX_SERVICE_ITEM_LEN = 60
 
 
+MAX_FUEL_TYPE_LEN = 40
+
+
 def parse_service_item_name(raw):
     name = " ".join((raw or "").split())
     if not name:
@@ -330,6 +382,30 @@ def parse_service_item_name(raw):
     if len(name) > MAX_SERVICE_ITEM_LEN:
         raise ValueError(f"The name is too long (max {MAX_SERVICE_ITEM_LEN} characters).")
     return name
+
+
+def parse_fuel_type_name(raw):
+    name = " ".join((raw or "").split())
+    if not name:
+        raise ValueError("Enter a name for the fuel type.")
+    if "\x00" in name:
+        raise ValueError("The name can't contain that character.")
+    if len(name) > MAX_FUEL_TYPE_LEN:
+        raise ValueError(f"The name is too long (max {MAX_FUEL_TYPE_LEN} characters).")
+    return name
+
+
+def parse_fuel_type(raw, valid_ids):
+    """The id of the fuel type chosen, None for none. A value that isn't on the list is refused."""
+    if not (raw or "").strip():
+        return None
+    try:
+        chosen = int(raw)
+    except ValueError:
+        raise ValueError("Choose a fuel type from the list.") from None
+    if chosen not in valid_ids:
+        raise ValueError("Choose a fuel type from the list.")
+    return chosen
 
 
 WHEELS = {"FL": "Front left", "FR": "Front right", "RL": "Rear left", "RR": "Rear right"}
@@ -573,20 +649,26 @@ def parse_unit_price(raw):
     return value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
-def parse_location(raw):
-    """'latitude, longitude' as a map app copies it ('-30.123456, 150.654321'). -> (lat, lon), both None
-    when blank."""
-    cleaned = (raw or "").strip().strip("()")
+MAX_PLACE = 300
+
+
+def parse_place(raw):
+    """What was typed as an expense's Location -> (place, latitude, longitude). A place or address is kept as typed
+    and found on OpenStreetMap when the expense is saved, so its coordinates are None here. Coordinates as a map
+    app copies them ('-30.123456, 150.654321') are kept as they are, with no place. All None when blank."""
+    cleaned = " ".join((raw or "").split())
     if not cleaned:
-        return None, None
-    message = "Enter the location as latitude, longitude, e.g. -30.123456, 150.654321."
+        return None, None, None
+    if len(cleaned) > MAX_PLACE:
+        raise ValueError(f"The location is too long (at most {MAX_PLACE} characters).")
     try:
-        lat, lon = (Decimal(part) for part in cleaned.replace(",", " ").split())
+        lat, lon = (Decimal(part) for part in cleaned.strip("()").replace(",", " ").split())
     except (InvalidOperation, ValueError):
-        raise ValueError(message) from None
+        return cleaned, None, None
     if not (lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
-        raise ValueError(message)
-    return tuple(v.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP) for v in (lat, lon))
+        return cleaned, None, None
+    lat, lon = (v.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP) for v in (lat, lon))
+    return None, lat, lon
 
 
 def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category_ids=None):
@@ -623,7 +705,7 @@ def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category
         attempt("litres", parse_litres, str((paid / price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)))
         values["litres_worked_out"] = values.get("litres") is not None
     try:
-        values["latitude"], values["longitude"] = parse_location(form.get("location"))
+        values["place"], values["latitude"], values["longitude"] = parse_place(form.get("location"))
     except ValueError as exc:
         errors["location"] = str(exc)
     # Whether a fill-up was partial, or follows one that wasn't recorded, only means something with litres.
@@ -684,6 +766,166 @@ def _percent(raw, label, places):
     return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
+class _LeaseFields:
+    """A lease form being read: each method reads one group of its fields into `values`, or says in `errors` what is wrong."""
+
+    def __init__(self, form):
+        self.form, self.values, self.errors = form, {}, {}
+        self.associate = self.values["associate_lease"] = form.get("associate_lease") == "on"
+
+    def attempt(self, field, fn, *args):
+        try:
+            self.values[field] = fn(*args)
+        except ValueError as exc:
+            self.errors[field] = str(exc)
+
+    def text(self, field, label, required=False):
+        raw = " ".join((self.form.get(field) or "").split())
+        if len(raw) > MAX_LEASE_TEXT_LEN:
+            self.errors[field] = f"{label} is too long (max {MAX_LEASE_TEXT_LEN} characters)."
+        elif required and not raw:
+            self.errors[field] = f"Enter {label[0].lower() + label[1:]}."
+        self.values[field] = raw or None
+
+    def choice(self, field, options, message, default=None):
+        raw = (self.form.get(field) or "").strip() or default
+        if raw is None or raw in options:
+            self.values[field] = raw
+        else:
+            self.errors[field] = message
+
+    def required_date(self, field, label):
+        self.attempt(field, parse_optional_date, self.form.get(field))
+        if self.values.get(field) is None and field not in self.errors:
+            self.errors[field] = f"Enter the {label}."
+
+    def money(self, field, label):
+        self.attempt(field, _non_negative_money, self.form.get(field), label)
+
+    def names(self):
+        self.text("package_name", "The package name")
+        self.text("financier", "The financier", required=not self.associate)
+
+    def _term(self, term_raw):
+        """The term in months from what was typed, or None (and the error) when it isn't from 1 to 120."""
+        try:
+            term = int(term_raw) if term_raw else None
+            if term is not None and not 1 <= term <= 120:
+                raise ValueError
+        except ValueError:
+            self.errors["term_months"] = "Enter the term in months, from 1 to 120."
+            return None
+        self.values["term_months"] = term
+        return term
+
+    def dates(self):
+        """The start and end dates and the term, which fill each other in, and the refinance date."""
+        form, values, errors = self.form, self.values, self.errors
+        self.required_date("start_date", "start date")
+        term_raw = (form.get("term_months") or "").strip()
+        term = self._term(term_raw)
+        if not (form.get("end_date") or "").strip() and values.get("start_date") and term:
+            values["end_date"] = leaseform.end_date(values["start_date"], term)
+        else:
+            self.required_date("end_date", "end date" if term_raw else "end date, or the term in months")
+        self.attempt("refinance_date", parse_optional_date, form.get("refinance_date"))
+        start, end, refi = values.get("start_date"), values.get("end_date"), values.get("refinance_date")
+        if start and end and end <= start:
+            errors["end_date"] = "The end date must be after the start date."
+        if refi and start and end and not (start <= refi <= end):
+            errors["refinance_date"] = "The refinance date must fall within the lease."
+        if not term_raw:
+            if start and end and end > start:
+                values["term_months"] = min(leaseform.term_months(start, end), 120)
+            elif "end_date" not in errors and "start_date" not in errors:
+                errors["term_months"] = "Enter the term in months, from 1 to 120."
+
+    def payments(self, frequencies):
+        values, errors = self.values, self.errors
+        self.choice("pay_frequency", frequencies, "Choose how often the lease is paid.")
+        if values.get("pay_frequency") is None and "pay_frequency" not in errors:
+            errors["pay_frequency"] = "Choose how often the lease is paid."
+        for field, label in (("pretax_payment", "the pre-tax payment"), ("posttax_payment", "the post-tax payment"),
+                             ("admin_fee", "the admin fee")):
+            self.money(field, label)
+            values[field] = values[field] if values.get(field) is not None else Decimal("0.00")
+        if not errors.keys() & {"pretax_payment", "posttax_payment"} \
+                and not (values["pretax_payment"] or values["posttax_payment"]):
+            errors["pretax_payment"] = "Enter the payment, pre-tax or post-tax."
+
+    def cost_and_residual(self):
+        values, errors = self.values, self.errors
+        self.money("car_cost", "the car's cost")
+        self.money("depreciation_value", "the value for depreciation")
+        if not self.associate:    # only the associate's depreciation uses it
+            values["depreciation_value"] = None
+            errors.pop("depreciation_value", None)
+        self.money("residual_amount", "the residual amount")
+        self.attempt("residual_percent", _percent, self.form.get("residual_percent"), "The residual percentage", 3)
+        if self.associate:        # no balloon on an associate lease: whatever was in the hidden boxes is dropped
+            values["residual_amount"] = values["residual_percent"] = None
+            errors.pop("residual_amount", None)
+            errors.pop("residual_percent", None)
+        cost, amount, percent = values.get("car_cost"), values.get("residual_amount"), values.get("residual_percent")
+        if cost is not None and amount is not None and amount > cost:
+            errors["residual_amount"] = "The residual can't be more than the car's cost."
+        elif cost and amount is not None and percent is not None and abs(cost * percent / 100 - amount) > Decimal("1.00"):
+            errors["residual_percent"] = "The residual amount and percentage don't match for this cost."
+
+    def fbt_and_tax(self, fbt_methods, tax_treatments, electric):
+        values, form = self.values, self.form
+        self.money("fbt_base_value", "the FBT base value")
+        self.choice("fbt_method", fbt_methods, "Choose the valuation method.", default="statutory")
+        self.attempt("statutory_percent", _percent, form.get("statutory_percent"), "The statutory percentage", 2)
+        if values.get("statutory_percent") is None and "statutory_percent" not in self.errors:
+            values["statutory_percent"] = Decimal("20.00")
+        values["ev_exempt"] = form.get("ev_exempt") == "on"
+        # The ATO's cents-per-km rate is for a battery electric car; anything else's tick is dropped.
+        values["charging_reimbursed"] = electric and form.get("charging_reimbursed") == "on"
+        self.choice("tax_treatment", tax_treatments, "Choose the tax treatment.")
+        self.text("tax_treatment_note", "The note")
+        if values.get("tax_treatment") != "other":
+            values["tax_treatment_note"] = None
+
+    def km_and_rego(self):
+        form, values = self.form, self.values
+        km_raw = (form.get("estimated_km_per_year") or "").replace(",", "").replace("km", "").strip()
+        values["estimated_km_per_year"] = None
+        if km_raw:
+            try:
+                km = int(km_raw)
+                if not 0 <= km <= 1_000_000:
+                    raise ValueError
+                values["estimated_km_per_year"] = km
+            except ValueError:
+                self.errors["estimated_km_per_year"] = "Enter the estimated km per year as a whole number."
+        self.attempt("rego_expiry", parse_optional_date, form.get("rego_expiry"))
+        values["rego_renewed_by_provider"] = form.get("rego_renewed_by_provider") == "on"
+
+    def documents(self):
+        """The documents kept with the lease: each a link, or a path in the invoice folder, or neither."""
+        for doc in LEASE_DOCUMENTS:
+            self.attempt(f"{doc}_url", parse_invoice_url, self.form.get(f"{doc}_url"))
+            self.attempt(f"{doc}_path", parse_invoice_path, self.form.get(f"{doc}_path"))
+            if self.form.get(f"remove_{doc}"):
+                self.values[f"{doc}_url"] = self.values[f"{doc}_path"] = None     # the file itself stays where it is
+
+    def budgets(self, pools, budgets_on):
+        self.values["budgets"] = None
+        if not budgets_on:
+            return
+        budgets = {}
+        for pool in pools:
+            try:
+                amount = _non_negative_money(self.form.get(f"budget_{pool}"), "the yearly budget")
+            except ValueError as exc:
+                self.errors[f"budget_{pool}"] = str(exc)
+                continue
+            if amount is not None:
+                budgets[pool] = amount
+        self.values["budgets"] = budgets
+
+
 def parse_lease_form(form, pools, frequencies, fbt_methods, tax_treatments, budgets_on=True, electric=True):
     """A lease as typed from the provider's statement. -> (values, errors); `values` holds the lease
     columns plus `budgets` ({pool: yearly amount}, blanks left out; None when lease budgets are turned
@@ -693,141 +935,16 @@ def parse_lease_form(form, pools, frequencies, fbt_methods, tax_treatments, budg
     An associate lease (the car is owned outright and leased to the employer by an associate) has no
     financier to name and no residual. The end date and the term fill each other in: an empty end date
     is the start plus the term, and an empty term is the whole months between the two dates."""
-    values, errors = {}, {}
-    associate = values["associate_lease"] = form.get("associate_lease") == "on"
-
-    def attempt(field, fn, *args):
-        try:
-            values[field] = fn(*args)
-        except ValueError as exc:
-            errors[field] = str(exc)
-
-    def text(field, label, required=False):
-        raw = " ".join((form.get(field) or "").split())
-        if len(raw) > MAX_LEASE_TEXT_LEN:
-            errors[field] = f"{label} is too long (max {MAX_LEASE_TEXT_LEN} characters)."
-        elif required and not raw:
-            errors[field] = f"Enter {label[0].lower() + label[1:]}."
-        values[field] = raw or None
-
-    def choice(field, options, message, default=None):
-        raw = (form.get(field) or "").strip() or default
-        if raw is None or raw in options:
-            values[field] = raw
-        else:
-            errors[field] = message
-
-    def required_date(field, label):
-        attempt(field, parse_optional_date, form.get(field))
-        if values.get(field) is None and field not in errors:
-            errors[field] = f"Enter the {label}."
-
-    def money(field, label):
-        attempt(field, _non_negative_money, form.get(field), label)
-
-    text("package_name", "The package name")
-    text("financier", "The financier", required=not associate)
-    required_date("start_date", "start date")
-    term_raw = (form.get("term_months") or "").strip()
-    try:
-        term = int(term_raw) if term_raw else None
-        if term is not None and not 1 <= term <= 120:
-            raise ValueError
-        values["term_months"] = term
-    except ValueError:
-        term = None
-        errors["term_months"] = "Enter the term in months, from 1 to 120."
-    if not (form.get("end_date") or "").strip() and values.get("start_date") and term:
-        values["end_date"] = leaseform.end_date(values["start_date"], term)
-    else:
-        required_date("end_date", "end date" if term_raw else "end date, or the term in months")
-    attempt("refinance_date", parse_optional_date, form.get("refinance_date"))
-    start, end, refi = values.get("start_date"), values.get("end_date"), values.get("refinance_date")
-    if start and end and end <= start:
-        errors["end_date"] = "The end date must be after the start date."
-    if refi and start and end and not (start <= refi <= end):
-        errors["refinance_date"] = "The refinance date must fall within the lease."
-
-    if not term_raw:
-        if start and end and end > start:
-            values["term_months"] = min(leaseform.term_months(start, end), 120)
-        elif "end_date" not in errors and "start_date" not in errors:
-            errors["term_months"] = "Enter the term in months, from 1 to 120."
-
-    choice("pay_frequency", frequencies, "Choose how often the lease is paid.")
-    if values.get("pay_frequency") is None and "pay_frequency" not in errors:
-        errors["pay_frequency"] = "Choose how often the lease is paid."
-    for field, label in (("pretax_payment", "the pre-tax payment"), ("posttax_payment", "the post-tax payment"),
-                         ("admin_fee", "the admin fee")):
-        money(field, label)
-        values[field] = values[field] if values.get(field) is not None else Decimal("0.00")
-    if not errors.keys() & {"pretax_payment", "posttax_payment"} \
-            and not (values["pretax_payment"] or values["posttax_payment"]):
-        errors["pretax_payment"] = "Enter the payment, pre-tax or post-tax."
-
-    money("car_cost", "the car's cost")
-    money("depreciation_value", "the value for depreciation")
-    if not associate:    # only the associate's depreciation uses it
-        values["depreciation_value"] = None
-        errors.pop("depreciation_value", None)
-    money("residual_amount", "the residual amount")
-    attempt("residual_percent", _percent, form.get("residual_percent"), "The residual percentage", 3)
-    if associate:        # no balloon on an associate lease: whatever was in the hidden boxes is dropped
-        values["residual_amount"] = values["residual_percent"] = None
-        errors.pop("residual_amount", None)
-        errors.pop("residual_percent", None)
-    cost, amount, percent = values.get("car_cost"), values.get("residual_amount"), values.get("residual_percent")
-    if cost is not None and amount is not None and amount > cost:
-        errors["residual_amount"] = "The residual can't be more than the car's cost."
-    elif cost and amount is not None and percent is not None and abs(cost * percent / 100 - amount) > Decimal("1.00"):
-        errors["residual_percent"] = "The residual amount and percentage don't match for this cost."
-
-    money("fbt_base_value", "the FBT base value")
-    choice("fbt_method", fbt_methods, "Choose the valuation method.", default="statutory")
-    attempt("statutory_percent", _percent, form.get("statutory_percent"), "The statutory percentage", 2)
-    if values.get("statutory_percent") is None and "statutory_percent" not in errors:
-        values["statutory_percent"] = Decimal("20.00")
-    values["ev_exempt"] = form.get("ev_exempt") == "on"
-    # The ATO's cents-per-km rate is for a battery electric car; anything else's tick is dropped.
-    values["charging_reimbursed"] = electric and form.get("charging_reimbursed") == "on"
-    choice("tax_treatment", tax_treatments, "Choose the tax treatment.")
-    text("tax_treatment_note", "The note")
-    if values.get("tax_treatment") != "other":
-        values["tax_treatment_note"] = None
-
-    km_raw = (form.get("estimated_km_per_year") or "").replace(",", "").replace("km", "").strip()
-    values["estimated_km_per_year"] = None
-    if km_raw:
-        try:
-            km = int(km_raw)
-            if not 0 <= km <= 1_000_000:
-                raise ValueError
-            values["estimated_km_per_year"] = km
-        except ValueError:
-            errors["estimated_km_per_year"] = "Enter the estimated km per year as a whole number."
-    attempt("rego_expiry", parse_optional_date, form.get("rego_expiry"))
-    values["rego_renewed_by_provider"] = form.get("rego_renewed_by_provider") == "on"
-
-    # The documents kept with the lease: each a link, or a path in the invoice folder, or neither.
-    for doc in LEASE_DOCUMENTS:
-        attempt(f"{doc}_url", parse_invoice_url, form.get(f"{doc}_url"))
-        attempt(f"{doc}_path", parse_invoice_path, form.get(f"{doc}_path"))
-        if form.get(f"remove_{doc}"):
-            values[f"{doc}_url"] = values[f"{doc}_path"] = None     # the file itself stays where it is
-
-    values["budgets"] = None
-    if budgets_on:
-        budgets = {}
-        for pool in pools:
-            try:
-                amount_ = _non_negative_money(form.get(f"budget_{pool}"), "the yearly budget")
-            except ValueError as exc:
-                errors[f"budget_{pool}"] = str(exc)
-                continue
-            if amount_ is not None:
-                budgets[pool] = amount_
-        values["budgets"] = budgets
-    return values, errors
+    lease = _LeaseFields(form)
+    lease.names()
+    lease.dates()
+    lease.payments(frequencies)
+    lease.cost_and_residual()
+    lease.fbt_and_tax(fbt_methods, tax_treatments, electric)
+    lease.km_and_rego()
+    lease.documents()
+    lease.budgets(pools, budgets_on)
+    return lease.values, lease.errors
 
 
 # ---- reminders (roadmap item 4) -----------------------------------------------------
@@ -853,9 +970,11 @@ def _km_figure(raw, message):
         raise ValueError(message) from None
 
 
-def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_ids=frozenset()):
+def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_ids=frozenset(), today=None, current_km=None):
     """A reminder as typed: a title, a due date and/or odometer reading, lead times, and how often it
-    repeats. `car_id` fixes the car (editing); otherwise the form's own must be one of `car_ids`.
+    repeats. A reminder that repeats is worked out from how often and when it was last done (`last_date`, `last_km`;
+    else `today` and the odometer now, `current_km`): a due date or reading typed over that is kept. With no frequency
+    it is a one-off and needs a due of its own. `car_id` fixes the car (editing); otherwise the form's own must be one of `car_ids`.
     -> (values, errors); `values` has every column of the reminder, blank lead times at their defaults."""
     values, errors = {}, {}
 
@@ -888,18 +1007,27 @@ def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_i
     values["service_item_id"] = int(raw) if raw.isdigit() and int(raw) in service_item_ids else None
     attempt("due_date", parse_optional_date, form.get("due_date"))
     attempt("due_km", parse_odometer, form.get("due_km"))
-    if "due_date" not in errors and "due_km" not in errors and values["due_date"] is None and values["due_km"] is None:
-        errors["due_date"] = "Enter a due date, an odometer reading or both."
-    attempt("lead_days", _whole, form.get("lead_days"), 0, 3650,
-            "The lead time must be a whole number of days, 0 to 3650.", 30)
-    attempt("lead_km", _km_figure, form.get("lead_km"), "The lead distance must be a number of km, 0 or more.")
-    if values["lead_km"] is None and "lead_km" not in errors:
-        values["lead_km"] = 1000
     attempt("every_months", _whole, form.get("every_months"), 1, 600,
             "Repeat must be a whole number of months, 1 to 600.")
     attempt("every_km", _km_figure, form.get("every_km"), "Repeat must be a number of km, more than 0.")
     if values["every_km"] is not None and values["every_km"] <= 0:
         errors["every_km"] = "Repeat must be a number of km, more than 0."
+    attempt("last_date", parse_optional_date, form.get("last_date"))
+    attempt("last_km", parse_odometer, form.get("last_km"))
+    if not errors.keys() & {"due_date", "due_km", "every_months", "every_km", "last_date", "last_km"}:
+        counted = recurrence.first_due(values["every_months"], values["every_km"], values["last_date"], values["last_km"],
+                                       today or date.today(), current_km)
+        values["due_date"] = values["due_date"] or counted[0]
+        values["due_km"] = values["due_km"] if values["due_km"] is not None else counted[1]
+        if values["due_date"] is None and values["due_km"] is None:
+            errors["due_date"] = ("Enter a due date, an odometer reading or both, or how often it repeats."
+                                  if not (values["every_months"] or values["every_km"])
+                                  else "The odometer isn't known to count from: enter when it was last done, or a due reading.")
+    attempt("lead_days", _whole, form.get("lead_days"), 0, 3650,
+            "The lead time must be a whole number of days, 0 to 3650.", 30)
+    attempt("lead_km", _km_figure, form.get("lead_km"), "The lead distance must be a number of km, 0 or more.")
+    if values["lead_km"] is None and "lead_km" not in errors:
+        values["lead_km"] = 1000
     notes = (form.get("notes") or "").strip()
     if len(notes) > MAX_NOTES_LEN:
         errors["notes"] = f"The notes are too long (max {MAX_NOTES_LEN} characters)."

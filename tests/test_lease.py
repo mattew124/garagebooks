@@ -286,11 +286,6 @@ def test_days_remaining_and_status():
         "upcoming", "current", "current", "past"]
 
 
-def test_overlap_includes_both_ends():
-    assert lease.overlaps(date(2026, 1, 1), date(2026, 6, 1), date(2026, 6, 1), date(2027, 1, 1))
-    assert not lease.overlaps(date(2026, 1, 1), date(2026, 5, 31), date(2026, 6, 1), date(2027, 1, 1))
-
-
 # ---- the pages -------------------------------------------------------------------------------
 
 def test_an_unknown_car_has_no_lease_page(app):

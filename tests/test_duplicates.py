@@ -56,6 +56,25 @@ def test_the_closest_match_comes_first_and_the_expense_being_edited_is_left_out(
     assert [r["id"] for r in found(admin, exclude_id=near)] == [far]
 
 
+# A bill is dated when it was issued, and the same cost in another source (aCar) when it was paid, weeks later;
+# the amount can differ by a little (a levy changed between the two). Fuel keeps the tight window: round amounts repeat.
+@pytest.mark.parametrize(("category", "other_date", "other_amount", "matches"), [
+    pytest.param("Insurance", "2026-12-14 02:00+00", "1030.25", True, id="insurance-37-days-later-same-amount"),
+    pytest.param("Insurance", "2026-12-23 02:00+00", "1030.25", False, id="insurance-46-days-is-too-far"),
+    pytest.param("Registration", "2026-12-05 02:00+00", "1034.00", True, id="registration-28-days-under-1-percent-more"),
+    pytest.param("Registration", "2026-12-05 02:00+00", "1060.00", False, id="registration-3-percent-more-is-another-bill"),
+    pytest.param("Insurance", "2026-12-05 02:00+00", "-1030.25", False, id="a-refund-is-not-the-premium"),
+    pytest.param("Fuel", "2026-12-05 02:00+00", "1030.25", False, id="fuel-keeps-14-days"),
+    pytest.param("Fuel", "2026-11-12 02:00+00", "1034.00", False, id="fuel-keeps-the-exact-amount"),
+])
+def test_bills_issued_and_paid_on_different_days_still_match(admin, category, other_date, other_amount, matches):
+    first = seed(admin, "2026-11-07 02:00+00", "1030.25", category=category, vendor="Insurer")
+    other = seed(admin, other_date, other_amount, category=category, vendor="")
+    hits = [r["id"] for r in db.find_duplicates(admin, 1, datetime(2026, 11, 7, 2, tzinfo=timezone.utc), Decimal("1030.25"),
+                                                exclude_id=first)]
+    assert (other in hits) is matches
+
+
 # ---- the Add form ---------------------------------------------------------------------
 
 def test_a_likely_duplicate_asks_first_and_saves_nothing(client, admin):
@@ -80,7 +99,7 @@ def test_nothing_is_uploaded_to_onedrive_before_the_owner_has_decided(client, ms
     seed(admin)
     resp = client.post("/new", data=with_pdf(form(admin, invoice_url="")), headers=ORIGIN)
     assert resp.status_code == 409 and ms.uploads() == []
-    assert "choose the pdf again" in resp.data.decode().lower()                  # a file input can't be refilled
+    assert "choose the file again" in resp.data.decode().lower()                  # a file input can't be refilled
     ok = client.post("/new", data=with_pdf({**form(admin, invoice_url=""), "confirm_duplicate": "1"}), headers=ORIGIN)
     assert ok.status_code == 303 and len(ms.uploads()) == 1
 
@@ -88,6 +107,7 @@ def test_nothing_is_uploaded_to_onedrive_before_the_owner_has_decided(client, ms
 def test_no_prompt_when_nothing_matches(client, admin):
     seed(admin, "2026-09-01 02:00+00")
     assert client.post("/new", data=form(admin), headers=ORIGIN).status_code == 303
+    assert len(rows(admin)) == 2
 
 
 def test_a_mistyped_form_shows_its_errors_not_the_duplicate_prompt(client, admin):
@@ -104,6 +124,7 @@ def test_editing_an_expense_doesnt_ask(client, admin):
     other = seed(admin, "2026-12-30 02:00+00", amount="99.00")
     resp = client.post(f"/{other}/edit", data=form(admin, amount="1200.50", date="2026-11-07"), headers=ORIGIN)
     assert resp.status_code == 303
+    assert {str(r["amount"]) for r in rows(admin)} == {"1200.50"}       # the edit was saved, not held for a prompt
 
 
 # ---- the inline check the Add page runs before submitting -------------------------------

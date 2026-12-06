@@ -15,8 +15,6 @@ from . import ato, db, jobs
 
 PEOPLE = {"employee": "You", "associate": "Associate"}
 MEDICARE = {"not_exempt": "Not exempt", "half_exempt": "Half exempt", "exempt": "Exempt"}
-LEVY = {"not_exempt": Decimal(2), "half_exempt": Decimal(1), "exempt": Decimal(0)}
-TOP_BRACKET_INCOME = 10000       # the income a top bracket stands for: this far into it
 
 
 def income_year(day):

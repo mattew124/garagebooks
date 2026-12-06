@@ -1,0 +1,220 @@
+"""Reminders: the page, adding, editing, resolving, and the ones tied to an expense."""
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from flask import (abort, g, redirect, render_template, request,
+                   url_for)
+
+from .. import db, reminders, sources, validation
+from ..constants import MESSAGES
+from .registry import Routes
+from .common import or_404, today_here
+from .expenses import load_or_404
+
+routes = Routes()
+
+
+def register(app, ctx):
+    routes.install(app, ctx)
+
+
+def open_items(ctx, conn, car_id=None):
+    """Every open reminder with its status. Worked out when asked, once per request for all cars."""
+    if car_id is None and "reminder_items" in g:
+        return g.reminder_items
+    now = datetime.now(ZoneInfo(ctx.tz))
+    items = reminders.due_items(conn, ctx.teslamate(conn), now.date(), now, car_id)
+    if car_id is None:
+        g.reminder_items = items
+    return items
+
+
+@routes.context_processor
+def reminder_badge(ctx):
+    """What the header's Reminders link and the list's notice say: how many are overdue or need a look.
+    A failure to work it out must not take the page down."""
+    try:
+        with ctx.connect() as conn:
+            overdue, attention = reminders.attention(open_items(ctx, conn))
+    except Exception:      # noqa: BLE001 - the page itself will say the database is down
+        return {"reminder_attention": None}
+    return {"reminder_attention": {"overdue": overdue, "total": attention}}
+
+
+def reminder_form_context(ctx, conn):
+    now = datetime.now(ZoneInfo(ctx.tz))
+    cars = db.cars(conn)
+    state = ctx.teslamate(conn)
+    # Each car's odometer now, so a standard reminder's first due reading can be worked out on the page.
+    odometers = {c["id"]: sources.odometer_at(conn, state, c["id"], now) for c in cars}
+    return {"cars": cars, "categories": db.categories(conn), "item_choices": db.service_items(conn), "lead_days": reminders.DEFAULT_LEAD_DAYS,
+                "lead_km": reminders.DEFAULT_LEAD_KM, "standard": reminders.STANDARD,
+                "odometers": {k: v.km for k, v in odometers.items() if v}, "today_iso": now.date().isoformat()}
+
+
+def render_reminders(ctx, errors=None, values=None, status=200):
+    page = max(request.args.get("page", 1, type=int) or 1, 1)
+    with ctx.connect() as conn:
+        items = open_items(ctx, conn)
+        done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
+        choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
+        form = reminder_form_context(ctx, conn)
+        suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
+    return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
+                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
+                           errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
+                           message=MESSAGES.get(request.args.get("msg", "")), **form), status
+
+
+@routes.post("/reminders/suggested")
+def reminders_add_suggested(ctx):
+    """Add the standard reminders ticked on the suggestions list. A pick that is no longer offered is skipped."""
+    wanted = set(request.form.getlist("pick"))
+    with ctx.connect() as conn:
+        chosen = [s for s in reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz)) if f"{s['car_id']}:{s['key']}" in wanted]
+        for s in chosen:
+            db.add_reminder(conn, reminders.suggested_reminder(s))
+    ctx.log.info("%d suggested reminder(s) added", len(chosen))
+    return redirect(url_for("reminders_page", msg="reminder_added"), 303)
+
+
+@routes.get("/reminders")
+def reminders_page(ctx):
+    return render_reminders(ctx)
+
+
+def parse_reminder(ctx, car_id=None):
+    now = datetime.now(ZoneInfo(ctx.tz))
+    with ctx.connect() as conn:
+        car_ids = {c["id"] for c in db.cars(conn)}
+        category_ids = {c["id"] for c in db.categories(conn)}
+        item_ids = {i["id"] for i in db.service_items(conn)}
+        chosen = car_id if car_id is not None else request.form.get("car_id", type=int)
+        reading = sources.odometer_at(conn, ctx.teslamate(conn), chosen, now) if chosen in car_ids else None
+    return validation.parse_reminder_form(request.form, car_ids, category_ids, car_id, item_ids,
+                                          today=now.date(), current_km=reading.km if reading else None)
+
+
+@routes.post("/reminders")
+def reminder_add(ctx):
+    values, errors = parse_reminder(ctx)
+    if errors:
+        return render_reminders(ctx, {"new": errors}, {"new": request.form}, 400)
+    with ctx.connect() as conn:
+        reminder_id = db.add_reminder(conn, values)
+    ctx.log.info("reminder %s added to car %s", reminder_id, values["car_id"])
+    return redirect(url_for("reminders_page", msg="reminder_added"), 303)
+
+
+def open_reminder_or_404(ctx, reminder_id):
+    with ctx.connect() as conn:
+        row = db.get_reminder(conn, reminder_id)
+    or_404(row is not None and row["resolved_at"] is None)
+    return row
+
+
+def render_reminder_edit(ctx, row, values, errors, status=200):
+    with ctx.connect() as conn:
+        page = reminder_form_context(ctx, conn)
+    car = next(c for c in page["cars"] if c["id"] == row["car_id"])
+    return render_template("reminder_edit.html", reminder=row, car=car, values=values, errors=errors, **page), status
+
+
+@routes.get("/reminders/<int:reminder_id>/edit")
+def reminder_edit(ctx, reminder_id):
+    row = open_reminder_or_404(ctx, reminder_id)
+    values = {k: ("" if v is None else v) for k, v in row.items()}
+    return render_reminder_edit(ctx, row, values, {})
+
+
+@routes.post("/reminders/<int:reminder_id>/edit")
+def reminder_update(ctx, reminder_id):
+    row = open_reminder_or_404(ctx, reminder_id)
+    values, errors = parse_reminder(ctx, row["car_id"])
+    if errors:
+        return render_reminder_edit(ctx, row, request.form, errors, 400)
+    with ctx.connect() as conn:
+        or_404(db.update_reminder(conn, reminder_id, values))
+    ctx.log.info("reminder %s updated", reminder_id)
+    return redirect(url_for("reminders_page", msg="reminder_saved"), 303)
+
+
+@routes.post("/reminders/<int:reminder_id>/delete")
+def reminder_delete(ctx, reminder_id):
+    with ctx.connect() as conn:
+        or_404(db.delete_reminder(conn, reminder_id))
+    ctx.log.info("reminder %s deleted", reminder_id)
+    return redirect(url_for("reminders_page", msg="reminder_deleted"), 303)
+
+
+def resolved_message(results):
+    if any(r.next_id for r in results):
+        return "reminder_resolved_next"
+    notes = sorted({r.next_note for r in results if r.next_note})
+    return f"reminder_resolved_{notes[0]}" if notes else "reminder_resolved"
+
+
+@routes.post("/reminders/<int:reminder_id>/resolve")
+def reminder_resolve(ctx, reminder_id):
+    row = open_reminder_or_404(ctx, reminder_id)
+    now = datetime.now(ZoneInfo(ctx.tz))
+    values, errors = validation.parse_resolve_form(request.form, now.date())
+    expense = None
+    if values["expense_id"] is not None:
+        with ctx.connect() as conn:
+            expense = db.get_expense(conn, values["expense_id"])
+        if expense is None or expense["car_id"] != row["car_id"]:
+            errors["expense_id"] = "That expense is not one of this car's."
+    if errors:
+        return render_reminders(ctx, {reminder_id: errors}, {reminder_id: request.form}, 400)
+    moment = None if expense else reminders.resolution_moment(values["date"], ZoneInfo(ctx.tz), now)
+    with ctx.connect() as conn:
+        result = reminders.resolve(conn, ctx.teslamate(conn), reminder_id, ZoneInfo(ctx.tz), expense, moment, values["km"])
+    if result.outcome != "resolved":      # resolved by someone else meanwhile
+        abort(404)
+    ctx.log.info("reminder %s resolved%s", reminder_id, f", next {result.next_id}" if result.next_id else "")
+    return redirect(url_for("reminders_page", msg=resolved_message([result])), 303)
+
+
+@routes.post("/reminders/<int:reminder_id>/unresolve")
+def reminder_unresolve(ctx, reminder_id):
+    with ctx.connect() as conn:
+        outcome = reminders.unresolve(conn, reminder_id)
+    if outcome is None:
+        abort(404)
+    ctx.log.info("reminder %s reopened", reminder_id)
+    return redirect(url_for("reminders_page", msg="reminder_reopened_kept" if outcome[1] else "reminder_reopened"), 303)
+
+
+def render_expense_reminders(ctx, expense_id, errors=None, status=200):
+    with ctx.connect() as conn:
+        expense = load_or_404(conn, expense_id)
+        open_ones = db.stored_open_reminders(conn, expense["car_id"])
+        items = set(db.expense_service_ids(conn, expense_id))
+        suggested = [s for s in reminders.suggestions(conn, today_here(ctx), car_id=expense["car_id"], tz=ZoneInfo(ctx.tz))
+                     if s["expense_id"] == expense_id]
+    return render_template("expense_reminders.html", expense=expense, open_ones=open_ones, errors=errors or {}, suggested=suggested,
+                           expense_items=items,
+                           message=MESSAGES.get(request.args.get("msg", ""))), status
+
+
+@routes.get("/<int:expense_id>/reminders")
+def expense_reminders(ctx, expense_id):
+    return render_expense_reminders(ctx, expense_id)
+
+
+@routes.post("/<int:expense_id>/reminders")
+def expense_reminders_resolve(ctx, expense_id):
+    with ctx.connect() as conn:
+        expense = load_or_404(conn, expense_id)
+        ids = request.form.getlist("reminder_id")
+        rows = [db.get_reminder(conn, int(i)) if i.isdigit() and int(i) < 2 ** 31 else None for i in ids]
+    if not ids:
+        return redirect(url_for("index"), 303)
+    if any(r is None or r["car_id"] != expense["car_id"] or r["resolved_at"] is not None for r in rows):
+        return render_expense_reminders(ctx, expense_id, {"reminder_id": "Choose from this car's open reminders."}, 400)
+    with ctx.connect() as conn:
+        results = [reminders.resolve(conn, ctx.teslamate(conn), r["id"], ZoneInfo(ctx.tz), expense) for r in rows]
+    ctx.log.info("expense %s resolved %d reminder(s)", expense_id, len(results))
+    return redirect(url_for("reminders_page", msg=resolved_message(results)), 303)

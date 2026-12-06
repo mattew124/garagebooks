@@ -24,7 +24,9 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   and the suite must pass both ways (`make test-plain` is the plain run).
 - The app connects as TeslaMate's own database user and creates its `garagebooks` schema itself
   on start (`garagebooks/schema.sql`, idempotent, no setup scripts). It must only ever touch
-  `expenses.*` and read `cars`, `positions` and `charging_processes`. `scripts/provision-db.sh`
+  `garagebooks.*` and read `cars`, `positions` and `charging_processes`, with one exception: the Tesla invoice sync (`tesla.py`)
+  may set `charging_processes.cost` of a charge it matched, never any other column or table, and not at all while the
+  Tesla invoices page's "Set the cost in TeslaMate" is off. `scripts/provision-db.sh`
   and `db/grants.sql` are the optional least-privilege path (`SKIP_MIGRATE=1`): keep them working.
 - Invoice files on disk go through `garagebooks/storage.py` (`LocalFolder`), which keeps every path inside
   `INVOICES_DIR`. Never open a path built from a request any other way, never create `INVOICES_DIR`
@@ -47,6 +49,25 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   "Documentation and screenshots" in `docs/development.md`). Never publish a screenshot from the dev
   stack: it holds real cars and charging costs. The docs site is public too.
 
+## Standards for every change
+
+- **Reuse the shared modules.** Look for the helper before writing one; a second copy of a route, query or form
+  handler becomes one shared function. Route groups live in their own modules (not one giant `create_app`),
+  and a function that trips ruff's complexity rules (C901, PLR0912, PLR0915) is split, never excused.
+- **No dead code.** `vulture` (config in `pyproject.toml`, exceptions in `vulture_whitelist.py` with a reason)
+  and `ruff check .` must be clean before a push.
+- **Meaningful, parameterised tests.** Cases that differ only by input are one `@pytest.mark.parametrize`
+  with readable ids. Each test asserts the business effect (the row, the figure, the refusal), not just
+  a status code, and covers edge and failure states. Don't add a test for framework behaviour. Coverage is
+  branch coverage (`--cov`, floor in `pyproject.toml`); run with `-n auto`.
+- **Routes and UI changes update `tests/e2e/` and `docs/images/`.** A new or changed route or screen gets a row
+  in `tests/e2e/test_pages.py` (and a workflow in `test_workflows.py` if it changes data), invented data in
+  `tests/e2e/seed.py` if it needs some, and, if the docs show it, a row in `SHOTS` in
+  `tests/e2e/test_screenshots.py` and a reference in `docs/`. The browser fails a test on any console error,
+  page exception or HTTP 5xx. Never edit `docs/images/` by hand for these pages: the *Docs screenshots*
+  workflow retakes them on `main`. Run `.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3`
+  (`TEST_TESLAMATE=0` as CI does).
+
 ## Commands
 
 ```bash
@@ -54,7 +75,8 @@ make help                        # every target, with a line each
 make test                        # pytest; needs docker, starts a throwaway Postgres (FILES=tests/test_x.py)
 make up                          # dev stack; also refresh, reset, down, logs, sample-expenses
 make codeql                      # CodeQL as in CI; `make codeql-setup` first, once
-make test-browser                # Playwright, real Chromium; screenshots in .dev/screenshots
+make test-e2e                    # Playwright e2e suite, no stack; also what CI runs
+make test-browser                # Playwright against the dev stack; ONLY=text for one area; screenshots in .dev/screenshots
 make docs                        # docs preview; needs requirements-docs.txt
 ```
 
@@ -111,8 +133,8 @@ candidate-to-stable steps are in RELEASING.md.
 - When `develop` is ready, a pull request from `develop` into `main` (merge commit); releases are tagged on
   `main` (RELEASING.md). A fix for a release already out: branch from `main`, pull request into `main`, then
   merge `main` into `develop`.
-- A pull request into `develop` is merged once CI is green and its browser run has passed (see Tests); the
-  full browser suite runs again on the main stack after a batch of merges. Retarget a stacked pull request to
+- A pull request into `develop` is merged once CI is green and the browser steps it touches have passed (see Tests); the
+  full stack browser suite runs on the main stack after a batch of merges. Retarget a stacked pull request to
   `develop` when its base merges.
 
 ## Several branches at once
@@ -141,11 +163,22 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   pytest. Locally, run the test files your change touches (`make test FILES=tests/test_x.py`), then `make test-failed`
   after a failure. Run a whole pytest suite locally only for a change that reaches across the app (schema,
   `conftest.py`, `create_app`).
-- The browser suite isn't in CI, so each pull request runs it once in full: `make up`, then
-  `make test-browser` (with `ONEDRIVE=1` for OneDrive or Outlook changes). When steps fail, fix them
-  and run `make test-browser FAILED=1`, which reruns only the steps that failed (`ONLY=TEXT` runs the
-  steps whose name contains TEXT). Never rerun the whole suite for one failure. A step that fails once and
-  passes on `--failed` with no change is load or timing: say so in the pull request and don't chase it.
+- Two browser suites, so each pull request runs only what it needs (a full run of the stack suite is heavy:
+  a stack, a Grafana and Chromium, and several sessions at once exhaust the host):
+  - `tests/e2e/` (`make test-e2e`, no stack) covers every primary page and the add, edit, delete, filter, car,
+    reminder and history workflows. CI runs it on every push, so it is the gate for those; locally run it for a
+    change to a route, template or form (`FILES=tests/e2e/test_pages.py` for one file).
+  - `tests/browser/` (`make up`, then `make test-browser`) drives a running stack and covers what e2e can't:
+    the Grafana dashboard (and the reminders, FBT and after-tax steps that check its panels), OneDrive and
+    Outlook (`ONEDRIVE=1`), and the claims connector. Everything else it once held (layout, calculators, drag,
+    uploads, the lease, FBT, aCar and Tesla pages, forms) is in `tests/e2e/`. It isn't in CI.
+    A pull request runs only the steps for what it touches (`ONLY=TEXT` runs the steps whose name contains
+    TEXT, and may be given for each area), and none when it touches nothing they cover. The whole suite runs
+    once, on the main stack, after a batch of merges and before a release (the `test-stack` skill). Runs are
+    queued one at a time on the host and capped in CPU and memory by `scripts/dev.sh`.
+  - When steps fail, fix them and run `make test-browser FAILED=1`, which reruns only the steps that failed.
+    Never rerun the whole suite for one failure. A step that fails once and passes on `--failed` with no
+    change is load or timing: say so in the pull request and don't chase it.
 - After merging `develop` into a branch, rerun nothing locally if only the CHANGELOG or docs conflicted: CI
   checks the merge. If code conflicted, run the tests of the files involved.
 - Browser tests: select within one form (`form[action$="/readings"] input[name=date]`), not

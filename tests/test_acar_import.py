@@ -363,7 +363,7 @@ def test_two_vehicles_ask_which_then_make_that_one(client, admin, made):
 # ---- every cost gets a category, and a service gets its items -----------------------------
 
 def ticked(html):
-    return {n for n in re.findall(r'<input type="checkbox" name="include_(\d+)"[^>]*checked', html)}
+    return set(re.findall(r'<input type="checkbox" name="include_(\d+)"[^>]*checked', html))
 
 
 def item_names(admin, expense_id):

@@ -299,13 +299,13 @@ INSERT INTO public.charging_processes VALUES (1, '2026-02-01', 12.50), (1, '2026
 
 
 def test_teslamate_appearing_later_is_picked_up_without_a_restart(empty_db, monkeypatch, tmp_path):
-    import garagebooks
+    from garagebooks import wiring
     client = start(empty_db, monkeypatch, DASHBOARD_DIR=str(tmp_path))
     client.post("/cars", data={"name": "Old ute", "kind": "ICE"}, headers=ORIGIN)
     with connect(empty_db) as conn:
         conn.execute("UPDATE garagebooks.car SET id = 1")        # a car by hand already has TeslaMate's id
         conn.execute(STAND_IN)
-    monkeypatch.setattr(garagebooks, "TESLAMATE_RECHECK_SECONDS", 0)
+    monkeypatch.setattr(wiring, "TESLAMATE_RECHECK_SECONDS", 0)
     page = client.get("/cars").data.decode()
     assert 'data-state="ok"' in page and "Tessie" in page and "from TeslaMate" in page and "123456" not in page
     with connect(empty_db) as conn:
@@ -414,8 +414,9 @@ def test_this_run_really_has_no_teslamate(pg, admin):
 
 # ---- the dashboard, in each form, really runs ---------------------------------------
 
-def runnable(sql):
+def runnable(sql, cost_basis="Invoice"):
     """A panel's query with Grafana's variables filled in, so PostgreSQL itself can check it."""
+    sql = sql.replace("'$cost_basis'", f"'{cost_basis}'")
     sql = re.sub(r"\$__timeFilter\(([^)]*)\)", r"\1 IS NOT NULL", sql)
     for name, value in (("${app_url:sqlstring}", "'/'"), ("$car_id", "1"), ("$category", "'Charging', 'Tyres'"),
                         ("$period", "month"), ("$tz", "UTC")):

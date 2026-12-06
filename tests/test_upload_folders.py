@@ -100,9 +100,11 @@ def test_folder_names_onedrive_refuses_are_rejected(client, admin):
         "upload_folder"] == "Maintenance"
 
 
-def test_an_unknown_category_is_ignored(client):
+def test_an_unknown_category_is_ignored(client, admin):
+    before = admin.execute("SELECT id, upload_folder FROM garagebooks.category ORDER BY id").fetchall()
     assert client.post("/categories/save", data={"category_id": "9999", "upload_folder_9999": "x"},
                        headers=ORIGIN).status_code == 303
+    assert admin.execute("SELECT id, upload_folder FROM garagebooks.category ORDER BY id").fetchall() == before
 
 
 def test_a_folder_that_cant_be_made_fails_the_save_without_a_row(client, ms, admin):

@@ -13,6 +13,9 @@ move it to a container of its own.
 | `ato_rates` | every 7 days | Reads the income tax brackets and the home charging rate for an electric car from the ATO's pages (see [Live rates from the ATO](lease-calculations.md#live-rates-from-the-ato)). If a page can't be read (an install with no internet) or has changed shape, it fails and keeps the rates it has. |
 | `onedrive_folders` | every hour | Brings the app's listing of your [OneDrive](onedrive.md) folders and PDFs up to date; the first one lists the whole drive and takes a few minutes if it is large. Says *no OneDrive connected* until OneDrive is. |
 | `mail` | every 30 minutes | Looks in each car's [mailbox folder](mailbox.md) and counts the emails not yet imported, for the Invoice storage page and a notice. It only reads. Says *no mailbox connected* until the mailbox is. |
+| `tesla_charging` | every hour | Brings in new Tesla charging sessions with their invoices, adds each as a charging expense and sets the matching TeslaMate charge's cost (see [Tesla invoices](tesla.md)). Says *no Tesla connected* until Tesla is. |
+| `places` | every 10 minutes | Finds the map point of expenses saved with a Location but no point yet (an import, say) on OpenStreetMap, a few at a time and never faster than a request a second (see [Address lookup](reference.md#address-lookup)). Does nothing if `ADDRESS_LOOKUP=0`. |
+| `tesla_service` | every 12 hours | Brings in Tesla's finished service visits as Service expenses. Says *no Tesla connected* until Tesla is. |
 | `notifications` | every 15 minutes | Sends the [notices](notifications.md) you asked for: a reminder coming due, the Microsoft client secret nearing its expiry, the OneDrive or mailbox sign-in lost. Does nothing, and says *off*, until an address is set on the Settings page. |
 
 A job that was missed (the app was stopped for a day) runs once when something is running again, not

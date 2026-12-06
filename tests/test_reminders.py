@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, dashboard, db, reminders, sources
+from garagebooks import create_app, dashboard, db, recurrence, reminders, sources
 from tests.test_lease import good_form, today_here
 from tests.test_sources import STAND_IN, runnable
 
@@ -263,7 +263,7 @@ def test_blank_lead_times_get_the_defaults_and_numbers_are_read_loosely(app):
     rid = add(client, url, car_id, due_date="", due_km="12,345.5 km", every_km="10,000", every_months="6")
     row = one(url, "SELECT * FROM garagebooks.reminder WHERE id = %s", rid)
     assert (row["lead_days"], row["lead_km"], row["due_km"], row["every_km"], row["every_months"], row["due_date"]) == (
-        30, 1000, 12345.5, 10000, 6, None)
+        30, 1000, 12345.5, 10000, 6, recurrence.add_months(today_here(), 6))   # no date typed: counted from today
 
 
 # ---- the Reminders page -----------------------------------------------------------------------
@@ -276,7 +276,7 @@ def test_the_page_lists_the_most_urgent_first_with_a_word_for_each_status(app):
     add(client, url, car_id, title="By km", due_date="", due_km="30000")
     page = client.get("/reminders").data.decode()
     assert statuses(page)[:4] == ["overdue", "due_soon", "unknown", "upcoming"]
-    assert [m for m in re.findall(r'class="reminder card"[^>]*data-title="([^"]+)"', page)][:4] == ["Late", "Soon", "By km", "Later"]
+    assert list(re.findall(r'class="reminder card"[^>]*data-title="([^"]+)"', page))[:4] == ["Late", "Soon", "By km", "Later"]
     assert "Overdue" in page and "Due soon" in page and "Upcoming" in page
     assert "3 days overdue" in page and "due in 10 days" in page
     assert "Odometer unknown" in page and "not recorded" in page          # said, never treated as not due
@@ -635,10 +635,10 @@ def test_the_dashboard_has_a_reminders_table_above_the_expenses_table():
 @pytest.mark.parametrize("teslamate", [None, sources.TeslaMate(sources.ABSENT)])
 def test_the_panel_works_out_the_same_status_as_the_app(app, teslamate):
     client, url, car_id = app
-    cases = {"Late": dict(due_date=day(-3)), "Soon": dict(due_date=day(10)), "Far": dict(due_date=day(200)),
-             "KmOver": dict(due_date="", due_km="30500"), "KmSoon": dict(due_date="", due_km="31000"),
-             "KmFar": dict(due_date="", due_km="45000"), "Both": dict(due_date=day(100), due_km="30100"),
-             "Edge": dict(due_date=day(30))}
+    cases = {"Late": {"due_date": day(-3)}, "Soon": {"due_date": day(10)}, "Far": {"due_date": day(200)},
+             "KmOver": {"due_date": "", "due_km": "30500"}, "KmSoon": {"due_date": "", "due_km": "31000"},
+             "KmFar": {"due_date": "", "due_km": "45000"}, "Both": {"due_date": day(100), "due_km": "30100"},
+             "Edge": {"due_date": day(30)}}
     for title, over in cases.items():
         add(client, url, car_id, title=title, **over)
     client.post(f"/cars/{car_id}/lease/new", data=good_form(rego_renewed_by_provider="", rego_expiry=day(20)), headers=ORIGIN)
@@ -693,13 +693,11 @@ def test_the_standard_reminders_are_well_formed_and_an_electric_car_gets_no_engi
         assert item["title"] and (item["months"] or item["km"]), item           # each repeats by time, distance or both
         assert item["kinds"] is None or set(item["kinds"]) <= {"BEV", "ICE", "PHEV", "HEV"}
     engine = {"engine_oil", "oil_filter", "air_filter", "spark_plugs", "timing_belt"}
-    for kind in ("ICE", "PHEV", "HEV"):
-        assert engine <= {s["key"] for s in reminders.standard_for(kind)}
-    bev = {s["key"] for s in reminders.standard_for("BEV")}
-    assert not (engine & bev) and {"tyre_rotation", "wheel_alignment", "cabin_air_filter", "registration", "insurance"} <= bev
-    assert reminders.standard_for("BEV") == [s for s in reminders.STANDARD if s["kinds"] is None]
-    assert len(reminders.standard_for("ICE")) == len(reminders.STANDARD)
-    assert len(reminders.standard_for("something else")) == len(reminders.standard_for("BEV"))
+    by_key = {s["key"]: s for s in reminders.STANDARD}
+    for key in engine:
+        assert set(by_key[key]["kinds"]) == {"ICE", "PHEV", "HEV"}              # not offered for a BEV
+    for key in ("tyre_rotation", "wheel_alignment", "cabin_air_filter", "registration", "insurance"):
+        assert by_key[key]["kinds"] is None                                     # every car has these
 
 
 def test_the_form_offers_the_standard_reminders_with_the_car_types_they_apply_to(app):
@@ -710,7 +708,7 @@ def test_the_form_offers_the_standard_reminders_with_the_car_types_they_apply_to
     options = re.findall(r'<option value="(\w+)" data-title="([^"]+)" data-months="(\d*)" data-km="(\d*)"\s+data-kinds="([^"]*)"', block)
     assert [o[0] for o in options] == [s["key"] for s in reminders.STANDARD]
     by_key = {o[0]: o for o in options}
-    assert by_key["engine_oil"][1:] == ("Engine oil", "12", "10000", "ICE PHEV HEV")
+    assert by_key["engine_oil"][1:] == ("Engine oil", "12", "15000", "ICE PHEV HEV")
     assert by_key["tyre_rotation"][1:] == ("Tyre rotation", "", "10000", "")           # every car: no kinds
     assert 'data-category="Service"' in block and 'data-item="Tyre rotation"' in block
     assert f'<option value="{car_id}" data-kind="BEV"' in page

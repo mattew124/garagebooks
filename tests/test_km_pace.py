@@ -400,7 +400,7 @@ def test_one_lease_in_an_fbt_year_has_no_separate_total(app):
     client, url, car_id = app
     add_lease(client, car_id, start_date="2024-04-01", end_date="2027-03-31")
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
-    assert 'id="km-pace-total"' not in body
+    assert 'data-figure="driven"' in section(body) and 'id="km-pace-total"' not in body
 
 
 def change_in_this_year():

@@ -4,6 +4,8 @@ Reminders keep track of what a car needs next: a tyre rotation every 10,000 km, 
 months, the registration. A reminder falls due on a date, on an odometer reading, or on whichever
 comes first. Open **Reminders** in the header to see what is open for all your cars, most urgent first.
 
+![The Reminders page, with open reminders and the form for a new one](images/reminders-page.png)
+
 <!-- screenshot: reminders-page - The Reminders page: open reminders with their status, the add form and the resolved list -->
 
 Nothing is sent to you. What is due is worked out each time you open a page (or the dashboard), so the
@@ -23,16 +25,31 @@ and type your own.
 
 <!-- screenshot: reminder-standard - The Add a reminder form with the Standard reminder list open -->
 
-Then give **a date, an odometer reading, or both**. With both, it
-falls due on whichever comes first.
+Then say **how often it repeats** (every so many months, kilometres or both). The next due is worked out
+for you from when it was last done: the **Last done** boxes are filled from the car's latest expense for the
+category or service item, and left empty they count from today and the odometer now. Type over the date or
+reading it works out if you know better. With both a date and a reading, it falls due on whichever comes first.
+
+Leave **How often** empty and the reminder is a **one-off**: the page then asks for its due date, odometer reading
+or both, and nothing follows it when it is resolved.
+
+### Suggested reminders
+
+Where you have an expense for a service item (engine oil, oil filter, engine air filter, cabin air filter and so on)
+or for insurance or registration, the **Reminders** page offers a **Suggested reminders** card with the standard
+interval for each, counted from that expense: engine oil and oil filter every 12 months or 15,000 km, the engine air
+filter every 24 months or 30,000 km. They are ticked; untick any, then **Add ticked reminders**. Nothing is
+made without you pressing that. An item that already has an open reminder, one an electric car can't use, and a
+sold car's are not offered. Saving an expense with service items ticked goes straight to the same card.
 
 | Field | What it does |
 |---|---|
 | Category | Optional. When you save an expense in this category, the reminder is offered for resolving, already ticked. |
 | Service item | Optional, for a reminder about one thing a service covers ("Cabin air filter every 2 years or 20,000 km"). When you save an expense with that item ticked, the reminder is offered for resolving, already ticked; a repeating reminder keeps its item. A reminder with an item is ticked by the item, not by its category. |
-| On this date / At this odometer reading | When it is due. At least one is needed. |
+| Last done: on this date / at this odometer reading | Optional. Where the next due is counted from. |
+| On this date / At this odometer reading | When it is due: worked out from how often and the last time, or typed in for a one-off. At least one is needed. |
 | Warn me this many days / km before | The lead time: how early it counts as **due soon**. It starts at 30 days and 1,000 km; change it for each reminder. |
-| Every (months) / Every (km) | Makes it repeat. Leave both empty for a one-off. |
+| Every (months) / Every (km) | How often it repeats; the next one is added when it is resolved. Leave both empty for a one-off. |
 | Notes | Anything worth remembering, such as the part number. |
 
 An error is shown beside the field it is about, and what you typed is kept.

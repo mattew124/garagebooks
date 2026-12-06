@@ -159,7 +159,7 @@ def admin(pg):
     with pg.admin() as conn:
         # One round trip, not a dozen: this runs before every test. (No parameters, so psycopg sends it as one script.)
         script = [
-            "TRUNCATE garagebooks.expense, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
+            "TRUNCATE garagebooks.expense, garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
             " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip,"
             " garagebooks.odometer_reading, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync RESTART IDENTITY CASCADE",
         ]
@@ -179,6 +179,7 @@ def admin(pg):
             " vin = NULL, build_year = NULL, model_year = NULL, body_type = NULL WHERE id = 1",
             "SELECT garagebooks.build_ownership(true)",
             "DELETE FROM garagebooks.category WHERE sort_order = 100",
+            "DELETE FROM garagebooks.fuel_type WHERE sort_order = 100",          # types a test added
             "DELETE FROM garagebooks.service_item WHERE sort_order = 100",       # items a test added
             "UPDATE garagebooks.service_item SET per_wheel = (lower(name) = 'brakes')",   # which ask for wheels, as seeded
             "UPDATE garagebooks.category SET per_wheel = (name = 'Tyres')",
