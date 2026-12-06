@@ -561,7 +561,7 @@ SQL
         cat <<'SQL'
 \.
 INSERT INTO garagebooks.onedrive_account (id, client_id, client_secret, secret_expires, account, refresh_token)
-    SELECT true, client_id, client_secret, secret_expires, account, refresh_token, 'microsoft' FROM incoming
+    SELECT true, client_id, client_secret, secret_expires, account, refresh_token FROM incoming
     ON CONFLICT (id) DO UPDATE SET client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret,
         secret_expires = EXCLUDED.secret_expires, account = EXCLUDED.account, refresh_token = EXCLUDED.refresh_token,
         auth_state = NULL, auth_expires_at = NULL, updated_at = now();
