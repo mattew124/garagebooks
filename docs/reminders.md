@@ -94,6 +94,42 @@ The maps folder is usually a NAS share. Set it up once:
 3. Set `MAPS_HOST_DIR=/mnt/nas/maps` in `.env`.
 4. Start with the maps file added: `docker compose -f docker-compose.yml -f docker-compose.maps.yml up -d`.
 
+### Copying to an SD card on the server
+
+A container can't see an SD card, so a small helper on the server does this. It unzips the downloaded map straight
+onto the card, so nothing is copied twice. Plug a card reader into the server (in a virtual machine, pass the reader
+through to it), then install the helper once, from a checkout of GarageBooks:
+
+```bash
+sudo apt install 7zip
+sudo install -m 755 scripts/map_card.py /usr/local/sbin/map_card.py
+```
+
+Save this as `/etc/systemd/system/map-card.service`, with your maps folder:
+
+```ini
+[Unit]
+Description=Copy maps to an SD card for GarageBooks
+
+[Service]
+ExecStart=/usr/local/sbin/map_card.py watch /mnt/nas/maps
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now map-card
+```
+
+While it runs, a downloaded map has a **Copy to SD card** button. Press it, then plug the card in (or the other way
+round). The helper writes only to a removable USB drive formatted FAT32, never formats it, and refuses a card that
+holds anything but an earlier map. When the page says it is safe to remove, it is.
+
+With [notifications](notifications.md) set up, a finished download sends one with a **Copy to SD card** button that
+opens this page.
+
 <!-- screenshot: reminders-map-updates - The Infotainment map updates card, with a car switched on -->
 
 ## What the statuses mean

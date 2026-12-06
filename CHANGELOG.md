@@ -7,6 +7,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Copy a downloaded map to an SD card in the server**, with the optional host helper `scripts/map_card.py`
+  (see the Reminders documentation). A finished download now sends a notification that opens the page.
+
 - **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
 - **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
 

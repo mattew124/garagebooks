@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, g, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import db, mapdownload, mapupdates, reminders, sources, validation
+from .. import db, jobs, mapcard, mapdownload, mapupdates, reminders, sources, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import or_404, today_here
@@ -69,7 +69,8 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         downloads = db.map_downloads(conn)
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
                            pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices, earlier=earlier,
-                           map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(),
+                           map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(), card=mapcard.status(maps_dir()) if maps_dir() else {},
+                           card_words=mapcard.words, card_helper=bool(maps_dir()) and mapcard.helper_running(maps_dir()),
                            # Not looked at while a download is writing to it: a busy share can be slow to answer.
                            maps_problem=None if any(d["state"] == "running" and not d["stalled"] for d in downloads.values())
                            else mapdownload.folder_problem(maps_dir()),
@@ -128,6 +129,19 @@ def download_map(ctx, url, folder, name):
         raise
     note("done")
     ctx.log.info("map %s downloaded", name)
+    tell_downloaded(ctx, name)
+
+
+def tell_downloaded(ctx, name):
+    """The notification, with the way to the page that copies it to a card: the copy is started there, behind
+    the same sign-in as the rest of the app, when the owner is ready with the card."""
+    with ctx.connect() as conn:
+        (url, fmt), app_url = db.get_notify(conn), db.get_settings(conn)["app_url"]
+    if not url:
+        return
+    link = ("Copy to SD card", f"{app_url.rstrip('/')}/reminders#map-updates") if app_url else None
+    with suppress(jobs.JobError):      # logged by notify; the download is done either way
+        ctx.send_notice(url, fmt, "Map downloaded", f"{name} is in the maps folder.", tags=("floppy_disk",), link=link)
 
 
 @routes.get("/reminders/maps/progress")
@@ -138,6 +152,28 @@ def reminder_map_progress(ctx):
     or_404(d is not None)
     return jsonify(state="stalled" if d["stalled"] else d["state"],
                    percent=round(100 * d["done_bytes"] / d["total_bytes"]) if d["total_bytes"] else 0)
+
+
+@routes.get("/reminders/maps/card")
+def reminder_map_card_progress():
+    got = mapcard.status(maps_dir()) if maps_dir() else {}
+    or_404(got and got.get("file") == request.args.get("file"))
+    busy = got.get("state") in ("waiting", "copying")
+    return jsonify(state="running" if busy else got.get("state"), text=mapcard.words(got))
+
+
+@routes.post("/reminders/maps/<int:car_id>/card")
+def reminder_map_card(ctx, car_id):
+    """Ask the host's helper to unzip a downloaded map onto the SD card, once one is in."""
+    wanted, folder = request.form.get("file", ""), maps_dir()
+    with ctx.connect() as conn:
+        car = next((c for c in checkable_cars(conn) if c["id"] == car_id), None)
+        offered = {m["file"] for m in ((car or {}).get("map_details") or {}).get("maps", [])}
+        done = db.map_downloads(conn).get(wanted, {}).get("state") == "done"
+    or_404(wanted in offered and done and mapdownload.folder_problem(folder) is None)
+    mapcard.request(folder, wanted)
+    ctx.log.info("copy of map %s to a card asked for", wanted)
+    return redirect(url_for("reminders_page") + "#map-updates", 303)
 
 
 @routes.post("/reminders/maps/<int:car_id>/download")
