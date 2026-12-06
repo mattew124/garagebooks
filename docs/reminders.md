@@ -40,10 +40,10 @@ or for insurance or registration, the **Reminders** page offers a **Suggested re
 interval for each, counted from that expense: engine oil and oil filter every 12 months or 15,000 km, the engine air
 filter every 24 months or 30,000 km. Change the months or km beside any of them first (leave one empty to go by the
 other alone). They are ticked; untick any, then **Add ticked reminders**. Nothing is
-made without you pressing that.
-
-<!-- screenshot: reminders-suggested - The Suggested reminders card with its interval boxes --> An item that already has an open reminder, one an electric car can't use, and a
+made without you pressing that. An item that already has an open reminder, one an electric car can't use, and a
 sold car's are not offered. Saving an expense with service items ticked goes straight to the same card.
+
+<!-- screenshot: reminders-suggested - The Suggested reminders card with its interval boxes -->
 
 | Field | What it does |
 |---|---|
