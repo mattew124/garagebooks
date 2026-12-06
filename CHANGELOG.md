@@ -7,6 +7,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Import tolls from Linkt.** **Cars → tolls from Linkt** reads the CSV of a Linkt account's History: each trip is a
+  toll in a **Tolls** category (made on import if you have none), with the road as its vendor, and the account's fees
+  and credits come across too. Payments (top-ups) are left out. As with the aCar import, every toll is shown to check,
+  correct and untick before anything is saved, and a toll that matches an expense you already have is flagged and
+  left unticked. Nothing for installers to do. See *Importing tolls from Linkt* in the docs.
+
 ## 0.6.0-rc1 - 2026-12-05
 
 **Tesla invoices, receipts that read themselves, and a fuller picture of what a car costs.** GarageBooks can now

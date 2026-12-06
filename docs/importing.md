@@ -279,3 +279,34 @@ the file (`d/M/yyyy` or `M/d/yyyy`, say), and times are taken as your local time
 Where an expense matches but has nothing to add, the row is flagged as a [possible duplicate](#possible-duplicates)
 and left unticked, so importing the same file twice doesn't double up. One import takes up to 1,000 costs: leave the
 fill-ups out or import one vehicle at a time for more.
+
+# Importing tolls from Linkt
+
+The tolls on a **Linkt** account (its Queensland, New South Wales and Victorian toll roads) can be brought in from the CSV of its account history. On the Linkt website, open
+**History** and download it as a CSV file. Then, on the **Cars** page, press **tolls from Linkt**, choose the car they
+belong to and the file (with the button, or by dropping it onto the box).
+
+<!-- screenshot: linkt-import - The Linkt import page: the file, the car and the preview table -->
+
+The next page lists every toll to check, correct and untick, and **nothing is saved until you press Import**. What
+comes across:
+
+- **Trips** are tolls. The date and time are when the trip started, the **road** is the vendor (*Logan Motorway*,
+  *Legacy Way*), and the row says which gantry or trip it was. A trip over several gantries (a tunnel and a motorway,
+  say) is one row, with the time it ended in its notes.
+- **Adjustments** are Linkt's own fees and credits, with *Linkt* as the vendor: a card surcharge is a small cost,
+  and a refunded fee (**Video Matching Fee - Credit**, say) is a negative amount, like any refund.
+- **Payments** (a top-up by direct debit or card) and account changes are left out, because they are money moved to
+  the account and not a cost. The page says how many.
+
+Every row goes in a category called **Tolls**. If you have one, it is chosen; if not, the page says so, and the
+category is made when you press Import. Change the category on any row, or choose **New category…**, as on the other
+import pages.
+
+**One account can serve more than one car**, and a tag is swapped when it is replaced, so each row's notes say its
+**tag number** or **plate**: untick the rows that aren't this car's, and import the file again for the other car.
+
+**Importing the same file twice doesn't double up.** A toll with the same car and amount within a day of an expense you
+already have is flagged as a [possible duplicate](#possible-duplicates) and left unticked, and one that is saved
+exactly as it is (same car, category, time and amount) is skipped. One import takes up to 1,000 rows: download a
+shorter period from Linkt for more.

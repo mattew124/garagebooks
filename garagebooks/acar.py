@@ -87,13 +87,13 @@ class Export:
     left_out: Counter
 
 
-def _decode(data):
+def decode(data):
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", errors="replace")
     return data.decode("utf-8-sig", errors="replace")
 
 
-def _number(raw):
+def number(raw):
     """'$1,234.50' -> Decimal('1234.50'); '-$311.67' -> Decimal('-311.67'); blank or text -> None."""
     cleaned = re.sub(r"[^\d.\-]", "", raw or "")
     if not re.fullmatch(r"-?\d+(\.\d+)?|-?\.\d+", cleaned):
@@ -143,7 +143,7 @@ def _time(raw):
 
 def _odometer(raw, unit):
     """In kilometres. aCar writes 0 where no reading was entered, which is no reading."""
-    value = _number(raw)
+    value = number(raw)
     if value is None or value <= 0:
         return None
     if (unit or "").strip().lower().startswith("mi"):
@@ -314,8 +314,8 @@ def _vehicles(tables):
 
 def _fill_up(get, row, name, when, amount):
     """A fill-up row as a Record."""
-    volume, unit = _number(get(row, "Volume")), get(row, "Volume Unit") or "L"
-    price = _number(get(row, "Price per Unit"))
+    volume, unit = number(get(row, "Volume")), get(row, "Volume Unit") or "L"
+    price = number(get(row, "Price per Unit"))
     notes = ["aCar fill-up"]
     if volume:
         notes[0] += f": {format(volume.normalize(), 'f')} {unit}" + (f" at ${price}/{unit}" if price else "")
@@ -361,14 +361,14 @@ def _records(table, build, vehicle, date_format, left_out):
         except ValueError:
             left_out["unreadable"] += 1
             continue
-        records.append(build(get, row, name, when, _number(get(row, "Total Cost")) or Decimal(0)))
+        records.append(build(get, row, name, when, number(get(row, "Total Cost")) or Decimal(0)))
     return records
 
 
 def parse(data, vehicle=None, fill_ups=True):
     """Read an export. `vehicle` keeps only that vehicle's records; `fill_ups=False` leaves fuel out.
     Raises NotAnExport when it isn't a records export."""
-    text = _decode(data)
+    text = decode(data)
     tables = _tables(text)
     if "Fill-Up Records" not in tables and "Event Records" not in tables:
         raise NotAnExport("That doesn't look like an aCar export. Use the Records CSV that aCar writes "
