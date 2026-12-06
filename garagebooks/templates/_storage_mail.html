@@ -19,8 +19,7 @@
     <button type="submit" class="button">{{ brand("outlook") }} Connect mailbox</button>
   </form>
   <small>Opens Microsoft's sign-in page, then comes back here, with the Microsoft account's app registration. It returns to
-    <code>{{ new_callback_url }}</code>, the redirect URI the registration steps give
-    (an older registration needs it added as a <strong>Web</strong> redirect URI). Sign in as the account whose mailbox gets the invoices (it can be a different one from the
+    <code>{{ callback_url }}</code>, the redirect URI the registration steps give. Sign in as the account whose mailbox gets the invoices (it can be a different one from the
     OneDrive's). The app asks only to read mail (<code>Mail.Read</code>) and your name (<code>User.Read</code>), and
     never moves, marks or deletes an email. If you listed the registration's API permissions by hand, add those
     two as delegated permissions as well, or consent to them when you connect.</small>

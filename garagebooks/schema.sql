@@ -934,9 +934,8 @@ CREATE TABLE IF NOT EXISTS garagebooks.mail_import (
 CREATE INDEX IF NOT EXISTS mail_import_expense_idx ON garagebooks.mail_import (expense_id);
 
 -- The Microsoft account: the app registration OneDrive and the mailbox share.
---   onedrive_account.callback  the redirect URI its sign-ins use: 'microsoft' (/microsoft/callback) for a
---                  registration saved since that address was added; NULL for one saved before, which keeps
---                  /onedrive/callback, the address its installer registered. Saving the registration again moves it.
+--   onedrive_account.callback  no longer read or written (every sign-in uses /microsoft/callback); kept so
+--                  an older image can still run against this database.
 ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS callback text
     CHECK (callback IS NULL OR callback = 'microsoft');
 

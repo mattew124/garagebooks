@@ -181,16 +181,11 @@ def cat(admin, name):
 
 # ---- sign-in ---------------------------------------------------------------------
 
-@pytest.mark.parametrize("saved_before_the_move", [False, True], ids=["new registration", "registration saved before"])
-def test_mailbox_signs_in_with_the_same_registration_asking_only_to_read_mail(client, ms, admin, saved_before_the_move):
-    """Even a registration saved before the address moved (OneDrive keeps /onedrive/callback there) signs the
-    mailbox in at the address the page's instructions give."""
+def test_mailbox_signs_in_with_the_same_registration_asking_only_to_read_mail(client, ms, admin):
     save_credentials(client)
-    if saved_before_the_move:
-        admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
     q = connect_mailbox(client, ms)
     assert q["client_id"] == CLIENT_ID
-    assert q["redirect_uri"] == "http://localhost/microsoft/callback"     # the address the instructions give
+    assert q["redirect_uri"] == "http://localhost/microsoft/callback"     # no second redirect URI to register
     assert set(q["scope"].split()) == {"Mail.Read", "User.Read", "offline_access"}
     row = account(admin)
     assert row["mail_refresh_token"] and "RT-1" not in row["mail_refresh_token"]     # encrypted

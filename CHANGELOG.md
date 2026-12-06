@@ -7,10 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
-- **Fix: Connect mailbox uses the Microsoft redirect URI.** On a registration saved before the address moved, the mailbox
-  asked for `…/onedrive/callback` instead of the `…/microsoft/callback` the instructions give. It now always uses the
-  latter. Upgrade: if the registration is an older one, add `…/microsoft/callback` as a **Web** redirect URI before
-  connecting the mailbox.
+- **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
+  registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
+  registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
+  sign-in.
 
 ## 0.6.0-rc1 - 2026-12-05
 

@@ -76,8 +76,6 @@ headers, so the proxy must set them (Traefik does).
 
 ## An older registration
 
-Before the mailbox, the redirect URI was `…/onedrive/callback`. A registration saved then keeps using that address,
-so OneDrive keeps working (the mailbox always uses the new address, so add it before pressing Connect mailbox); the Microsoft account card says so and shows the new one. To move, add
-`…/microsoft/callback` as another **Web** redirect URI on the registration, save the registration on the Invoice
-storage page again (the client secret too), and connect OneDrive and the mailbox again. The old address can then be
-removed from the registration.
+Every sign-in uses `…/microsoft/callback`. A registration made with `…/onedrive/callback` stays signed in, but before
+the next **Connect OneDrive** or **Connect mailbox**, add `…/microsoft/callback` as a **Web** redirect URI on it. The
+old address can then be removed.

@@ -34,7 +34,7 @@ drag them in by hand). GarageBooks can't create the folder, because it only has 
 
 Nothing new is needed on a registration made from the steps on the Invoice storage page: the mailbox signs in
 through the same redirect URI (`…/microsoft/callback`) with the same client ID and secret as OneDrive. A registration
-made before then also needs that address added as a **Web** redirect URI (see
+made with `…/onedrive/callback` also needs that address added as a **Web** redirect URI (see
 [an older registration](microsoft-account.md#an-older-registration)). If you added the registration's **API
 permissions** by hand, add `Mail.Read` and `User.Read` (Microsoft Graph, delegated) as well, or simply consent
 to them when you connect. The mailbox has its own sign-in, separate from OneDrive's, so an installation that only

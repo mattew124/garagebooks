@@ -29,13 +29,9 @@ def need_drive(ctx):
     or_404(ctx.drive)
 
 
-def callback_url(account=None, new=False):
-    """Where Microsoft sends the browser back after a sign-in. A registration saved since the address
-    moved (callback = 'microsoft') uses /microsoft/callback; one saved before keeps /onedrive/callback
-    for OneDrive, which is what its installer registered. new=True: the address a registration saved
-    now would use, and the one the mailbox always uses (it never had the older address)."""
-    legacy = not new and account is not None and account["client_id"] and account["callback"] is None
-    return url_for("onedrive_callback" if legacy else "microsoft_callback", _external=True)
+def callback_url():
+    """Where Microsoft sends the browser back after a sign-in."""
+    return url_for("microsoft_callback", _external=True)
 
 
 @routes.get("/storage")
@@ -67,8 +63,7 @@ def render_storage(ctx, errors=None, status=200, notice=None):
                  for kind, info in STORES.items()]
     page = {
         "providers": providers, "cars": cars, "folders": folders, "account": account,
-        "connected": ready["onedrive"], "callback_url": callback_url(account) if ctx.drive is not None else None,
-        "new_callback_url": callback_url(new=True) if ctx.drive is not None else None,
+        "connected": ready["onedrive"], "callback_url": callback_url() if ctx.drive is not None else None,
         "errors": errors or {}, "values": request.form if errors else {}, "notice": notice,
         "message": MESSAGES.get(request.args.get("msg", "")), "name_example": name_example(settings_row),
         "secret_days_left": (expires - date.today()).days if expires else None,
@@ -100,8 +95,7 @@ def onedrive_credentials(ctx):
         db.save_onedrive_account(conn, client_secret=ctx.drive.encrypt(secret), refresh_token=None,
                                  account=None, auth_state=None, auth_expires_at=None,
                                  signin_lost_at=None, signin_checked_at=None, mail_refresh_token=None,
-                                 mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None,
-                                 callback="microsoft", **fields)
+                                 mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None, **fields)
     return redirect(url_for("storage_page", msg="credentials"), 303)
 
 
@@ -134,18 +128,16 @@ def start_sign_in(ctx, purpose):
     # A link (followed by app.js) is a plain navigation, as n8n does it.
     resp = make_response(render_template(
         "connecting.html",
-        sign_in_url=ctx.drive.authorize_url(account["client_id"], callback_url(account, new=purpose == "mail"), state, challenge, scopes)))
+        sign_in_url=ctx.drive.authorize_url(account["client_id"], callback_url(), state, challenge, scopes)))
     # Ties the sign-in to this browser: the callback must come back to the one that started it.
     resp.set_cookie(STATE_COOKIE, state, max_age=SIGN_IN_MINUTES * 60, httponly=True,
                     samesite="Lax", secure=request.is_secure, path=request.script_root or "/")
     return resp
 
 
-@routes.get("/microsoft/callback", endpoint="microsoft_callback")
-@routes.get("/onedrive/callback")
-def onedrive_callback(ctx):
-    """Microsoft sends the browser back here after a sign-in, for OneDrive or the mailbox. Both
-    addresses work; which one the sign-in asked for is callback_url(account), or the new one for the mailbox."""
+@routes.get("/microsoft/callback")
+def microsoft_callback(ctx):
+    """Microsoft sends the browser back here after a sign-in, for OneDrive or the mailbox."""
     need_drive(ctx)
     with ctx.connect() as conn:
         account = db.onedrive_account(conn)
@@ -170,7 +162,7 @@ def onedrive_callback(ctx):
                                + (request.args.get("error_description") or request.args["error"]))
     try:
         tokens = ctx.drive.redeem_code(account["client_id"], ctx.drive.decrypt(account["client_secret"]),
-                                   request.args.get("code", ""), callback_url(account, new=mail), pending[1],
+                                   request.args.get("code", ""), callback_url(), pending[1],
                                    onedrive.MAIL_SCOPES if mail else onedrive.SCOPES)
     except onedrive.OneDriveError as exc:
         ctx.log.warning("%s sign-in failed: %s", what, exc)
