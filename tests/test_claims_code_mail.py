@@ -228,3 +228,14 @@ def test_the_card_links_to_the_mailbox_setup_in_a_new_tab_only_while_it_is_not_c
     page = client.get("/claims").data.decode()
     link = re.search(r'<a href="/storage#mail" target="_blank" rel="noopener">Connect your mailbox', page)
     assert bool(link) is not connected
+
+
+@pytest.mark.parametrize("connected", [False, True], ids=["not connected", "connected"])
+def test_the_status_says_whether_the_mailbox_is_connected_so_the_open_page_can_catch_up(app_for, ms, fake, monkeypatch, connected):
+    monkeypatch.setenv("CLAIMS_CONNECTOR_URL", fake.url)
+    monkeypatch.setenv("CLAIMS_CONNECTOR_TOKEN", TOKEN)
+    client = app_for(ms)
+    save_credentials(client)
+    if connected:
+        connect_mailbox(client, ms)
+    assert client.get("/claims/signin/status").get_json()["mail_connected"] is connected

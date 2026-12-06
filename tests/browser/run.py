@@ -749,6 +749,20 @@ def fake_connector(page, config=None):
         raise Skip(f"no stand-in claims connector on this stack ({str(exc)[:80]})") from exc
 
 
+def check_mailbox_hint_catches_up(page):
+    """Linking the mailbox in the other tab: coming back to this one updates the hint, without a reload."""
+    channel = page.locator("#claim-signin select[name=channel]")
+    channel.select_option("email")
+    link = page.locator("#claim-signin").get_by_role("link", name="Connect your mailbox")
+    if link.count():   # a stack with a mailbox already linked has nothing to catch up on
+        page.route("**/claims/signin/status", lambda route: route.fulfill(json={"ok": True, "mail_connected": True}))
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(link).to_have_count(0)
+        expect(page.locator("#claim-signin [data-signin-from-hint]")).to_contain_text("read from your connected mailbox")
+        page.unroute("**/claims/signin/status")
+    channel.select_option("sms")
+
+
 def add_claimable_expense(page, today, amount="1200.00"):
     """A marked car with a lease covering today, and a tyres expense on it: one the Claim link is offered for."""
     from datetime import timedelta
@@ -927,6 +941,7 @@ def test_claims(page):
         fake_connector(page, {"signed_in": False})
         page.goto(page.url.split("?")[0])
         expect(page.locator("#claim-signin")).to_be_visible()
+        check_mailbox_hint_catches_up(page)
         page.get_by_role("button", name="Sign in").click()
         code = page.locator("#claim-signin input[name=code]")
         expect(code).to_be_visible(timeout=15000)

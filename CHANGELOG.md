@@ -9,8 +9,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 - **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
 
-- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
+- The provider sign-in card notices a mailbox connected in another tab when you return to it.
 
+- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
 
 - **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
   registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
@@ -496,7 +497,6 @@ Nothing is sent until you set an address, so nothing changes if you don't.
   secret: it is never shown back, logged or put in an error. A new scheduled job, `notifications`, runs
   every 15 minutes. New invoices waiting for review and a lease budget heading for a shortfall come with
   the features they report on. See [Notifications](docs/notifications.md).
-
 
 **Scheduled jobs.** Nothing to do on upgrade: the app adds the new table itself and runs the jobs in the background.
 With the restricted role from `scripts/provision-db.sh` and `SKIP_MIGRATE=1`, run the script again so the role can
