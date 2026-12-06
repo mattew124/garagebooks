@@ -506,3 +506,13 @@ def test_mail_file_serves_only_pdf_attachments(mailbox, ms):
     ms.messages[0]["attachments"][0]["_content"] = b"<html>not a pdf</html>"
     assert mailbox.get("/mail/file/1", query_string={"id": "M1 A1"}).status_code == 404
     assert mailbox.get("/mail/file/2", query_string={"id": "M1 A1"}).status_code == 404     # no such car
+
+
+def test_mailbox_uses_the_microsoft_address_even_on_a_registration_saved_before(client, ms, admin):
+    """A registration saved before the address moved keeps OneDrive on /onedrive/callback, but the mailbox
+    is newer than the move: it asks for the address the page's instructions give."""
+    save_credentials(client)
+    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
+    q = connect_mailbox(client, ms)
+    assert q["redirect_uri"] == "http://localhost/microsoft/callback"
+    assert account(admin)["mail_account"] == "Test Owner"

@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Fix: Connect mailbox uses the Microsoft redirect URI.** On a registration saved before the address moved, the mailbox
+  asked for `…/onedrive/callback` instead of the `…/microsoft/callback` the instructions give. It now always uses the
+  latter. Upgrade: if the registration is an older one, add `…/microsoft/callback` as a **Web** redirect URI before
+  connecting the mailbox.
 - **Tesla: see what was brought in.** The Tesla page links to the expenses the sync created (the All page with
   `?source=tesla`), and a charging expense that is matched to a TeslaMate charge has a **Charge** link to that charge
   in TeslaMate's *Charge Details* Grafana dashboard, on the same Grafana as your saved dashboard link (Settings), and
