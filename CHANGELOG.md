@@ -11,6 +11,12 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
   registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
   sign-in.
+- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
+  package, and can download the package into a maps folder (a NAS share) over many connections.
+  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
+
+- **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
+
 - **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
   weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
 

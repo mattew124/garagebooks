@@ -1754,3 +1754,14 @@ ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_check boolean NOT NULL 
 ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_seen text[] NOT NULL DEFAULT '{}';
 ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_checked_at timestamptz;
 ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_result text CHECK (map_result IS NULL OR length(map_result) <= 500);
+
+-- Map packages: what the portal said about a car's maps, and the downloads into the maps folder.
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_details jsonb;
+CREATE TABLE IF NOT EXISTS garagebooks.map_download (
+    file        text PRIMARY KEY CHECK (file ~ '^[A-Za-z0-9_-]+\.zip$'),
+    state       text NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+    done_bytes  bigint NOT NULL DEFAULT 0,
+    total_bytes bigint,
+    message     text,
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);

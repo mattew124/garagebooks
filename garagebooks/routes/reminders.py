@@ -1,5 +1,7 @@
 """Reminders: the page, adding, editing, resolving, and the ones tied to an expense."""
 
+import os
+import time
 from contextlib import suppress
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -7,7 +9,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, g, redirect, render_template, request,
                    url_for)
 
-from .. import db, mapupdates, reminders, sources, validation
+from .. import db, mapdownload, mapupdates, reminders, sources, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import or_404, today_here
@@ -63,15 +65,21 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
         map_cars = checkable_cars(conn)
+        downloads = {**db.map_downloads(conn)}
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
                            pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
-                           map_cars=map_cars,
+                           map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(),
+                           maps_problem=mapdownload.folder_problem(maps_dir()),
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
                            message=MESSAGES.get(request.args.get("msg", "")), **form), status
 
 
 def checkable_cars(conn):
-    return [c for c in db.map_cars(conn) if mapupdates.eligible(c["vin"])]
+    cars = [c for c in db.map_cars(conn) if mapupdates.eligible(c["vin"])]
+    for car in cars:
+        for m in (car["map_details"] or {}).get("maps", []):
+            m["file"] = mapdownload.file_name(m["url"])
+    return cars
 
 
 @routes.post("/reminders/maps/<int:car_id>")
@@ -87,6 +95,51 @@ def reminder_map_check(ctx, car_id):
         with ctx.connect() as conn, suppress(mapupdates.MapError):
             mapupdates.check_car(conn, car, mapupdates.http, today_here(ctx))
     ctx.log.info("map check %s for car %s", "on" if on else "off", car_id)
+    return redirect(url_for("reminders_page") + "#map-updates", 303)
+
+
+def maps_dir():
+    return os.environ.get("MAPS_DIR", "").strip()
+
+
+def download_map(ctx, url, folder, name):
+    """The download itself, in its own thread, noting how far it has got every few seconds."""
+    last = [0.0]
+
+    def note(state, **kw):
+        with ctx.connect() as conn:
+            db.note_map_download(conn, name, state, **kw)
+
+    def progress(done, total):
+        if done == total or time.monotonic() - last[0] > 3:
+            last[0] = time.monotonic()
+            note("running", done=done, total=total)
+
+    try:
+        mapdownload.download(url, folder, mapdownload.http_range, progress)
+    except mapdownload.DownloadError as exc:
+        note("failed", message=str(exc))
+        return
+    except Exception:
+        note("failed", message="The download failed: see the log.")
+        raise
+    note("done")
+    ctx.log.info("map %s downloaded", name)
+
+
+@routes.post("/reminders/maps/<int:car_id>/download")
+def reminder_map_download(ctx, car_id):
+    """Start fetching one of the packages the portal listed for this car. The address is the one kept from
+    the portal's page, never one from the request."""
+    wanted, folder = request.form.get("file", ""), maps_dir()
+    with ctx.connect() as conn:
+        car = next((c for c in checkable_cars(conn) if c["id"] == car_id), None)
+        offered = ((car or {}).get("map_details") or {}).get("maps", [])
+        url = next((m["url"] for m in offered if mapdownload.file_name(m["url"]) == wanted), None)
+        or_404(wanted and url)
+        started = mapdownload.folder_problem(folder) is None and db.claim_map_download(conn, wanted)
+    if started:
+        mapdownload.start_thread(lambda: download_map(ctx, url, folder, wanted))
     return redirect(url_for("reminders_page") + "#map-updates", 303)
 
 

@@ -29,6 +29,11 @@ x-dev-app: &dev-app
       bind:
         create_host_path: false   # as in production: make makes it, Docker never does
     - type: bind
+      source: ${DEV_MAPS_DIR:-./.dev/maps}
+      target: /maps
+      bind:
+        create_host_path: false
+    - type: bind
       source: ${DEV_CLAIMS_KEY_SOURCE:-./.dev/claims/stand-in.key}
       target: /run/claims/connector.key
       read_only: true
@@ -59,6 +64,8 @@ x-dev-environment: &dev-environment
   # The invoice folder is on in dev too: .dev/invoices in this checkout stands in for a mounted
   # share, so test PDFs can be dropped straight into it. INVOICES_HOST_DIR is only shown on the page.
   INVOICES_DIR: /invoices
+  # Map downloads: DEV_MAPS_DIR (dev.env) points it at a folder on a mounted share.
+  MAPS_DIR: /maps
   INVOICES_HOST_DIR: ${DEV_INVOICES_SHOWN:-}
   # As docker-compose.invoices.yml: stop rather than run without the invoice folder.
   INVOICES_REQUIRED: "1"

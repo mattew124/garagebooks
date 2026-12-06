@@ -438,6 +438,27 @@ _VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
 MAX_BODY_TYPE_LEN = 40
 
 
+_MY = re.compile(r"MY\s*(\d{2}|\d{4})", re.IGNORECASE)
+
+
+def _year(raw):
+    """A year as typed. "MY19" is a model year: two digits are this century unless that is still years away."""
+    m = _MY.fullmatch(raw)
+    if not m:
+        return int(raw)
+    number = int(m.group(1))
+    if len(m.group(1)) == 4:
+        return number
+    return number + (2000 if number <= date.today().year % 100 + 2 else 1900)
+
+
+def model_year_text(value):
+    """A stored model year as it is written, MY19. Anything else (what was typed, nothing) is left as it is."""
+    if isinstance(value, int) and 1970 <= value <= date.today().year + 2:
+        return f"MY{value % 100:02d}"
+    return value or ""
+
+
 def parse_car_extras(get):
     """A car's VIN, build year, model year and body type, from `get(field)` (raw text or None) -> (values, errors).
     All optional: blank is None. The VIN is upper case without spaces."""
@@ -449,11 +470,11 @@ def parse_car_extras(get):
     for field, label in (("build_year", "The year built"), ("model_year", "The model year")):
         raw = (get(field) or "").strip()
         try:
-            year = int(raw) if raw else None
+            year = _year(raw) if raw else None
             if year is not None and not 1900 <= year <= 2100:
                 raise ValueError
         except ValueError:
-            errors[field] = f"{label} is a year such as 2025."
+            errors[field] = f"{label} is a year such as {'MY25' if field == 'model_year' else '2025'}."
             year = None
         values[field] = year
     body = " ".join((get("body_type") or "").split())

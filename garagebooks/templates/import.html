@@ -73,7 +73,7 @@
     <div class="row">
       <label>Year built <input form="import-form" name="new_car_build_year" inputmode="numeric" maxlength="4" value="{{ new_car.get('new_car_build_year', '') }}">
         {% if car_errors.build_year %}<span class="error">{{ car_errors.build_year }}</span>{% endif %}</label>
-      <label>Model year <input form="import-form" name="new_car_model_year" inputmode="numeric" maxlength="4" value="{{ new_car.get('new_car_model_year', '') }}">
+      <label>Model year <input form="import-form" name="new_car_model_year" maxlength="7" value="{{ new_car.get('new_car_model_year', '') }}">
         {% if car_errors.model_year %}<span class="error">{{ car_errors.model_year }}</span>{% endif %}</label>
     </div>
     <label>Body type <input form="import-form" name="new_car_body_type" maxlength="40" autocomplete="off" value="{{ new_car.get('new_car_body_type', '') }}">

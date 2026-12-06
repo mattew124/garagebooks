@@ -1,8 +1,9 @@
 name: Docs screenshots
 
 # Retakes the documentation screenshots of the app's own pages from the invented data in tests/e2e/seed.py,
-# and commits any that changed back to main. The commit says [skip ci], and a push made with the workflow's own
-# token starts no workflow, so this can't loop. (That also means the docs site is rebuilt by the next change to docs/,
+# and commits any that changed back to main. Only tests/e2e/test_screenshots.py runs: it is the only file that
+# takes them, and the rest of the suite (PDF reading, which needs poppler) is CI's job. The commit says
+# [skip ci], and a push made with the workflow's own token starts no workflow, so this can't loop. (That also means the docs site is rebuilt by the next change to docs/,
 # not by this commit: run the Docs workflow by hand to publish the new images sooner.)
 # If main is protected against direct pushes, allow the github-actions bot to bypass that rule for this job.
 on:
@@ -32,7 +33,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: playwright install --with-deps chromium
       - name: Take the screenshots
-        run: pytest -m e2e tests/e2e -q --tracing retain-on-failure --output test-results
+        run: pytest -m e2e tests/e2e/test_screenshots.py -q --tracing retain-on-failure --output test-results
         env:
           TEST_TESLAMATE: "0"
           E2E_SCREENSHOTS_DIR: ${{ github.workspace }}/docs/images

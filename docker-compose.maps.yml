@@ -1,0 +1,12 @@
+# Downloading infotainment maps into a folder on the server (docs, "Reminders"):
+#   docker compose -f docker-compose.yml -f docker-compose.maps.yml up -d
+services:
+  garagebooks:
+    environment:
+      MAPS_DIR: /maps
+    volumes:
+      - type: bind
+        source: ${MAPS_HOST_DIR:?set MAPS_HOST_DIR in .env}
+        target: /maps
+        bind:
+          create_host_path: false   # a share that isn't there stops the start, instead of an empty folder

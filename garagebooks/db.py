@@ -13,6 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from . import validation
 
@@ -1177,7 +1178,7 @@ def fbt_years_with_expenses(conn, car_id, tz):
 
 def map_cars(conn):
     """The unsold cars with a VIN, and how their map check stands."""
-    return conn.execute("SELECT id, name, vin, map_check, map_checked_at, map_result FROM garagebooks.car "
+    return conn.execute("SELECT id, name, vin, map_check, map_checked_at, map_result, map_details FROM garagebooks.car "
                         "WHERE vin IS NOT NULL AND sold_at IS NULL ORDER BY id").fetchall()
 
 
@@ -1193,6 +1194,30 @@ def map_seen(conn, car_id):
 def note_map_check(conn, car_id, result, new_releases):
     conn.execute("UPDATE garagebooks.car SET map_checked_at = now(), map_result = %s, map_seen = map_seen || %s::text[] "
                  "WHERE id = %s", (result, new_releases, car_id))
+
+
+def keep_map_details(conn, car_id, details):
+    conn.execute("UPDATE garagebooks.car SET map_details = %s WHERE id = %s", (Jsonb(details), car_id))
+
+
+def claim_map_download(conn, file):
+    """Mark a download as running, unless one of that file already is (and has been heard from lately)."""
+    return conn.execute(
+        "INSERT INTO garagebooks.map_download (file, state) VALUES (%s, 'running') ON CONFLICT (file) DO UPDATE "
+        "SET state = 'running', message = NULL, updated_at = now() WHERE map_download.state <> 'running' "
+        "OR map_download.updated_at < now() - interval '3 minutes' RETURNING file", (file,)).fetchone() is not None
+
+
+def note_map_download(conn, file, state, done=None, total=None, message=None):
+    conn.execute("UPDATE garagebooks.map_download SET state = %s, done_bytes = COALESCE(%s, done_bytes), "
+                 "total_bytes = COALESCE(%s, total_bytes), message = %s, updated_at = now() WHERE file = %s",
+                 (state, done, total, message, file))
+
+
+def map_downloads(conn):
+    return {r["file"]: r for r in conn.execute(
+        "SELECT *, state = 'running' AND updated_at < now() - interval '3 minutes' AS stalled "
+        "FROM garagebooks.map_download").fetchall()}
 
 
 # ---- reminders (roadmap item 4) --------------------------------------------------------

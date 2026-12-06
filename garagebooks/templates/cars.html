@@ -31,7 +31,7 @@
   <div class="row">
     <label>Year built <input name="build_year" inputmode="numeric" maxlength="4" value="{{ v.build_year or '' }}" autocomplete="off">
       {% if e.build_year %}<span class="error">{{ e.build_year }}</span>{% endif %}</label>
-    <label>Model year <input name="model_year" inputmode="numeric" maxlength="4" value="{{ v.model_year or '' }}" autocomplete="off">
+    <label>Model year <input name="model_year" maxlength="7" value="{{ v.model_year|model_year }}" autocomplete="off">
       {% if e.model_year %}<span class="error">{{ e.model_year }}</span>{% endif %}</label>
   </div>
   {% if several %}

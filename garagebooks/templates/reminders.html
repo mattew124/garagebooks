@@ -66,6 +66,23 @@
   <div class="map-car" data-car-id="{{ c.id }}">
     <p><strong>{{ c.name }}</strong>{% if c.map_check and c.map_result %}
       <br><small>{{ c.map_result }}{% if c.map_checked_at %} (checked {{ c.map_checked_at|day }}){% endif %}</small>{% endif %}</p>
+    {% if c.map_check and c.map_details %}
+    {% for m in c.map_details.maps %}{% set d = downloads.get(m.file) %}
+    <div class="map-package">
+      <p><strong>{{ c.map_details.system }} {{ m.name }}</strong><br>
+        <small>{% if m.version %}Version {{ m.version }} ({{ m.region }}), compare it with the one the car shows · {% endif %}Valid since CW {{ m.week }}{% if m.size %} · {{ m.size }}{% endif %}{% if m.sd_card %} · SD card of at least {{ m.sd_card }}{% endif %}{% if m.package %} · Package {{ m.package }}{% endif %}{% if m.countries %}<br>{{ m.countries }}{% endif %}</small></p>
+      {% if d and d.state == 'done' %}<p><small>Downloaded to the maps folder as {{ m.file }}.</small></p>
+      {% elif d and d.state == 'running' and not d.stalled %}<p role="status"><small>Downloading{% if d.total_bytes %}: {{ (100 * d.done_bytes / d.total_bytes)|round|int }}%{% endif %}.
+        <a href="{{ url_for('reminders_page') }}#map-updates">Update progress</a></small></p>
+      {% elif m.file and not maps_problem %}
+        {% if d %}<p class="error">{{ d.message or 'The download was interrupted. Press Download again to carry on.' }}</p>{% endif %}
+        <form method="post" action="{{ url_for('reminder_map_download', car_id=c.id) }}" data-confirm="Download {{ m.name }} ({{ m.size }})? Downloading accepts Škoda's legal terms, shown on its update portal.">
+          <input type="hidden" name="file" value="{{ m.file }}">
+          <button type="submit" class="secondary">Download to the maps folder</button></form>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
     <div class="reminder-actions">
       <form method="post" action="{{ url_for('reminder_map_check', car_id=c.id) }}">
         <input type="hidden" name="on" value="1">
@@ -76,6 +93,19 @@
     </div>
   </div>
   {% endfor %}
+  {% if maps_problem %}
+  <details class="map-setup"><summary>Set up the maps folder to download maps here</summary>
+    <p><small>{{ maps_problem }}</small></p>
+    <ol>
+      <li>Mount the NAS share on the Docker host. For an SMB share, add one line to <code>/etc/fstab</code>
+        (your server, share and credentials file), then <code>sudo systemctl daemon-reload</code> and <code>sudo mount /mnt/nas/maps</code>:
+        <pre>//nas.example/maps /mnt/nas/maps cifs credentials=/etc/samba/creds-nas,uid=10001,gid=10001,_netdev,nofail,x-systemd.automount 0 0</pre></li>
+      <li>On the mounted share, make the marker file: <pre>touch /mnt/nas/maps/.garagebooks-maps</pre></li>
+      <li>In <code>.env</code> set <code>MAPS_HOST_DIR=/mnt/nas/maps</code>, which becomes the app's <code>MAPS_DIR</code>.</li>
+      <li>Start with the maps file added: <pre>docker compose -f docker-compose.yml -f docker-compose.maps.yml up -d</pre></li>
+    </ol>
+  </details>
+  {% else %}<p><small>Maps are saved in {{ maps_dir }}.</small></p>{% endif %}
 </section>
 {% endif %}
 <form method="post" action="{{ url_for('reminder_add') }}" class="card stack" id="add-reminder">
