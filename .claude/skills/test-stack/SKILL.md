@@ -1,9 +1,9 @@
 ---
 name: test-stack
-description: Bring up the main garagebooks-dev stack on the latest develop, check it, and report what there is to test. Use when asked to create, start, rebuild or update the garagebooks-dev (or main dev) stack, or to get the latest changes ready for testing. Not for a worktree's own stack.
+description: Bring up the main garagebooks-dev stack on the latest main, check it, and report what there is to test. Use when asked to create, start, rebuild or update the garagebooks-dev (or main dev) stack, or to get the latest changes ready for testing. Not for a worktree's own stack.
 ---
 
-Get the main dev stack (`/garagebooks-dev/`, from the main checkout) running the latest `develop`, ready for a
+Get the main dev stack (`/garagebooks-dev/`, from the main checkout) running the latest `main`, ready for a
 person to test. This request covers fast-forwarding the main checkout and running `scripts/dev.sh` there, even
 when the session is in a worktree. `CLAUDE.md` and `CLAUDE.local.md` still apply.
 
@@ -12,13 +12,13 @@ when the session is in a worktree. `CLAUDE.md` and `CLAUDE.local.md` still apply
 ```bash
 main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 git -C "$main" status -sb
-git -C "$main" fetch origin develop
+git -C "$main" fetch origin main
 ```
 
-It must be on `develop`, with no changes to tracked files (untracked files are fine). Then:
+It must be on `main`, with no changes to tracked files (untracked files are fine). Then:
 
 ```bash
-git -C "$main" pull --ff-only origin develop
+git -C "$main" pull --ff-only origin main
 ```
 
 If it's on another branch, has changes, or can't fast-forward, stop and say why. Don't stash, reset or switch
@@ -31,7 +31,7 @@ gh pr list --state open --json number,title,isDraft,baseRefName,headRefName,merg
 git -C "$main" worktree list
 ```
 
-"All the changes" means what has merged into `develop`. Merge an open pull request only under the project's
+"All the changes" means what has merged into `main`. Merge an open pull request only under the project's
 merge rules. Leave drafts, conflicting ones and those another session is working on (a locked worktree), and
 list each in the report with its reason. Dependency updates and pull requests into `main` aren't features to test.
 
@@ -50,7 +50,7 @@ scripts/dev.sh up
 scripts/dev.sh refresh
 ```
 
-- `up` builds `develop` and keeps the test database. `refresh` re-copies TeslaMate's data (read-only) and keeps
+- `up` builds `main` and keeps the test database. `refresh` re-copies TeslaMate's data (read-only) and keeps
   the test expenses.
 - Never `reset` or `destroy` here unless asked: both wipe the test data that testing has built up.
 - Keep `dev.env`'s settings. Don't set `STAND_IN=1` unless asked to run the browser tests, which are not part

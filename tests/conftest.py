@@ -16,6 +16,7 @@ available.
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -106,6 +107,13 @@ class Pg:
             row_factory=dict_row, autocommit=True)
 
 
+def free_port():
+    """A port nothing listens on now, as a string (Postgres is told it with -p)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return str(s.getsockname()[1])
+
+
 @pytest.fixture(scope="session")
 def pg():
     if not shutil.which("docker"):
@@ -116,12 +124,17 @@ def pg():
         # The postgres image declares its data dir a VOLUME, so Docker makes an anonymous volume on disk
         # (not tmpfs: that holds the database in RAM). --rm and `rm -v` below delete it with the container;
         # a plain `docker rm -f` would leave it behind.
-        sh("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::5432",
-           "-e", f"POSTGRES_PASSWORD={admin_pass}", "-e", "POSTGRES_DB=teslamate", IMAGE)
+        # On the host's network, not a bridge: starting a container on a bridge creates a veth and changes the
+        # host's network, and the browsers of the other parallel workers abort a request in flight with
+        # net::ERR_NETWORK_CHANGED. It listens on 127.0.0.1 on a port of its own (PGPORT is for the image's
+        # first start and for psql inside it), because every worker's Postgres shares the host's ports.
+        port = free_port()
+        sh("docker", "run", "-d", "--rm", "--name", name, "--network", "host",
+           "-e", f"POSTGRES_PASSWORD={admin_pass}", "-e", "POSTGRES_DB=teslamate", "-e", f"PGPORT={port}",
+           IMAGE, "postgres", "-p", port, "-c", "listen_addresses=127.0.0.1")
     except subprocess.CalledProcessError as exc:
         pytest.skip(f"cannot start {IMAGE}: {exc.stderr.strip()}")
     try:
-        port = sh("docker", "port", name, "5432/tcp").stdout.strip().splitlines()[0].rsplit(":", 1)[1]
         pg = Pg(name, port, secrets.token_hex(16))
         pg.admin_pass = admin_pass
         for _ in range(60):  # initdb restarts the server once; wait for the second start
@@ -136,7 +149,7 @@ def pg():
             pytest.fail("test Postgres never became ready")
         if TESLAMATE:
             # The image's entrypoint applies TeslaMate's migrations, then runs the no-op command.
-            sh("docker", "run", "--rm", "--network", f"container:{name}", "-e", "DATABASE_HOST=127.0.0.1",
+            sh("docker", "run", "--rm", "--network", f"container:{name}", "-e", "DATABASE_HOST=127.0.0.1", "-e", f"DATABASE_PORT={port}",
                "-e", "DATABASE_USER=postgres", "-e", f"DATABASE_PASS={admin_pass}", "-e", "DATABASE_NAME=teslamate",
                "-e", "ENCRYPTION_KEY=test-only", "-e", "DISABLE_MQTT=true", TESLAMATE_IMAGE, "/bin/dash", "-c", "true")
             pg.psql("INSERT INTO car_settings (id) VALUES (1), (2) ON CONFLICT DO NOTHING;" + CAR)

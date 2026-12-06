@@ -18,7 +18,7 @@ PY := .venv/bin/python
 # ---- the dev stack ------------------------------------------------------------------------------
 
 .PHONY: setup info up refresh reset down destroy list logs psql
-setup: ## First run in a checkout: venv and local files; run again after merging develop
+setup: ## First run in a checkout: venv and local files; run again after merging main
 	$(DEV) setup
 info: ## This checkout's stack: name, URL path, ports
 	$(DEV) info

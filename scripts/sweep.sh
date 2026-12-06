@@ -14,7 +14,7 @@
 # they are dangling (no container uses them) and named by a 64-character hash, so other projects' named volumes
 # are never touched. Exited one-off containers of the garagebooks-dev stacks are removed with their volumes.
 #
-# Environment: SWEEP_BASE (default origin/develop), SWEEP_MIN_AGE_DAYS, SWEEP_NOW (epoch seconds, for tests),
+# Environment: SWEEP_BASE (default origin/main), SWEEP_MIN_AGE_DAYS, SWEEP_NOW (epoch seconds, for tests),
 # SWEEP_DOCKER=0 to skip Docker.
 set -euo pipefail
 
@@ -25,7 +25,7 @@ case "${1:-}" in
     *) echo "usage: scripts/sweep.sh [--apply]" >&2; exit 2 ;;
 esac
 
-base="${SWEEP_BASE:-origin/develop}"
+base="${SWEEP_BASE:-origin/main}"
 min_days="${SWEEP_MIN_AGE_DAYS:-3}"
 now="${SWEEP_NOW:-$(date +%s)}"
 min_age=$((min_days * 86400))
@@ -100,7 +100,7 @@ checked_out="$(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'
 # ---- local branches ----------------------------------------------------------------------------------
 while IFS= read -r b; do
     [ -n "$b" ] || continue
-    case "$b" in develop|main) continue ;; esac
+    case "$b" in main) continue ;; esac
     if printf '%s\n' "$checked_out" | grep -qxF "$b"; then
         say "keep branch $b: checked out in a worktree"
         continue
@@ -124,7 +124,7 @@ else
     while IFS= read -r r; do
         b="${r#origin/}"
         # refs/remotes/origin/HEAD shortens to "origin": it's a pointer, not a branch.
-        case "$b" in origin|HEAD|develop|main|"") continue ;; esac
+        case "$b" in origin|HEAD|main|"") continue ;; esac
         if ! git merge-base --is-ancestor "$r" "$base"; then
             say "keep remote branch $b: commits not on $base"
             continue
