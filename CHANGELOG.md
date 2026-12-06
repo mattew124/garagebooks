@@ -12,8 +12,9 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   the dates cars were bought and sold, asking once for each tag or plate when more than one car was owned), and the account's fees
   and credits come across too. Payments (top-ups) are left out. As with the aCar import, every toll is shown to check,
   correct and untick before anything is saved, and a toll that matches an expense you already have is flagged and
-  left unticked. Tolls from before any car you have are flagged, with a card to make a car for them. Nothing for
-  installers to do. See *Importing tolls from Linkt* in the docs.
+  left unticked. Tolls from before any car you have are flagged, with a card to make a car for them. The app adds its new table
+  itself; installers on the restricted database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first. See
+  *Importing tolls from Linkt* in the docs.
 
 ## 0.6.0-rc1 - 2026-12-05
 
