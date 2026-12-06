@@ -78,7 +78,7 @@ wait_and_deploy() {
         notify error "the edge image of $short did not publish ($conclusion); the dev stack is unchanged"
         return 1
     fi
-    mkdir -p "$(dirname "$lock")"
+    mkdir -p "$(dirname "$lock")" "$(dirname "$state")"
     (
         flock 9
         git -C "$main" fetch -q origin 2>/dev/null || true
