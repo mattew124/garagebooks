@@ -1,5 +1,4 @@
-"""Workflows that act on what is released. The repository's default branch is develop, where pull requests
-merge; a scheduled run checks out the default branch unless told otherwise, so these say main."""
+"""Workflows that act on what is released. A scheduled run checks out the default branch unless told otherwise, so these name main explicitly."""
 
 from pathlib import Path
 
@@ -13,9 +12,9 @@ def checkouts(name):
     return [s for job in jobs.values() for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
 
 
-def test_the_teslamate_check_records_and_tags_from_main_not_develop():
+def test_the_teslamate_check_records_and_tags_from_main():
     """It branches from what it checked out, opens a pull request into main and can tag a candidate: from
-    develop that would carry all its unreleased work into a release."""
+    another branch that would carry its unreleased work into a release."""
     (step,) = checkouts("teslamate-compat.yml")
     assert step["with"]["ref"] == "main"
 

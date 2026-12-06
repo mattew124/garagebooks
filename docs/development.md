@@ -176,11 +176,10 @@ It needs the `gh` CLI and `zstd`. Databases and SARIF results go to `.dev/codeql
 
 ## Branches
 
-`develop` is the default branch. Pull requests go into it, from a branch made from `origin/develop`. The
-main checkout runs `develop` on its dev stack, `/garagebooks-dev/`, and that is where the combined work is tried.
-When `develop` is ready it is merged into `main` in a pull request, and releases are tagged on `main`
-([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)). A fix to a release already out
-goes into `main` and is then merged into `develop`.
+`main` is the default branch. Pull requests go into it, from a branch made from `origin/main`. The
+main checkout runs `main` on its dev stack, `/garagebooks-dev/`, and that is where the combined work is tried.
+Releases are tagged on `main`
+([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)).
 
 ## Dev stack
 
@@ -208,7 +207,7 @@ make reset                    # wipe the test database
 make demo-up                  # second stack of invented data, for screenshots (see below)
 make sample-expenses          # add made-up expenses to try the app with; `make sample-expenses-clear` removes them
 make sample-invoices          # write made-up invoice PDFs into the stack's invoice folder
-make setup                    # in a new worktree: create .venv; again after merging develop (new requirements) or moving the checkout
+make setup                    # in a new worktree: create .venv; again after merging main (new requirements) or moving the checkout
 make down                     # stop the stack, keeping its data
 make logs                     # follow the app's log (and the worker's, with SCHEDULER=worker in dev.env)
 make psql                     # a psql shell on the test database; ARGS='-c "select 1"' runs a statement
@@ -250,8 +249,7 @@ make auto-prune-on     # run prune every hour from cron; `make auto-prune-off` s
 ```
 
 `prune` looks at every dev stack on the machine, not only this checkout's. A worktree's stack (and its
-demo stack) goes once the worktree's last commit has been merged into `origin/develop` (fetched first; `origin/main`
-where there is no `develop`) with a
+demo stack) goes once the worktree's last commit has been merged into `origin/main` (fetched first) with a
 merge commit, as pull requests are here; a squash or rebase merge isn't recognised, and that stack is kept.
 A branch just made from `main`, with nothing on it yet, is not merged. A merged worktree that still has
 uncommitted changes is kept and named in the output. A stack whose checkout has gone (removed with

@@ -98,8 +98,8 @@ Parallel sessions each get a git worktree under `.claude/worktrees/<name>/`, and
 
 1. Start with `make setup` (creates `.venv`), then `make up`.
    `make info` shows this checkout's stack, path and ports.
-2. One feature or fix per worktree, branched from `origin/develop`. Commit on its branch, push it, and open a
-   pull request into `develop` (`gh pr create --base develop`) so CI runs. Merging and releasing happen from
+2. One feature or fix per worktree, branched from `origin/main`. Commit on its branch, push it, and open a
+   pull request into `main` (`gh pr create --base main`) so CI runs. Merging and releasing happen from
    the main checkout.
 3. Anything touching OneDrive needs a real-account run before it's done, and you run it yourself, without
    asking: `make onedrive-link`, then `make test-browser ONEDRIVE=1`. The link loads a saved sign-in from a private file outside
@@ -125,17 +125,14 @@ candidate-to-stable steps are in RELEASING.md.
 
 ## Branches
 
-- `develop` is the default branch: where pull requests merge (`gh pr create` targets it), and what the main checkout and its dev stack (`/garagebooks-dev/`)
-  run: that is the stack the owner tests on (Microsoft sign-in is registered for its address only). A
-  worktree's stack is for its own branch.
-- A fix found while testing `develop` gets its own branch from `origin/develop` and a pull request into
-  `develop`. Never commit fixes on a merge-only branch, and never push to `develop` directly.
-- When `develop` is ready, a pull request from `develop` into `main` (merge commit); releases are tagged on
-  `main` (RELEASING.md). A fix for a release already out: branch from `main`, pull request into `main`, then
-  merge `main` into `develop`.
-- A pull request into `develop` is merged once CI is green and the browser steps it touches have passed (see Tests); the
+- `main` is the default branch: where pull requests merge (`gh pr create` targets it), what releases are tagged on
+  (RELEASING.md), and what the main checkout and its dev stack (`/garagebooks-dev/`) run: that is the stack the
+  owner tests on (Microsoft sign-in is registered for its address only). A worktree's stack is for its own branch.
+- A fix found while testing `main` gets its own branch from `origin/main` and a pull request into `main`.
+  Never push to `main` directly.
+- A pull request is merged once CI is green and the browser steps it touches have passed (see Tests); the
   full stack browser suite runs on the main stack after a batch of merges. Retarget a stacked pull request to
-  `develop` when its base merges.
+  `main` when its base merges.
 
 ## Several branches at once
 
@@ -148,10 +145,10 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   panels as a row below existing ones, and don't move existing panels.
 - A CHANGELOG entry goes at the top of **Unreleased**. Expect to resolve it by hand when branches merge.
 - A branch that depends on another is stacked on it (`gh pr create --base <that branch>`), says so at
-  the top of its pull request, and is retargeted to `develop` when the base merges.
+  the top of its pull request, and is retargeted to `main` when the base merges.
 - Give each `gh pr create` its own body file (`--body-file`) with a unique name: `/tmp/pr_body.md` is
   shared between sessions, and one session's text ended up in another's pull request.
-- To try branches together, merge their pull requests into `develop`. Don't make `integration/*` branches:
+- To try branches together, merge their pull requests into `main`. Don't make `integration/*` branches:
   fixes made on one never reached a pull request.
 
 ## Tests
@@ -179,7 +176,7 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
   - When steps fail, fix them and run `make test-browser FAILED=1`, which reruns only the steps that failed.
     Never rerun the whole suite for one failure. A step that fails once and passes on `--failed` with no
     change is load or timing: say so in the pull request and don't chase it.
-- After merging `develop` into a branch, rerun nothing locally if only the CHANGELOG or docs conflicted: CI
+- After merging `main` into a branch, rerun nothing locally if only the CHANGELOG or docs conflicted: CI
   checks the merge. If code conflicted, run the tests of the files involved.
 - Browser tests: select within one form (`form[action$="/readings"] input[name=date]`), not
   `.car input[name=date]`, because a card holds several forms. Clean up what a test adds in a
