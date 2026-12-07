@@ -87,3 +87,22 @@ def test_resolving_a_sold_cars_repeating_reminder_makes_no_next_one(client, admi
     resp = client.post(f"/reminders/{rid}/resolve", headers=ORIGIN, data={"date": "2025-02-01"})
     assert resp.headers["Location"].endswith("msg=reminder_resolved_sold")
     assert len(stored(admin)) == 1
+
+
+@pytest.mark.parametrize("existing", ["title", "service-item"])
+def test_a_group_skips_a_car_that_already_has_it_and_says_so(client, admin, fleet, existing):  # noqa: F811
+    item = str(admin.execute("SELECT id FROM garagebooks.service_item WHERE name = 'Windscreen wipers'").fetchone()["id"])
+    first = {"title": "wipers"} if existing == "title" else {"title": "Blades", "service_item_id": item}
+    add(client, "2", **first)
+    resp = add(client, "all", service_item_id=item)
+    assert resp.status_code == 303
+    assert [r["car_id"] for r in stored(admin)] == [1, 2, 3]
+    name = admin.execute("SELECT name FROM garagebooks.car WHERE id = 2").fetchone()["name"]
+    assert f"Already there, so not added again: {name}." in client.get(resp.headers["Location"]).data.decode()
+
+
+def test_a_group_that_all_have_it_adds_nothing(client, admin, fleet):  # noqa: F811
+    add(client, "all")
+    resp = add(client, "all")
+    assert resp.status_code == 400 and "already has this reminder" in resp.data.decode()
+    assert len(stored(admin)) == 3
