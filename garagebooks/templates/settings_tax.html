@@ -9,12 +9,16 @@
       its year, and its marginal rate is the bracket's rate plus the levy (2%, 1% when half exempt, none when exempt). It shows what an expense paid from a lease
       package costs after tax. A year left blank uses the latest earlier year's choice (for the income its bracket stands for). Only the bracket is kept, never a
       salary. With no year chosen, no after-tax figure is shown. This is arithmetic on what you choose, not tax advice.</small></p>
-    <div class="table-wrap"><table id="tax-years" class="compact">
-      <thead><tr><th>Income year</th>{% for person, name in tax_people.items() %}<th>{{ name }}: tax bracket</th><th>Medicare levy</th>{% endfor %}</tr></thead>
+    <div id="tax-years" class="stack">
+    {# A table for each person: side by side they are wider than the page. #}
+    {% for person, name in tax_people.items() %}
+    {% if tax_people|length > 1 %}<h3>{{ name }}</h3>{% endif %}{# a phone hides the column headings, which name them too #}
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>Income year</th><th>{{ name }}: tax bracket</th><th>Medicare levy</th></tr></thead>
       <tbody>
       {% for row in tax_rows %}
       <tr data-year="{{ row.year }}"><th scope="row">{{ row.label }}{% if row.table_note %}<br><small>{{ row.table_note }}</small>{% endif %}</th>
-        {% for person in tax_people %}{% set p = row.people[person] %}
+        {% set p = row.people[person] %}
         {% set bname = tax_field(person, row.year, 'bracket') %}{% set mname = tax_field(person, row.year, 'medicare') %}
         {% set chosen = tax_values.get(bname, p.choice.bracket_lower|string if p.choice else '') %}
         {% set status = tax_values.get(mname, p.choice.medicare if p.choice else 'not_exempt') %}
@@ -28,11 +32,12 @@
             {% for key, text in medicare.items() %}<option value="{{ key }}" {{ 'selected' if status == key }}>{{ text }}</option>
             {% endfor %}</select>
           {% if errors.get(mname) %}<span class="error">{{ errors[mname] }}</span>{% endif %}</td>
-        {% endfor %}
       </tr>
       {% endfor %}
       </tbody>
     </table></div>
+    {% endfor %}
+    </div>
     <h3 class="card-title">ATO rate for home charging an electric car</h3>
     <div class="table-wrap"><table id="ev-rates" class="compact">
       <thead><tr><th>FBT year</th><th class="num">Cents per km</th><th>Source</th><th>Last checked</th></tr></thead>
