@@ -33,6 +33,7 @@ MESSAGES = {
     "reminder_deleted": "Reminder deleted.",
     "reminder_resolved": "Reminder resolved.",
     "reminder_resolved_next": "Reminder resolved, and the next one is added.",
+    "reminder_resolved_sold": "Reminder resolved. The car is sold, so no next one was added.",
     "reminder_resolved_exists": "Reminder resolved. The next one already exists, so no other was added.",
     "reminder_resolved_no_odometer": "Reminder resolved. No odometer is known to count the next one from, so it "
                                      "wasn't created: add it yourself.",

@@ -1,12 +1,16 @@
 {% macro bad(e, name) %}{% if e.get(name) %}aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}{% endmacro %}
 {% macro note(e, name) %}{% if e.get(name) %}<span class="error" id="e-{{ name }}">{{ e[name] }}</span>{% endif %}{% endmacro %}
 {# The fields of a reminder, for the add form and the edit page. `v` is what to show, `e` the errors by field. #}
-{% macro fields(v, e, cars, categories, lead_days, lead_km, fixed_car=None, standard=None, odometers=None, today=None, items=None) %}
+{% macro fields(v, e, cars, categories, lead_days, lead_km, fixed_car=None, standard=None, odometers=None, today=None, items=None, groups=None) %}
   {% if not fixed_car %}
   <label for="f-car_id">Car
     <select id="f-car_id" name="car_id" required {{ bad(e, 'car_id') }}>
-      {% if cars|length != 1 %}<option value="">Choose…</option>{% endif %}
-      {% for c in cars %}<option value="{{ c.id }}" data-kind="{{ c.kind }}"{% if odometers and c.id in odometers %} data-odometer="{{ odometers[c.id] }}"{% endif %} {{ 'selected' if v.get('car_id')|string == c.id|string or cars|length == 1 }}>{{ c.name }}</option>{% endfor %}
+      {% set unsold = cars|rejectattr('sold_at')|list %}
+      {% if unsold|length != 1 %}<option value="">Choose…</option>{% endif %}
+      {% for c in unsold %}<option value="{{ c.id }}" data-kind="{{ c.kind }}"{% if odometers and c.id in odometers %} data-odometer="{{ odometers[c.id] }}"{% endif %} {{ 'selected' if v.get('car_id')|string == c.id|string or unsold|length == 1 }}>{{ c.name }}</option>{% endfor %}
+      {% if groups %}<optgroup label="One reminder for each of several cars">
+        {% for value, label, members in groups %}<option value="{{ value }}" data-group data-kind="{{ value[5:] if value.startswith('kind:') else '' }}" {{ 'selected' if v.get('car_id') == value }}>{{ label }} ({{ members|length }})</option>{% endfor %}
+      </optgroup>{% endif %}
     </select>{{ note(e, 'car_id') }}</label>
   {% endif %}
   {% if standard %}

@@ -426,6 +426,7 @@ nav a .count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; bord
 .reminder-actions summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .reminder-actions details[open] { margin-top: .25rem; }
 .reminder-actions form.stack { margin-top: .5rem; }
+.car-reminders h3 { margin: .75rem 0 0; font-size: 1.05rem; }
 .reminder .history { margin-top: .5rem; }
 .reminder .history summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .reminder .history ul { margin: .25rem 0 0; padding-left: 1.25rem; }

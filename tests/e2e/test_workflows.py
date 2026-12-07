@@ -198,3 +198,16 @@ def test_a_map_download_updates_its_own_progress(page, demo, live_server, admin)
     finally:
         admin.execute("DELETE FROM garagebooks.map_download")
         admin.execute("UPDATE garagebooks.car SET vin = NULL, map_check = false, map_details = NULL WHERE id = %s", (car,))
+
+
+def test_add_a_reminder_to_every_car(page, demo, live_server, admin):
+    page.goto(live_server + "/reminders")
+    form = page.locator("#add-reminder")
+    form.locator("input[name=title]").fill("Check tyre pressures")
+    form.locator("input[name=every_months]").fill("1")
+    form.locator("select[name=car_id]").select_option("all")
+    expect(form.locator("input[name=due_date]")).to_have_value("")          # each car's own, worked out on saving
+    form.get_by_role("button", name="Add reminder").click()
+    expect(page.locator(".car-reminders .reminder", has_text="Check tyre pressures").first).to_be_visible()
+    got = admin.execute("SELECT count(DISTINCT car_id) AS n FROM garagebooks.reminder WHERE title = 'Check tyre pressures'").fetchone()["n"]
+    assert got == admin.execute("SELECT count(*) AS n FROM garagebooks.car WHERE sold_at IS NULL").fetchone()["n"]

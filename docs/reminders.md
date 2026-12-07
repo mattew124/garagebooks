@@ -2,7 +2,7 @@
 
 Reminders keep track of what a car needs next: a tyre rotation every 10,000 km, a service every six
 months, the registration. A reminder falls due on a date, on an odometer reading, or on whichever
-comes first. Open **Reminders** in the header to see what is open for all your cars, most urgent first.
+comes first. Open **Reminders** in the header to see what is open, grouped by car: the car with the most urgent one comes first.
 
 ![The Reminders page, with open reminders and the form for a new one](images/reminders-page.png)
 
@@ -15,7 +15,10 @@ short notice when something needs a look. Notifications are a later part of the
 
 ## Adding a reminder
 
-Choose a car and say what it is for. A **Standard reminder** list offers common jobs: engine oil, oil
+Choose a car and say what it is for. With more than one car you can instead choose **all cars of a type** or **all
+cars**: each gets its own reminder, counted from its own last expense and odometer. A group leaves out cars the service
+item doesn't suit (no engine oil for an electric car). A sold car is never added to, and resolving a repeating reminder
+of a sold car adds no next one. A **Standard reminder** list offers common jobs: engine oil, oil
 filter, engine air filter, spark plugs, timing belt, tyre rotation, wheel alignment, cabin air filter,
 brake fluid, brake pads and discs check, coolant, wiper blades, 12 V battery check, scheduled service,
 registration renewal and insurance renewal. Choosing one fills in the title, how often it repeats and the

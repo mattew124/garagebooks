@@ -495,6 +495,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const every = parseFloat(f.elements.every_km.value) || 0;
       const repeating = months > 0 || every > 0;
       document.getElementById("due-legend").textContent = repeating ? "Next due" : "Due (one-off)";
+      // For several cars the server counts each one's own due, so none is filled in here.
+      const car = f.elements.car_id && f.elements.car_id.selectedOptions && f.elements.car_id.selectedOptions[0];
+      if (car && "group" in car.dataset) {
+        ["due_date", "due_km"].forEach((n) => { if (!typedOver.has(n)) f.elements[n].value = ""; });
+        return;
+      }
       const sinceKm = parseFloat(f.elements.last_km.value);
       const base = Number.isFinite(sinceKm) ? sinceKm : kmNow();
       if (!typedOver.has("due_date")) f.elements.due_date.value = months ? plusMonths(f.elements.last_date.value || lastBox.dataset.today, months) : "";
@@ -502,6 +508,11 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     const fetchLast = async () => {
       const car = f.elements.car_id && f.elements.car_id.value;
+      const chosen = f.elements.car_id && f.elements.car_id.selectedOptions && f.elements.car_id.selectedOptions[0];
+      if (chosen && "group" in chosen.dataset) {
+        ["last_date", "last_km"].forEach((n) => { if (!f.elements[n].dataset.typed) f.elements[n].value = ""; });
+        return;
+      }
       if (!car || f.elements.last_date.value && f.elements.last_date.dataset.typed) return;
       const q = new URLSearchParams({ car_id: car });
       if (f.elements.category_id.value) q.set("category_id", f.elements.category_id.value);

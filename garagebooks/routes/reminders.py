@@ -51,7 +51,7 @@ def reminder_form_context(ctx, conn):
     state = ctx.teslamate(conn)
     # Each car's odometer now, so a standard reminder's first due reading can be worked out on the page.
     odometers = {c["id"]: sources.odometer_at(conn, state, c["id"], now) for c in cars}
-    return {"cars": cars, "categories": db.categories(conn), "item_choices": db.service_items(conn), "lead_days": reminders.DEFAULT_LEAD_DAYS,
+    return {"cars": cars, "car_groups": reminders.car_groups(cars), "categories": db.categories(conn), "item_choices": db.service_items(conn), "lead_days": reminders.DEFAULT_LEAD_DAYS,
                 "lead_km": reminders.DEFAULT_LEAD_KM, "standard": reminders.STANDARD,
                 "odometers": {k: v.km for k, v in odometers.items() if v}, "today_iso": now.date().isoformat()}
 
@@ -68,7 +68,7 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         map_cars = checkable_cars(conn)
         downloads = db.map_downloads(conn)
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
-                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices, earlier=earlier,
+                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices, earlier=earlier, grouped=reminders.by_car(items),
                            map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(), card=mapcard.status(maps_dir()) if maps_dir() else {},
                            card_words=mapcard.words, card_helper=bool(maps_dir()) and mapcard.helper_running(maps_dir()),
                            # Not looked at while a download is writing to it: a busy share can be slow to answer.
@@ -246,14 +246,55 @@ def parse_reminder(ctx, car_id=None):
                                           today=now.date(), current_km=reading.km if reading else None)
 
 
+def chosen_cars(conn, choice):
+    """The unsold cars the add form's choice means: one car's id, a type ("kind:BEV") or "all". -> (cars, grouped)."""
+    cars = [c for c in db.cars(conn) if not c["sold_at"]]
+    for value, _, members in reminders.car_groups(cars):
+        if value == choice:
+            return members, True
+    return [c for c in cars if str(c["id"]) == choice], False
+
+
+def parse_for(ctx, conn, car, grouped):
+    """The add form's values for one car. For a group, a last time left empty is that car's own latest expense."""
+    now = datetime.now(ZoneInfo(ctx.tz))
+    form = request.form.to_dict()
+    item_id, category_id = request.form.get("service_item_id", type=int), request.form.get("category_id", type=int)
+    if grouped and not (form.get("last_date") or form.get("last_km")):
+        last = db.last_done(conn, car["id"], category_id, item_id)
+        if last:
+            form["last_date"] = last["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat()
+            form["last_km"] = "" if last["odometer_km"] is None else str(last["odometer_km"])
+    reading = sources.odometer_at(conn, ctx.teslamate(conn), car["id"], now)
+    return validation.parse_reminder_form(form, {car["id"]}, {c["id"] for c in db.categories(conn)}, car["id"],
+                                          {i["id"] for i in db.service_items(conn)},
+                                          today=now.date(), current_km=reading.km if reading else None)
+
+
 @routes.post("/reminders")
 def reminder_add(ctx):
-    values, errors = parse_reminder(ctx)
+    """Add a reminder to a car, or one each to a group of cars. A group leaves out cars the service item doesn't suit;
+    a problem with any car adds none."""
+    errors, added = {}, []
+    with ctx.connect() as conn:
+        cars, grouped = chosen_cars(conn, request.form.get("car_id", ""))
+        if grouped:
+            item = request.form.get("service_item_id", type=int)
+            suits = next((i["applies_to"] for i in db.service_items(conn) if i["id"] == item), "all")
+            cars = [c for c in cars if db.applies(suits, c["kind"])]
+        parsed = []
+        for car in cars:
+            values, wrong = parse_for(ctx, conn, car, grouped)
+            parsed.append(values)
+            for field, message in wrong.items():
+                errors.setdefault(field, f"{car['name']}: {message}" if grouped else message)
+        if not cars:
+            errors["car_id"] = "Choose the car. A sold one can't be added to." if not grouped else "That service item suits none of those cars."
+        if not errors:
+            added = [db.add_reminder(conn, values) for values in parsed]
     if errors:
         return render_reminders(ctx, {"new": errors}, {"new": request.form}, 400)
-    with ctx.connect() as conn:
-        reminder_id = db.add_reminder(conn, values)
-    ctx.log.info("reminder %s added to car %s", reminder_id, values["car_id"])
+    ctx.log.info("%d reminder(s) added", len(added))
     return redirect(url_for("reminders_page", msg="reminder_added"), 303)
 
 
