@@ -13,8 +13,8 @@
 #
 # Exit status: 0 = tested and nothing to change; 1 = the tests failed; 2 = the tests pass but
 # TeslaMate is newer than compat.py records (with --record, also after it has recorded it).
-# --record, after a pass, updates compat.py, the README line and the CHANGELOG (an entry at the top of
-# Unreleased) to VERSION, so only the review and the release are left.
+# --record, after a pass, updates compat.py, the README line and adds a changelog.d/ fragment
+# for VERSION, so only the review and the release are left.
 # --if-new exits 0 at once, running nothing, when VERSION is the release already recorded.
 # =============================================================================
 set -euo pipefail

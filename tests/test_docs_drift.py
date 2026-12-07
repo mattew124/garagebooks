@@ -1,7 +1,7 @@
 """Cheap, deterministic checks that the docs still describe the code.
 
 They catch the mechanical drift (a setting or a dev command nobody wrote down). Whether the prose
-still says the right thing is for the pull-request docs workflow and `/docs-sync`.
+still says the right thing is for the weekly docs workflow and `/docs-sync`.
 """
 import re
 
