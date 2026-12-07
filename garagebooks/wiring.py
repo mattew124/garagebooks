@@ -173,6 +173,8 @@ def setup_onedrive(ctx, transport):
     # The OneDrive folder listing kept in the database, which browsing reads.
     ctx.drive_folders = (drivestore.DriveStore(ctx.connect, ctx.drive, lambda: access_token(ctx))
                          if ctx.drive else None)
+    ctx.mail_folders = (drivestore.MailFolderStore(ctx.connect, ctx.mailbox, lambda: access_token(ctx, mail=True))
+                        if ctx.drive else None)
 
 
 def setup_llm(ctx, transport):

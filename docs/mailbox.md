@@ -25,6 +25,13 @@ encryption key and the registration; connecting OneDrive itself is optional). Th
    are filed in, and press **Use**. Only the emails directly in that folder are read, never its subfolders. The top
    of the mailbox can't be chosen.
 
+   Once one car has a folder, choosing starts one level above it (a car changing its own folder starts one level
+   above that), so folders that sit side by side are a click apart. **Up** goes further.
+
+   So that browsing doesn't wait for Microsoft, the app keeps the names of your mailbox's folders in its database
+   (never anything about your emails). **Disconnect** deletes them. It is brought up to date in the background as
+   you browse, so a folder you have just made in Outlook may take a second look to appear.
+
 A folder of its own for each car works best, with an Outlook rule that files the garage's emails into it (or
 drag them in by hand). GarageBooks can't create the folder, because it only has permission to read.
 

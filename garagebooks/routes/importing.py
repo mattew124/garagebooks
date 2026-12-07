@@ -97,13 +97,32 @@ def car_or_new(ctx, car_id):
     return dict(NEW_CAR) if car_id == 0 else car_or_404(ctx, car_id)
 
 
-def render_browse(ctx, store, car, folder_id, error=None, status=200):
+def start_folder(ctx, store, car_id):
+    """Where choosing a folder starts: one level above this car's folder, or above another car's, as cars'
+    folders usually sit side by side. None (the top) when no car has one there, or it has gone."""
+    with ctx.connect() as conn:
+        if store.kind == "mail":
+            chosen = db.car_mail_folders(conn)
+        else:
+            chosen = {i: f for i, f in db.car_folders(conn).items() if f["backend"] == store.kind}
+    if not chosen:
+        return None
+    folder = chosen.get(car_id) or chosen[min(chosen)]
+    try:
+        return store.browse(folder["folder_id"])[0]["parent_id"]
+    except onedrive.SignInExpired:
+        raise
+    except storage.StorageError as exc:
+        ctx.log.warning("%s folder browse starts at the top: %s", store.kind, exc)
+        return None
+
+
+def render_browse(ctx, store, car, wanted, error=None, status=200):
+    """The folder chooser. `wanted` is a folder's id, "root" for the top, or None when choosing has just started."""
     kind = store.kind
     try:
-        if kind == "mail":
-            here, children = store.folder(folder_id), store.subfolders(folder_id)
-        else:       # no ?folder: browsing has just started, so see what has changed
-            here, children, _ = store.browse(folder_id, fresh=folder_id is None)
+        folder_id = start_folder(ctx, store, car["id"]) if wanted is None else None if wanted == "root" else wanted
+        here, children, _ = store.browse(folder_id, fresh=wanted is None)
     except onedrive.NotConnected:
         return redirect(url_for("storage_page"), 303)
     except onedrive.SignInExpired as exc:

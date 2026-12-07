@@ -126,6 +126,10 @@ class Mailbox:
         return {"id": first["id"], "name": first.get("displayName") or "?", "path": "/" + "/".join(reversed(names)),
                 "parent_id": None if parent == root["id"] else parent, "is_root": False}
 
+    def folder_changes(self, access_token, url):
+        """One page of `mailFolders/delta`. Graph gives 10 folders a page unless asked for more."""
+        return self._get(access_token, url, prefer=f"{IMMUTABLE}, odata.maxpagesize=200")
+
     def subfolders(self, access_token, folder_id=None):
         """Folders directly inside one (the top of the mailbox when None), by name: [{id, name}]."""
         url = (f"{GRAPH}/me/mailFolders/{_id(folder_id or ROOT)}/childFolders"

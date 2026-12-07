@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import pytest
 
 from garagebooks import invoices, notices
+from garagebooks.onedrive import GRAPH
 from tests.test_app import ORIGIN, rows
 from tests.test_onedrive import (CLIENT_ID, FakeMicrosoft, account, an_hour_passes, app_for,  # noqa: F401  (fixtures)
                                  choose_folder, save_credentials, sign_in, start_sign_in)
@@ -80,6 +81,9 @@ class FakeOutlook(FakeMicrosoft):
             return 200, {"displayName": "Test Owner", "mail": "owner@example.com"}
         if path.endswith("/mailFolders/msgfolderroot"):
             return 200, {"id": MAIL_ROOT, "displayName": "Top of Information Store"}
+        if path.endswith("/mailFolders/delta"):
+            return 200, {"value": [{"id": k, "displayName": n, "parentFolderId": p} for k, (n, p) in MAIL_FOLDERS.items()],
+                         "@odata.deltaLink": f"{GRAPH}/me/mailFolders/delta?token=since"}
         m = re.search(r"/mailFolders/([^/]+)/childFolders$", path)
         if m:
             parent = MAIL_ROOT if m.group(1) == "msgfolderroot" else m.group(1)
@@ -237,6 +241,22 @@ def test_browse_mail_folders_and_choose_one(client, ms, admin):
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.car_folder").fetchone()["n"] == 0, \
         "a mailbox folder is where invoices come from, not where they are kept"
     assert "/Inbox/Test car invoices" in client.get("/storage").data.decode()
+
+
+def test_mail_folders_are_browsed_from_the_stored_listing(client, ms, admin):
+    save_credentials(client)
+    connect_mailbox(client, ms)
+    client.get("/mail/browse/1")                                    # the first browse lists the whole mailbox
+    ms.calls.clear()
+    page = client.get("/mail/browse/1?folder=CARMAIL").data.decode()
+    assert "<code>/Inbox/Test car invoices</code>" in page and ms.calls == []
+    client.post("/mail/disconnect", headers=ORIGIN)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.mail_folder").fetchone()["n"] == 0
+
+
+def test_the_mail_chooser_starts_one_level_above_a_cars_folder(mailbox):
+    page = mailbox.get("/mail/browse/0").data.decode()
+    assert "<code>/Inbox</code>" in page and "Test car invoices" in page and "folder=" in page
 
 
 def test_the_top_of_the_mailbox_cant_be_chosen(client, ms, admin):

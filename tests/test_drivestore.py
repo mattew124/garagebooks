@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from garagebooks import db, drivestore, onedrive
+from garagebooks import db, drivestore, onedrive, outlook
 from tests.test_onedrive import KEY
 
 
@@ -216,3 +216,42 @@ def test_connecting_gives_up_quickly_and_reading_still_has_a_minute(monkeypatch)
     c.connect()
     assert seen == {"connect": onedrive.CONNECT_TIMEOUT, "read": 60}
     assert onedrive.CONNECT_TIMEOUT <= 5
+
+
+class WholeMailbox:
+    """Graph's delta for mail folders: every folder at any depth, flat, without the top of the mailbox."""
+
+    def __init__(self):
+        self.asked, self.changes = [], []
+
+    def __call__(self, method, url, data=None, headers=None, raw=False):
+        self.asked.append(url)
+        if "msgfolderroot" in url:
+            return 200, {"id": "ROOT", "displayName": "Top of Information Store"}
+        link = f"{onedrive.GRAPH}/me/mailFolders/delta?token=since"
+        if "token=since" in url:
+            changed, self.changes = self.changes, []
+            return 200, {"value": changed, "@odata.deltaLink": link}
+        return 200, {"value": [{"id": "CAR", "displayName": "Car", "parentFolderId": "IN"},
+                               {"id": "IN", "displayName": "Inbox", "parentFolderId": "ROOT"}], "@odata.deltaLink": link}
+
+
+def test_the_mailbox_listing_follows_renames_and_removals(connect, admin):
+    with connect() as conn:
+        db.save_onedrive_account(conn, mail_refresh_token="m")
+    graph = WholeMailbox()
+    mail = drivestore.MailFolderStore(connect, outlook.Mailbox(onedrive.OneDrive(KEY, graph)), lambda: "AT-1",
+                                      start=lambda work: work())
+    try:
+        mail.sync()
+        assert mail.browse(None)[0] == {"id": "ROOT", "name": "Mailbox", "path": "/", "parent_id": None, "is_root": True}
+        assert mail.browse("CAR")[0]["path"] == "/Inbox/Car"
+        graph.changes = [{"id": "IN", "displayName": "Post"}]          # only what changed need be given
+        mail.sync()
+        assert mail.browse("CAR")[0]["path"] == "/Post/Car"
+        graph.changes = [{"id": "CAR", "@removed": {"reason": "deleted"}}]
+        mail.sync()
+        assert mail.browse("IN")[1] == [] and mail.browse("CAR") is None
+    finally:
+        admin.execute("DELETE FROM garagebooks.mail_folder")
+        admin.execute("DELETE FROM garagebooks.mail_folder_sync")

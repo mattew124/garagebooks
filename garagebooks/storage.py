@@ -100,8 +100,17 @@ class MailStore:
     ref_field = "invoice_url"
     _CALLS = ("folder", "subfolders", "pdfs", "download", "message", "attachment_name")
 
-    def __init__(self, mailbox, access_token):
+    def __init__(self, mailbox, access_token, folders=None):
         self.mailbox, self._access_token, self._token = mailbox, access_token, None
+        self.folders = folders       # drivestore.MailFolderStore: the folders kept in the database
+
+    def browse(self, folder_id=None, fresh=False):
+        """(folder, subfolders, []) for someone clicking through folders: from the listing in the database when
+        it has the folder, and otherwise from Graph."""
+        if self._token is None:
+            self._token = self._access_token()     # first: a lost sign-in must not be answered from the listing
+        return self.folders.browse(folder_id, fresh) or (
+            self.mailbox.folder(self._token, folder_id), self.mailbox.subfolders(self._token, folder_id), [])
 
     def __getattr__(self, name):
         if name not in self._CALLS:

@@ -92,6 +92,7 @@ def onedrive_credentials(ctx):
     with ctx.connect() as conn:
         # A new registration can't use the old one's sign-in.
         drivestore.wipe(conn)
+        drivestore.MailFolderStore.wipe(conn)
         db.save_onedrive_account(conn, client_secret=ctx.drive.encrypt(secret), refresh_token=None,
                                  account=None, auth_state=None, auth_expires_at=None,
                                  signin_lost_at=None, signin_checked_at=None, mail_refresh_token=None,
@@ -173,8 +174,10 @@ def microsoft_callback(ctx):
         db.save_onedrive_account(conn, **{f"{p}refresh_token": ctx.drive.encrypt(tokens["refresh_token"]),
                                           f"{p}account": name, f"{p}signin_lost_at": None,
                                           f"{p}signin_checked_at": None,
-                                          **({} if mail else {"signed_in_at": datetime.now(timezone.utc)})})
-        if not mail:
+                                          f"{p}signed_in_at": datetime.now(timezone.utc)})
+        if mail:
+            drivestore.MailFolderStore.wipe(conn)
+        else:
             drivestore.wipe(conn)
     ctx.log.info("%s connected", what)
     resp = redirect(url_for("storage_page", msg="mail_connected" if mail else "connected"), 303)
@@ -199,5 +202,6 @@ def mail_disconnect(ctx):
     with ctx.connect() as conn:
         db.save_onedrive_account(conn, mail_refresh_token=None, mail_account=None, mail_signin_lost_at=None,
                                  mail_signin_checked_at=None)
+        drivestore.MailFolderStore.wipe(conn)
     ctx.log.info("mailbox disconnected")
     return redirect(url_for("storage_page", msg="mail_disconnected"), 303)

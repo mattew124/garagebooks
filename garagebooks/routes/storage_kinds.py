@@ -52,7 +52,7 @@ def new_folder(ctx, kind, car_id):
         return redirect(url_for("storage_page"), 303)
     except (ValueError, storage.StorageError) as exc:
         said = exc.user_message if isinstance(exc, storage.StorageError) else str(exc)   # or the name's ValueError
-        return render_browse(ctx, store, car, parent_id, error=said, status=400)
+        return render_browse(ctx, store, car, parent_id or "root", error=said, status=400)
     if kind == "onedrive":
         ctx.drive_folders.add_folder(created)
     return redirect(url_for(f"{kind}_browse", car_id=car_id, folder=created["id"]), 303)
