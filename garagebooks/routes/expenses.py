@@ -134,7 +134,8 @@ def parse(ctx, form, check_duplicates=False, stored=None):
         return values, errors
     upload = request.files.get("invoice_file")
     try:
-        pdf = validation.parse_invoice_upload(upload and upload.filename, upload.read() if upload else b"")
+        pdf = validation.parse_invoice_upload(upload and upload.filename, upload.read() if upload else b"",
+                                              tidy=not request.form.get("photo_as_taken"))
     except ValueError as exc:
         errors["invoice_file"] = str(exc)
         return values, errors

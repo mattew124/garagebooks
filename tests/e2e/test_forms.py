@@ -5,9 +5,11 @@ demo data (tests/e2e/seed.py) or a bare database, so the stack isn't needed. Eve
 again in a `finally`, and `admin` starts every test from a clean slate too.
 """
 
+import io
 import re
 
 import pytest
+from PIL import Image
 from playwright.sync_api import expect
 
 from tests.e2e.conftest import expect_layout
@@ -370,3 +372,30 @@ def test_fill_from_teslamate_is_only_visible_for_a_teslamate_car(page, admin, de
         expect(page.locator("#fill-odometer")).to_be_visible()
     finally:
         admin.execute("UPDATE garagebooks.car SET teslamate_car_id = NULL WHERE name = 'Demo Model 3'")
+
+
+def test_a_photo_is_shown_as_the_page_it_will_be_saved_as(shop):
+    page = shop
+    picture = io.BytesIO()
+    Image.new("RGB", (60, 90), "white").save(picture, "JPEG")
+    page.goto(page.base + "/new")
+    expect(page.locator("#photo-take")).to_be_hidden()          # a computer with a mouse has no camera button
+    expect(page.locator("#photo-preview")).to_be_hidden()
+    page.set_input_files("#invoice-file", files=[{"name": "IMG_0001.jpg", "mimeType": "image/jpeg", "buffer": picture.getvalue()}])
+    expect(page.locator("#photo-preview img")).to_be_visible()
+    with page.expect_response("**/api/prefill") as again:        # ticking it reads the photo again, as taken
+        page.check("input[name=photo_as_taken]")
+    assert again.value.json()["preview"].startswith("data:image/jpeg;base64,")
+    expect(page.locator("#photo-preview img")).to_be_visible()
+
+
+def test_a_touch_screen_has_a_camera_button(invoice_folder, browser, demo, live_server):
+    context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+    try:
+        page = context.new_page()
+        page.goto(live_server + "/new")
+        with page.expect_file_chooser() as chooser:
+            page.click("#photo-take")
+        assert chooser.value.element.get_attribute("capture") == "environment"
+    finally:
+        context.close()

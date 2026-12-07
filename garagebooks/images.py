@@ -1,5 +1,7 @@
 """A photo of an invoice (JPEG, PNG, WebP or HEIC, as a phone takes it) as a one-page PDF.
 
+The Add form's photo is first tidied (`_tidy`): cut to the paper, straightened and turned the right way up.
+
 Done once, at upload, by `validation.parse_invoice_upload`: from there on the invoice is a PDF, so storage,
 OneDrive and the reading of it never meet an image. The kind is told by the file's first bytes, never its name
 or the browser's content type. Pillow's limit on a picture's size stays on.
@@ -10,6 +12,8 @@ import warnings
 import img2pdf
 import pillow_heif
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from . import invoices, pagetidy
 
 pillow_heif.register_heif_opener()
 
@@ -37,17 +41,23 @@ def kind_of(data):
     return None
 
 
-def to_pdf(data):
-    """-> a one-page PDF of the picture, sized as A4 and turned upright as the camera says. A JPEG or a PNG
-    that needs nothing done is embedded as it is, not encoded again. Raises ImageRefused."""
+def to_pdf(data, tidy=True):
+    """-> a one-page PDF of the picture, sized as A4 and turned upright as the camera says, and with `tidy`
+    cut to the paper, straightened and turned as its text reads. A JPEG or a PNG that needs nothing done is
+    embedded as it is, not encoded again. Raises ImageRefused."""
     kind = kind_of(data)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data), formats=[_PILLOW_FORMAT[kind]]) as picture:
                 picture.load()
-                embedded = _as_embedded(data, kind, picture)
-                width, height = _size(picture)
+                tidied = _tidy(picture) if tidy else None
+                if tidied is None:
+                    embedded = _as_embedded(data, kind, picture)
+                    width, height = _size(picture)
+                else:
+                    embedded = _as_jpeg(tidied)
+                    width, height = tidied.size
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise ImageRefused("That photo is too large (too many pixels). Choose a smaller one.") from None
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
@@ -72,10 +82,33 @@ def _as_embedded(data, kind, picture):
     upright = picture.getexif().get(_ORIENTATION, 1) == 1
     if upright and kind in ("jpeg", "png") and picture.mode in ("RGB", "L"):
         return data
-    flat = _on_white(ImageOps.exif_transpose(picture))
+    return _as_jpeg(_on_white(ImageOps.exif_transpose(picture)))
+
+
+def _as_jpeg(picture):
     out = io.BytesIO()
-    flat.save(out, "JPEG", quality=JPEG_QUALITY)
+    picture.save(out, "JPEG", quality=JPEG_QUALITY)
     return out.getvalue()
+
+
+def _tidy(picture):
+    """-> the page cut out, straightened and turned the right way, or None when it needs none of that."""
+    page = _on_white(ImageOps.exif_transpose(picture))
+    box = pagetidy.paper_box(page)
+    # Turned before it is straightened: the lines of text can only be measured once they run across the page.
+    turn = invoices.page_turn(page.crop(box) if box else page)
+    if turn is not None:
+        page = page.transpose(turn)
+        box = pagetidy.paper_box(page)
+    angle = pagetidy.skew(page.crop(box) if box else page)
+    if angle:
+        # The whole photo is turned, then the paper found again, so no wedge of table is left in the corners.
+        page = page.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True,
+                           fillcolor="black" if box else "white")
+        box = pagetidy.paper_box(page)
+    if box:
+        page = page.crop(box)
+    return page if box or angle or turn is not None else None
 
 
 def _on_white(picture):
