@@ -63,3 +63,25 @@ def test_an_open_reminder_lists_every_time_it_was_done_before(client, admin, ute
     assert shown.index("06 Feb 2026") < shown.index("05 Jan 2026") < shown.index("01 Dec 2025")
     assert "01 Nov 2025" not in shown and "without an expense" in shown
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 0
+
+
+def test_earlier_expenses_for_the_item_are_times_it_was_done(client, admin, ute):  # noqa: F811
+    first, item = service_expense(admin, "Engine oil", "2024-03-10 12:00+10", 30000)
+    service_expense(admin, "Engine oil", "2025-03-10 12:00+10", 40000)
+    service_expense(admin, "Brakes", "2025-04-10 12:00+10", 41000)          # another item: not it
+    service_expense(admin, "Engine oil", "2025-05-10 12:00+10", 42000, car=1)
+    client.post("/reminders", headers=ORIGIN, data={"car_id": "2", "title": "Oil change", "service_item_id": str(item),
+                                                    "every_months": "12"})
+    # One of those expenses also resolved an earlier reminder: listed once.
+    admin.execute("INSERT INTO garagebooks.reminder (car_id, title, due_date, resolved_at, resolved_expense_id) "
+                  "VALUES (2, 'Oil change', '2024-03-01', '2024-03-10 12:00+10', %s)", (first,))
+    shown = history_of(client.get("/reminders").data.decode(), "Oil change")
+    assert "Done 2 times" in shown
+    assert shown.index("10 Mar 2025") < shown.index("10 Mar 2024")
+    assert "10 Apr 2025" not in shown and "10 May 2025" not in shown
+
+
+def test_suggestions_come_before_the_open_reminders(client, admin, ute):  # noqa: F811
+    service_expense(admin, "Engine oil")
+    page = client.get("/reminders").data.decode()
+    assert page.index('id="suggested"') < page.index('id="open-heading"')

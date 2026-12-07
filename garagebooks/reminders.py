@@ -225,10 +225,11 @@ def suggested_reminder(suggestion, lead_days=DEFAULT_LEAD_DAYS, lead_km=DEFAULT_
 
 # ---- done before ---------------------------------------------------------------------------
 
-def occurrences(open_ones, resolved, previous):
-    """{open reminder id: the resolved rows that were earlier times of it, in the order of `resolved`}: those it
-    followed on from (`previous`, {id: previous id}, which holds through a rename), and the same car's with the
-    same title (one that was deleted and added again)."""
+def occurrences(conn, open_ones):
+    """{open reminder id: the earlier times it was done, newest first}: the resolved reminders it followed on from
+    (which holds through a rename), the same car's with the same title (one deleted and added again), and the car's
+    expenses for its service item or category that none of those already names."""
+    resolved, previous = db.resolved_reminders(conn)[0], db.previous_reminder_ids(conn)
     out = {}
     for item in open_ones:
         if item["reminder_id"] is None:
@@ -238,8 +239,12 @@ def occurrences(open_ones, resolved, previous):
             chain.add(at)
             at = previous.get(at)
         title = item["title"].casefold()
-        out[item["reminder_id"]] = [r for r in resolved
-                                    if r["id"] in chain or (r["car_id"] == item["car_id"] and r["title"].casefold() == title)]
+        done = [r for r in resolved
+                if r["id"] in chain or (r["car_id"] == item["car_id"] and r["title"].casefold() == title)]
+        named = {r["resolved_expense_id"] for r in done}
+        done += [e for e in db.done_expenses(conn, item["car_id"], item["category_id"], item["service_item_id"])
+                 if e["id"] not in named]
+        out[item["reminder_id"]] = sorted(done, key=lambda r: r["resolved_at"], reverse=True)
     return out
 
 

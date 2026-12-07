@@ -17,6 +17,7 @@ GarageBooks can push a notice to your phone when something needs you. You give i
 | **Emails waiting to import** | When the `mail` job finds emails in a car's [mailbox folder](mailbox.md) that are not yet imported or skipped. | Once for each newest email: a new one arriving is told again. |
 | **Mailbox sign-in lost** | When Microsoft no longer accepts the saved mailbox sign-in. | Once each time it is lost. |
 | **TeslaMate is newer than tested** | Only if you tick the box under Settings → Notifications (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
+| **Map downloaded** | When a [map download](reminders.md#copying-to-an-sd-card-on-the-server) finishes. With the app's address set in Settings, the notice opens the Reminders page (ntfy shows a **Copy to SD card** button; other services add the link to the message). | Once for each download. |
 
 Each notice names the car, the reminder and what it is due on. A reminder with an odometer reading that
 isn't known (TeslaMate absent or held back, and no reading entered by hand) is told on its date alone:
@@ -42,37 +43,50 @@ Connecting again clears it.
 
 ## Setting it up
 
-Open **Settings → Notifications**, enter the address, choose the format and press **Save
+Open **Settings → Notifications**, choose the format, fill in its boxes and press **Save
 notifications**. Then press **Send a test notice** to check it arrives.
 
 <!-- screenshot: settings-notifications - The Notifications page of Settings, with an address saved and the test notice sent -->
 
-!!! warning "The address is a secret"
-    For most of these services the address is the only thing protecting your notices: anyone who has an
-    ntfy topic name can read it and post to it, and anyone who has a webhook id can trigger it. So
-    GarageBooks treats it like a password. The field is a password field, the saved address is never
-    shown back (only its host, so you know which one is set), and it is never written to the log, the
-    change history or an error message. To change it, enter a new one; to remove it, tick **Remove the
-    saved address**. A blank box keeps the one saved.
+!!! warning "The topic and the token are secrets"
+    On an open server, anyone who has an ntfy topic name can read it and post to it, and anyone who has a
+    webhook id can trigger it. You can see what you type, but once saved only the server's host is shown,
+    and the address is never written to the log, the change history or an error message. A blank box keeps
+    what is saved; **Remove the saved address and token** clears it.
 
-    Pick a hard-to-guess topic or webhook id, and back the address up with your other secrets: it is
-    stored in the `garagebooks` schema, unencrypted, so a database backup holds it.
+    The address is stored in the `garagebooks` schema, unencrypted, so a database backup holds it. The
+    access token is encrypted with `GARAGEBOOKS_ENCRYPTION_KEY` (the [OneDrive](onedrive.md) key), which
+    must be set to save one, and be the same for the worker container.
 
 The address must start with `http://` or `https://`. Because you choose it, and the app is only
 reachable by you, an address on your own network (a self-hosted ntfy) works. Redirects are not followed:
-use the final address. A login can go in the address (`https://name:password@ntfy.example/topic`) and is
-sent as Basic authentication.
+use the final address.
 
 ### ntfy
 
-Format: **ntfy**. The address is the topic's, on ntfy.sh or your own server.
+Format: **ntfy**.
 
-```text
-https://ntfy.example/your-topic
-```
+- **ntfy server**: ntfy.sh or your own, such as `https://ntfy.example`.
+- **Topic**: letters, digits, `_` and `-`, such as `garagebooks`. On a public server pick one that is hard
+  to guess.
+- **Access token**: needed if your server denies anonymous publishing. It is sent as a Bearer token. A
+  token for a user who may only write to this one topic is the safest.
 
-The message is sent as plain text, with the title and an emoji tag as ntfy headers. A title with
-characters outside plain ASCII (a car called "Zoë's") is encoded as ntfy documents.
+ntfy makes a topic the first time something is published to it. **Save and create topic** saves the three
+and publishes that first message; then subscribe to the topic in the ntfy app. Changing the server drops
+the saved token, so it is never sent anywhere new.
+
+Each notice has a priority and emoji tag by how urgent it is:
+
+| Level | ntfy priority | Tag | Notices |
+|---|---|---|---|
+| Information | `min` | ✅ `white_check_mark` | Emails waiting to import |
+| Warning | `default` | ⚠️ `warning` | Due soon, client secret expiring, TeslaMate newer than tested |
+| Error | `high` | 🚨 `rotating_light` | Overdue, client secret expired, a sign-in lost |
+
+A scheduled notice that finds the server unreachable or failing is tried three times, two seconds apart,
+and again on the next pass. A title with characters outside plain ASCII (a car called "Zoë's") is encoded
+as ntfy documents.
 
 ### An Apprise API
 
@@ -113,3 +127,4 @@ With `SCHEDULER=off` no notices are sent.
 
 The app adds the table and columns it needs itself. If you use the restricted database role
 (`scripts/provision-db.sh`), run that script again so the role can use the new `notification` table.
+(The `notify_token` column needs nothing more: the role already has the `setting` table.)

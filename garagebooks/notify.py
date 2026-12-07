@@ -15,9 +15,12 @@ import base64
 import json
 import logging
 import re
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit, urlunsplit
+
+from cryptography.fernet import InvalidToken
 
 from .jobs import JobError
 
@@ -26,6 +29,10 @@ log = logging.getLogger("garagebooks.notify")
 FORMATS = {"ntfy": "ntfy", "json": "JSON (Apprise API, Home Assistant)"}
 TIMEOUT_SECONDS = 10
 READ_CAP = 1024              # of the answer: enough to finish the exchange, never kept or shown
+ATTEMPTS = 3                 # for a scheduled notice: a server restarting or a blip is tried again
+RETRY_SECONDS = 2
+# What a notice's level means to ntfy: (priority, tag).
+LEVELS = {"info": ("min", "white_check_mark"), "warn": ("default", "warning"), "error": ("high", "rotating_light")}
 
 
 def host_of(url):
@@ -68,10 +75,20 @@ def _tag(tag):
     return re.sub(r"[^a-z0-9_+-]", "", str(tag).lower())
 
 
-def send(url, fmt, title, message, tags=(), fetch=None):
-    """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests.
-    Raises jobs.JobError, in words for the owner, when it didn't arrive."""
-    fetch = fetch or _post
+def open_token(box, stored):
+    """The saved (encrypted) access token as text, or None when there is none."""
+    if not stored:
+        return None
+    try:
+        if box is not None:
+            return box.decrypt(stored.encode()).decode()
+    except InvalidToken:
+        pass
+    raise JobError("The saved access token can't be read: check GARAGEBOOKS_ENCRYPTION_KEY, or enter the token again.")
+
+
+def _request(url, fmt, title, message, tags, priority, token, link):
+    """-> (url, headers, body) for one notice."""
     try:
         parts = urlsplit(url or "")
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -83,25 +100,54 @@ def send(url, fmt, title, message, tags=(), fetch=None):
             url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
     except ValueError:
         raise JobError("The notification address is not a full http:// or https:// address.") from None
-    title, message = str(title), str(message)
     if fmt == "json":
+        if link:
+            message = f"{message}\n{link[1]}"
         headers["Content-Type"] = "application/json"
-        body = json.dumps({"title": title, "message": message, "body": message}).encode()
-    else:
-        headers["Content-Type"] = "text/plain; charset=utf-8"
-        headers["Title"] = _header_text(title)
-        clean = [t for t in (_tag(t) for t in tags) if t]
-        if clean:
-            headers["Tags"] = ",".join(clean)
-        body = message.encode()
+        return url, headers, json.dumps({"title": title, "message": message, "body": message}).encode()
+    headers["Content-Type"] = "text/plain; charset=utf-8"
+    headers["Title"] = _header_text(title)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if priority:
+        headers["Priority"] = priority
+    clean = [t for t in (_tag(t) for t in tags) if t]
+    if clean:
+        headers["Tags"] = ",".join(clean)
+    if link:       # a comma or semicolon would be read as the next part of the action
+        address = _header_text(link[1]).replace(",", "%2C").replace(";", "%3B")
+        headers["Click"] = address
+        headers["Actions"] = f"view, {link[0]}, {address}"
+    return url, headers, message.encode()
+
+
+def _failure(status):
+    hint = ""
+    if status in (401, 403):
+        hint = " (check the access token, and that it may publish to this topic)"
+    elif 300 <= status < 400:
+        hint = " (a redirect: use the address it redirects to)"
+    return f"The notification service answered HTTP {status}{hint}."
+
+
+def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None):
+    """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests. Nothing
+    answering, or a server error, is tried `attempts` times; a refusal is not.
+    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere.
+    Raises jobs.JobError, in words for the owner, when it didn't arrive."""
+    fetch = fetch or _post
+    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, link)
     host = host_of(url)
-    try:
-        status = fetch(url, headers, body)
-    except (OSError, ValueError):       # an error's text can hold the address: say only that it failed
-        log.warning("notice to %s: could not be reached", host)
-        raise JobError("The notification service could not be reached.") from None
-    if not 200 <= status < 300:
-        log.warning("notice to %s: answered HTTP %s", host, status)
-        raise JobError(f"The notification service answered HTTP {status}"
-                       + (" (a redirect: use the address it redirects to)" if 300 <= status < 400 else "") + ".")
-    log.info("notice sent to %s", host)
+    for attempt in range(1, attempts + 1):
+        try:
+            status = fetch(url, headers, body)
+        except (OSError, ValueError):       # an error's text can hold the address: say only that it failed
+            status = None
+        if status is not None and 200 <= status < 300:
+            log.info("notice sent to %s", host)
+            return
+        log.warning("notice to %s: %s", host, "could not be reached" if status is None else f"answered HTTP {status}")
+        if attempt == attempts or (status is not None and status < 500):
+            break
+        time.sleep(RETRY_SECONDS)
+    raise JobError("The notification service could not be reached." if status is None else _failure(status)) from None

@@ -1,0 +1,131 @@
+"""scripts/map_card.py, the host's helper that unzips a downloaded map onto an SD card, and the app's side of it:
+the request it leaves in the maps folder, what it shows, and the notification when a download finishes."""
+
+import contextlib
+import importlib.util
+import json
+from types import SimpleNamespace
+
+import pytest
+from cryptography.fernet import Fernet
+
+from garagebooks import mapcard, mapdownload, notify
+from garagebooks.routes import reminders
+from tests.test_dev_stack import ROOT
+from tests.test_mapdownload import NAME, Server, folder  # noqa: F401
+from tests.test_mapupdates import page, setup, switch  # noqa: F401
+from tests.test_notifications import Sender
+from tests.test_reminders import ORIGIN, connect
+
+spec = importlib.util.spec_from_file_location("map_card", ROOT / "scripts" / "map_card.py")
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+
+
+def beat(folder):
+    (folder / mapcard.DIR).mkdir(exist_ok=True)
+    (folder / mapcard.DIR / "helper").touch()
+
+
+def disk(name, tran="usb", rm=True, fstype="vfat"):
+    return {"path": f"/dev/{name}", "type": "disk", "tran": tran, "rm": rm, "fstype": None,
+            "children": [{"path": f"/dev/{name}1", "type": "part", "tran": None, "rm": rm, "fstype": fstype}]}
+
+
+@pytest.mark.parametrize("disks,found", [([disk("sdb")], ["/dev/sdb1"]), ([disk("sda", tran="sata", rm=False)], []),
+                                         ([disk("sdb", rm=False)], []), ([disk("sdb", fstype="ext4")], []),
+                                         ([disk("sdb"), disk("sdc")], ["/dev/sdb1", "/dev/sdc1"])],
+                         ids=["a card", "the system disk", "a fixed usb drive", "not FAT", "two cards"])
+def test_only_a_removable_usb_fat_volume_counts_as_a_card(disks, found):
+    assert helper.cards(disks) == found
+
+
+@pytest.mark.parametrize("held,ok", [([], True), (["System Volume Information", ".Trashes"], True),
+                                     (["Mib1", "Mib2", "metainfo2.txt"], True), (["DCIM"], False)],
+                         ids=["empty", "system folders", "an older map", "photos"])
+def test_a_card_with_other_things_on_it_is_not_written(tmp_path, held, ok):
+    for name in held:
+        (tmp_path / name).mkdir()
+    assert (helper.card_problem(tmp_path, needed=1) is None) is ok
+
+
+def test_the_helper_waits_for_a_card_then_copies_and_clears_the_request(folder, tmp_path_factory):  # noqa: F811
+    card = tmp_path_factory.mktemp("card")
+    (folder / NAME).write_bytes(b"zip")
+    mapcard.request(folder, NAME)
+    present = []
+    copied = []
+
+    def step():
+        helper.step(folder, find=lambda: present, mounted=lambda _device: contextlib.nullcontext(card), size=lambda z: 1,
+                    extract=lambda z, to, progress: copied.append((z.name, to)))
+        return mapcard.status(folder)
+
+    assert step()["state"] == "waiting" and copied == []
+    present.append("/dev/sdb1")
+    assert step()["state"] == "done"
+    assert copied == [(NAME, card)]
+    assert step()["state"] == "done" and len(copied) == 1      # asked once, copied once
+
+
+@pytest.mark.parametrize("asked", ["../etc/passwd", "gone.zip"])
+def test_the_helper_copies_only_a_zip_that_is_in_the_folder(folder, asked):  # noqa: F811
+    (folder / mapcard.DIR).mkdir()
+    (folder / mapcard.DIR / "request").write_text(asked)
+    helper.step(folder, find=lambda: pytest.fail("looked for a card"))
+    assert mapcard.status(folder)["state"] == "failed"
+
+
+def test_a_link_in_the_notice_is_a_button_for_ntfy():
+    sent = []
+    notify.send("https://ntfy.example/t", "ntfy", "T", "M", link=("Copy to SD card", "https://x.example/reminders#map-updates"),
+                fetch=lambda url, headers, body: sent.append(headers) or 200)
+    assert sent[0]["Actions"] == "view, Copy to SD card, https://x.example/reminders#map-updates"
+
+
+def test_the_button_appears_once_the_helper_runs_and_leaves_it_a_request(setup, folder, monkeypatch):  # noqa: F811
+    client, db_url, car_id, portal = setup
+    monkeypatch.setenv("MAPS_DIR", str(folder))
+    portal.pages = [page(("MRM 2030", "45/2030"))]
+    switch(client, car_id)
+    (folder / NAME).write_bytes(b"zip")
+    with connect(db_url) as conn:
+        conn.execute("INSERT INTO garagebooks.map_download (file, state) VALUES (%s, 'done')", (NAME,))
+    assert "Copy to SD card" not in client.get("/reminders").get_data(as_text=True)
+    beat(folder)
+    assert "Copy to SD card" in client.get("/reminders").get_data(as_text=True)
+    assert client.post(f"/reminders/maps/{car_id}/card", data={"file": NAME}, headers=ORIGIN).status_code == 303
+    assert (folder / mapcard.DIR / "request").read_text() == NAME
+    assert client.get(f"/reminders/maps/card?file={NAME}").get_json() == {"state": "running", "text": "Waiting for the SD card"}
+    (folder / mapcard.DIR / "status.json").write_text(json.dumps({"file": NAME, "state": "done"}))
+    assert "safe to remove" in client.get("/reminders").get_data(as_text=True)
+
+
+def test_a_finished_download_sends_a_notice_with_the_way_to_copy_it(setup, folder, monkeypatch):  # noqa: F811
+    client, db_url, car_id, portal = setup
+    sent = []
+    monkeypatch.setattr(notify, "_post", lambda url, headers, body: sent.append(headers) or 200)
+    monkeypatch.setenv("MAPS_DIR", str(folder))
+    monkeypatch.setattr(mapdownload, "http_range", Server())
+    monkeypatch.setattr(mapdownload, "start_thread", lambda work: work())
+    with connect(db_url) as conn:
+        conn.execute("UPDATE garagebooks.setting SET notify_url = 'https://ntfy.example/t', app_url = 'https://x.example/gb'")
+    portal.pages = [page(("MRM 2030", "45/2030"))]
+    switch(client, car_id)
+    client.post(f"/reminders/maps/{car_id}/download", data={"file": NAME}, headers=ORIGIN)
+    assert [h["Click"] for h in sent] == ["https://x.example/gb/reminders#map-updates"]
+
+
+def test_the_downloaded_notice_carries_the_access_token(setup):  # noqa: F811
+    db_url = setup[1]
+    box, sender = Fernet(Fernet.generate_key()), Sender()
+    with connect(db_url) as conn:
+        conn.execute("UPDATE garagebooks.setting SET notify_url = 'https://ntfy.example/t', notify_token = %s",
+                     (box.encrypt(b"tk_invented").decode(),))
+    ctx = SimpleNamespace(connect=lambda: connect(db_url), send_notice=sender, secret_box=box)
+    try:
+        reminders.tell_downloaded(ctx, NAME)
+    finally:
+        with connect(db_url) as conn:
+            conn.execute("UPDATE garagebooks.setting SET notify_url = NULL, notify_token = NULL")
+    assert [(s["title"], s["token"], s["priority"]) for s in sender.sent] == [("Map downloaded", "tk_invented", "default")]

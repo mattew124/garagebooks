@@ -616,3 +616,7 @@ a.plain-link:hover { text-decoration: underline; }
 #photo-preview { margin: .5rem 0; display: grid; gap: .4rem; justify-items: start; }
 #photo-preview[hidden], #photo-take[hidden] { display: none; }
 #photo-preview img { max-width: 100%; max-height: 28rem; border: 1px solid var(--accent); border-radius: var(--r-small); }
+
+/* Notifications: only the chosen format's boxes. */
+form:has(select[name=notify_format] option[value=ntfy]:checked) .json-only,
+form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { display: none; }

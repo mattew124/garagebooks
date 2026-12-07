@@ -1490,7 +1490,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (res.ok) {
           const got = await res.json();
           if (got.state !== "running") { window.location.reload(); return; }
-          line.querySelector("span").textContent = `${got.percent}%`;
+          line.querySelector("span").textContent = got.text || `${got.percent}%`;
         }
       } catch (err) { /* offline for a moment: ask again */ }
       window.setTimeout(ask, 3000);
