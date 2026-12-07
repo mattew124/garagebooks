@@ -1777,3 +1777,47 @@ CREATE TABLE IF NOT EXISTS garagebooks.linkt_vehicle (
     car_id     smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
     PRIMARY KEY (identifier, car_id)
 );
+
+-- An estimate of the odometer at a moment, for a car TeslaMate doesn't track, from the readings near it (entered on
+-- the car or on an expense of any category). Shown beside an expense that has none, and never saved, so a guess can't
+-- feed cost per km, reminders or another guess. Between two readings it is in proportion to the time; up to 90 days
+-- past the last (or before the first) it carries on at the pace of the readings there, where two at least 14 days apart
+-- give one. NULL when that isn't enough to say.
+CREATE OR REPLACE FUNCTION garagebooks.odometer_estimate(p_car integer, p_at timestamptz) RETURNS integer
+LANGUAGE plpgsql STABLE AS $fn$
+DECLARE
+    before record;
+    after record;
+    edge record;
+    other record;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM garagebooks.car WHERE id = p_car AND teslamate_car_id IS NULL) THEN
+        RETURN NULL;
+    END IF;
+    SELECT r.km, r.at INTO before FROM (
+        SELECT km, read_at AS at FROM garagebooks.odometer_reading WHERE car_id = p_car
+        UNION ALL SELECT odometer_km, occurred_at FROM garagebooks.expense WHERE car_id = p_car AND odometer_km IS NOT NULL
+    ) r WHERE r.at <= p_at ORDER BY r.at DESC, r.km DESC LIMIT 1;
+    SELECT r.km, r.at INTO after FROM (
+        SELECT km, read_at AS at FROM garagebooks.odometer_reading WHERE car_id = p_car
+        UNION ALL SELECT odometer_km, occurred_at FROM garagebooks.expense WHERE car_id = p_car AND odometer_km IS NOT NULL
+    ) r WHERE r.at >= p_at ORDER BY r.at, r.km LIMIT 1;
+    IF before.at IS NOT NULL AND after.at IS NOT NULL THEN
+        IF after.km < before.km THEN RETURN NULL; END IF;
+        IF after.at = before.at THEN RETURN round(before.km); END IF;
+        RETURN round(before.km + (after.km - before.km)
+                     * (extract(epoch FROM p_at - before.at) / extract(epoch FROM after.at - before.at))::numeric);
+    END IF;
+    IF before.at IS NULL AND after.at IS NULL THEN RETURN NULL; END IF;
+    IF before.at IS NOT NULL THEN edge := before; ELSE edge := after; END IF;
+    IF abs(extract(epoch FROM p_at - edge.at)) > 90 * 86400 THEN RETURN NULL; END IF;
+    -- The nearest other reading at least 14 days away, on the side the readings are, gives the pace.
+    SELECT r.km, r.at INTO other FROM (
+        SELECT km, read_at AS at FROM garagebooks.odometer_reading WHERE car_id = p_car
+        UNION ALL SELECT odometer_km, occurred_at FROM garagebooks.expense WHERE car_id = p_car AND odometer_km IS NOT NULL
+    ) r WHERE abs(extract(epoch FROM r.at - edge.at)) >= 14 * 86400
+    ORDER BY abs(extract(epoch FROM r.at - edge.at)) LIMIT 1;
+    IF other.at IS NULL OR (edge.km - other.km) * extract(epoch FROM edge.at - other.at) < 0 THEN RETURN NULL; END IF;
+    RETURN NULLIF(greatest(round(edge.km + (edge.km - other.km)
+        * (extract(epoch FROM p_at - edge.at) / extract(epoch FROM edge.at - other.at))::numeric), 0), 0);
+END $fn$;

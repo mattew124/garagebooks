@@ -1,0 +1,1 @@
+**Tolls get an odometer reading and a place.** The Linkt import takes both from TeslaMate for a car it tracks, and reuses a gantry's place for other cars. Installers on the restricted database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh`: it now grants reading `latitude` and `longitude` of TeslaMate's `positions`.

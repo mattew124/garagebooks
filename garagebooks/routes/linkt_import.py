@@ -7,13 +7,13 @@ more, the car its tag or plate was confirmed as before is used, and otherwise th
 or plate; Import remembers the answer. A toll from no car's time is left for a car to be chosen or made."""
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from flask import redirect, request, url_for
 
-from .. import db, linkt, validation
+from .. import db, linkt, sources, validation
 from ..acar import decode
 from .acar_import import acar_error_list, import_page, new_category_choice
 from .expenses import dup_view, powertrain_errors
@@ -100,6 +100,25 @@ def answers(asked):
     return got
 
 
+def teslamate_km(ctx, conn, car_id, when):
+    """TeslaMate's odometer for a toll, whose time is only to the minute: its last reading by two minutes after."""
+    reading = sources.odometer_at(conn, ctx.teslamate(conn), car_id, when + timedelta(minutes=2), manual=False)
+    return None if reading is None else reading.km
+
+
+def odometer_hint(ctx, conn, car, when):
+    """What a row's blank odometer box says for its car (a row's `car` value): TeslaMate's reading, which Import saves
+    unless one is typed, or else an estimate, which is only shown. -> {"km": ..., "estimate": ...}, each or None."""
+    hint = {"km": None, "estimate": None}
+    if car.isdigit() and when is not None:
+        km = teslamate_km(ctx, conn, int(car), when)
+        if km is not None:
+            hint["km"] = f"{km:.0f}"
+        else:
+            hint["estimate"] = db.odometer_estimate(conn, int(car), when)
+    return hint
+
+
 def linkt_preview_rows(ctx, matched, chosen, category_names):
     """One row per cost, each in the Tolls category (or the one to be made) and for its car, as matched or as chosen.
     A toll from no car's time is left unticked, for the new car to be set up; one that looks like an expense the car
@@ -122,7 +141,7 @@ def linkt_preview_rows(ctx, matched, chosen, category_names):
                          "time": rec.time.strftime("%H:%M"), "car_id": "" if car == SKIP else car,
                          "unowned": not candidates, "ids": "|".join(rec.identifiers), "category_id": value,
                          "vendor": rec.vendor, "amount": f"{rec.amount:.2f}", "notes": rec.notes, "label": rec.label,
-                         "duplicates": dup_view(ctx, found)})
+                         "duplicates": dup_view(ctx, found), "odometer_km": "", "hint": odometer_hint(ctx, conn, car, when)})
     return rows, match is None and bool(rows)
 
 
@@ -194,12 +213,12 @@ def _form_row(n):
         return request.form.get(f"{key}_{n}", "")
     return {"n": n, "include": bool(get("include")), "date": get("date"), "time": get("time"), "category_id": get("category_id"),
             "car_id": get("car_id"), "vendor": get("vendor"), "amount": get("amount"), "notes": get("notes"),
-            "label": get("label"), "ids": get("ids"), "unowned": bool(get("unowned")), "duplicates": []}
+            "label": get("label"), "odometer_km": get("odometer_km"), "ids": get("ids"), "unowned": bool(get("unowned")), "duplicates": []}
 
 
 def _check_row(ctx, plan, row):
     """Check a ticked row as the Add page would; its values go to `plan.new`, or its sentence to `plan.errors`."""
-    posted = {k: row[k] for k in ("category_id", "date", "time", "amount", "vendor", "notes")}
+    posted = {k: row[k] for k in ("category_id", "date", "time", "amount", "odometer_km", "vendor", "notes")}
     if posted["category_id"] == NEW_CATEGORY:
         posted["category_id"] = str(NEW_CATEGORY_ID)
     car_id = "0" if row["car_id"] == NEW_CAR else row["car_id"]
@@ -252,9 +271,28 @@ def again(ctx, plan, notice=None):
             except ValueError:
                 found = []
             row["duplicates"] = dup_view(ctx, found)
+            try:
+                when = validation.parse_local_datetime(row["date"], row["time"], ctx.tz)
+            except ValueError:
+                when = None
+            row["hint"] = odometer_hint(ctx, conn, row["car_id"], when)
     return import_page(ctx, "linkt_preview.html", rows=plan.rows, errors=plan.errors, left_out="", status=400, error=notice,
                        error_list=acar_error_list(plan.rows, plan.errors, plan.car_errors), car_errors=plan.car_errors,
                        **page_lists(plan.categories, plan.rows, plan.with_new, plan.new_car))
+
+
+def add_readings(ctx, conn, values):
+    """What the car and the gantry say about a toll: TeslaMate's odometer (unless one was typed), and where it was:
+    TeslaMate's position then, else where the same gantry was recorded before."""
+    teslamate = ctx.teslamate(conn)
+    if values["odometer_km"] is None:
+        values["odometer_km"] = teslamate_km(ctx, conn, values["car_id"], values["occurred_at"])
+    notes = values["notes"] or ""
+    if notes.startswith("Linkt toll: "):          # a fee or a credit happened nowhere
+        spot = (sources.position_at(conn, teslamate, values["car_id"], values["occurred_at"])
+                or db.gantry_position(conn, notes.split(". ", 1)[0]))
+        if spot:
+            values["latitude"], values["longitude"] = spot
 
 
 def save_plan(ctx, plan):
@@ -265,7 +303,9 @@ def save_plan(ctx, plan):
     with ctx.connect() as conn:
         owned = ownership(ctx, conn)
         made_car = db.add_car(conn, plan.car_values) if plan.making else None
-        for values, identifiers in plan.new:
+        tracked = {c["id"] for c in plan.cars.values() if c.get("teslamate_car_id") is not None}
+        # TeslaMate's cars first, so the gantries they passed are known to the others in the same import.
+        for values, identifiers in sorted(plan.new, key=lambda item: item[0]["car_id"] not in tracked):
             if values["car_id"] == 0:
                 values["car_id"] = made_car
             if values["category_id"] == NEW_CATEGORY_ID:
@@ -277,7 +317,9 @@ def save_plan(ctx, plan):
             day = values["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date()
             for identifier in identifiers:         # what was confirmed, for next time
                 db.learn_linkt_vehicle(conn, identifier, values["car_id"], linkt.owned_on(day, owned))
+            add_readings(ctx, conn, values)
             if db.expense_exists(conn, values):      # a double submit imports once
+                db.fill_saved(conn, values)
                 skipped += 1
                 continue
             db.insert_expense(conn, values)

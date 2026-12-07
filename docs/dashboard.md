@@ -194,3 +194,16 @@ one, add a colour override for that series name in the panel.
 Currency is in dollars and distance in km. Digits are grouped, and the decimal mark chosen, by the
 browser's language, so `$1,362.00` for English (Australia) and `$1.362,00` for German. Decimals are
 fixed, so $1.30 a day keeps its zero.
+
+## Trips and tolls
+
+Tolls are running costs, so they are already in the main dashboard's totals, charts by category and cost per km. Once a
+toll is saved, a second dashboard, **Trips and tolls**, appears beside it (under **GarageBooks dashboards**). It shows
+the toll cost, number of tolls, distance driven and toll cost per 100 km; a map of the route TeslaMate recorded with a
+marker where each toll was charged; the days with tolls; the cost by road; and every toll. It opens on the last 30 days.
+
+Without TeslaMate, or for a car it doesn't track, there is no route or distance. A toll has a marker only if its place is
+known (see [Importing tolls from Linkt](importing.md#importing-tolls-from-linkt)). The dashboard is GarageBooks' own: it
+sits alongside TeslaMate's trip dashboard and doesn't change it.
+
+<!-- screenshot: trips-dashboard - The Trips and tolls dashboard: the route with a marker at each toll -->

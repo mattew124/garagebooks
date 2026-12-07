@@ -136,6 +136,7 @@ def _dashboard_facts(ctx):
         "after_tax": _quietly(ctx, lambda conn: db.any_tax_choice(conn) and bool(db.lease_car_ids(conn)), False),
         "pace": _quietly(ctx, db.any_estimated_km, False),
         "fuel": _quietly(ctx, db.any_fuel, False),
+        "trips": _quietly(ctx, db.any_tolls, False),
     }
 
 

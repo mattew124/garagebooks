@@ -6,6 +6,7 @@ tests
 grafana/*
 !grafana/cost-of-ownership.json
 !grafana/fuel.json
+!grafana/trips.json
 db
 scripts
 *.md
