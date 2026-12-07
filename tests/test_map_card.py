@@ -57,7 +57,7 @@ def test_the_helper_waits_for_a_card_then_copies_and_clears_the_request(folder, 
     copied = []
 
     def step():
-        helper.step(folder, find=lambda: present, mounted=lambda _device: contextlib.nullcontext(card), size=lambda z: 1,
+        helper.step(folder, find=lambda: present, foreign=lambda: False, mounted=lambda _device: contextlib.nullcontext(card), size=lambda z: 1,
                     extract=lambda z, to, progress: copied.append((z.name, to)))
         return mapcard.status(folder)
 
@@ -129,3 +129,53 @@ def test_the_downloaded_notice_carries_the_access_token(setup):  # noqa: F811
         with connect(db_url) as conn:
             conn.execute("UPDATE garagebooks.setting SET notify_url = NULL, notify_token = NULL")
     assert [(s["title"], s["token"], s["priority"]) for s in sender.sent] == [("Map downloaded", "tk_invented", "default")]
+
+
+def card_with(tmp_path, *names):
+    for name in names:
+        (tmp_path / name).mkdir() if "." not in name else (tmp_path / name).write_text("old")
+    return tmp_path
+
+
+def run_step(folder, card, **kw):
+    told = []
+    kw.setdefault("find", lambda: ["/dev/sdb1"])
+    helper.step(folder, mounted=lambda _d: contextlib.nullcontext(card), size=lambda z: 1,
+                extract=lambda z, to, progress: (to / "new.txt").write_text("map"),
+                hook=lambda *a: told.append(a), foreign=lambda: False, **kw)
+    return told
+
+
+def test_an_earlier_map_is_wiped_before_the_new_one_is_copied(folder, tmp_path_factory):  # noqa: F811
+    card = card_with(tmp_path_factory.mktemp("card"), "Mib1", "Mib2", "metainfo2.txt", "System Volume Information")
+    (card / "Mib1" / "old.bin").write_text("old")
+    (folder / NAME).write_bytes(b"zip")
+    mapcard.request(folder, NAME)
+    told = run_step(folder, card)
+    assert sorted(p.name for p in card.iterdir()) == ["System Volume Information", "new.txt"]
+    assert [t[:2] for t in told] == [("new-map", NAME), ("done", NAME)]
+
+
+def test_a_card_with_other_files_is_left_as_it_is_and_the_owner_is_told(folder, tmp_path_factory):  # noqa: F811
+    card = card_with(tmp_path_factory.mktemp("card"), "Mib1", "photos")
+    (folder / NAME).write_bytes(b"zip")
+    mapcard.request(folder, NAME)
+    told = run_step(folder, card)
+    assert sorted(p.name for p in card.iterdir()) == ["Mib1", "photos"]
+    event, name, message = told[-1]
+    assert (event, name) == ("failed", NAME) and "yourself" in message
+
+
+def test_each_new_map_is_announced_once(folder, tmp_path):  # noqa: F811
+    (folder / NAME).write_bytes(b"zip")
+    (folder / "half.zip.part").write_bytes(b"zi")
+    assert [t[:2] for t in run_step(folder, tmp_path)] == [("new-map", NAME)]
+    assert run_step(folder, tmp_path) == []
+
+
+def test_a_card_that_is_not_fat_is_reported_rather_than_waited_for(folder):  # noqa: F811
+    (folder / NAME).write_bytes(b"zip")
+    mapcard.request(folder, NAME)
+    helper.step(folder, find=list, foreign=lambda: True, size=lambda z: 1)
+    got = mapcard.status(folder)
+    assert got["state"] == "failed" and "FAT32" in got["message"]
