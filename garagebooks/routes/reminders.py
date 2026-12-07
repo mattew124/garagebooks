@@ -138,12 +138,15 @@ def tell_downloaded(ctx, name):
     with ctx.connect() as conn:
         (url, fmt), app_url = db.get_notify(conn), db.get_settings(conn)["app_url"]
         stored = db.get_notify_token(conn)
-    if not url:
+        off = db.get_notify_off(conn)
+    if not url or "map_downloaded" in off:
         return
     link = ("Copy to SD card", f"{app_url.rstrip('/')}/reminders#map-updates") if app_url else None
     with suppress(jobs.JobError):      # logged by notify; the download is done either way
         ctx.send_notice(url, fmt, "Map downloaded", f"{name} is in the maps folder.", tags=("floppy_disk",), link=link,
                         priority="default", token=notify.open_token(ctx.secret_box, stored), attempts=notify.ATTEMPTS)
+        with ctx.connect() as conn:
+            db.record_notice(conn, f"map:{name}", f"Map downloaded: {name}")
 
 
 @routes.get("/reminders/maps/progress")
