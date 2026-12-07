@@ -1,9 +1,8 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% block title %}Tesla invoices and service history{% endblock %}
-{% block main_attrs %} class="narrow"{% endblock %}
 {% macro err(field) %}{% if errors.get(field) %}<span class="error">{{ errors[field] }}</span>{% endif %}{% endmacro %}
 {% set job_names = {'tesla_charging': 'Charging invoices', 'tesla_service': 'Service history'} %}
-{% block content %}
+{% block settings %}
 <h1>Tesla invoices and service history</h1>
 {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
 {% if msg == 'connected' %}<p class="notice" role="status">Tesla is connected. Press Sync now to bring everything in.</p>{% endif %}

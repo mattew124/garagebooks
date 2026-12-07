@@ -17,12 +17,13 @@ New here? Start with [Setup](setup.md).
 
 ## Finding your way around
 
-The header holds the links to every page and stays on one line. On a wide screen **Settings** is a small
-dropdown with **Settings** and **Invoice storage** in it. On a phone the header shows **All**, **Reminders** (with
-the number needing attention), **+ Add** and a menu button; the button opens the rest, including **Settings** and
-**Invoice storage**.
+The header holds the links to the everyday pages and stays on one line. **Settings** opens the settings area, with
+its pages listed down the left: General, Categories, Invoice files, Invoice storage, Learned corrections, Tax, Tesla
+invoices and service history, Notifications, Reading with AI and Scheduled jobs. On a phone the header shows **Cars**,
+**Reminders** (with the number needing attention), **+ Add** and a menu button for the rest, and the settings list
+folds behind a button at the top of the page.
 
-<!-- screenshot: header-phone-menu - The header on a phone with the menu button open, and the Settings dropdown on a wide screen -->
+<!-- screenshot: header-phone-menu - The header on a phone with the menu button open, and the settings sidebar on a wide screen -->
 
 ## The dashboard
 
@@ -107,7 +108,7 @@ looking at.
 
 ![The form for adding an expense](images/expense-form.png)
 
-The categories an expense can go in are kept on the **Categories** page:
+The categories an expense can go in are kept under **Settings → Categories**:
 
 ![The Categories page, with each category and its colour](images/categories-page.png)
 

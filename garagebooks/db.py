@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
+from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -383,11 +384,16 @@ def lease_budgets_on(conn):
     return bool(get_settings(conn)["lease_budgets"])
 
 
-def save_settings(conn, app_url, grafana_url, invoice_date_format, invoice_name_format=None, multi_amount=None,
-                  lease_budgets=False):
-    conn.execute("UPDATE garagebooks.setting SET app_url = %s, grafana_url = %s, "
-                 "invoice_date_format = %s, invoice_name_format = %s, multi_amount = %s, lease_budgets = %s WHERE id = 1",
-                 (app_url, grafana_url, invoice_date_format, invoice_name_format, multi_amount, bool(lease_budgets)))
+SETTING_FIELDS = ("app_url", "grafana_url", "invoice_date_format", "invoice_name_format", "multi_amount", "lease_budgets")
+
+
+def save_settings(conn, **changes):
+    """Save the settings named, and no others: each settings page holds only some of them."""
+    unknown = set(changes) - set(SETTING_FIELDS)
+    if unknown:
+        raise ValueError(f"not a setting: {', '.join(sorted(unknown))}")
+    columns = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in changes)
+    conn.execute(sql.SQL("UPDATE garagebooks.setting SET {} WHERE id = 1").format(columns), list(changes.values()))
 
 
 def tax_brackets(conn):

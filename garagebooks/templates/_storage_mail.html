@@ -42,7 +42,7 @@
     </li>
     {% endfor %}
   </ul>
-  <small>The <a href="{{ url_for('settings') }}#scheduled-jobs">mail job</a> looks in each folder every 30 minutes, and with
-    <a href="{{ url_for('settings') }}">notifications</a> set up, tells you when new emails are waiting.</small>
+  <small>The <a href="{{ url_for('settings_jobs') }}">mail job</a> looks in each folder every 30 minutes, and with
+    <a href="{{ url_for('settings_notifications') }}">notifications</a> set up, tells you when new emails are waiting.</small>
   {% endif %}
 </section>

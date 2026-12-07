@@ -93,7 +93,7 @@ An expense paid from the package costs less than its invoice: the GST is claimed
 out of pre-tax salary, so it saves the tax you would otherwise have paid on that part of your pay. This is
 arithmetic on what you enter, with deliberate simplifications, and **it is not tax advice**.
 
-Two things are entered once: in Settings, for each **income tax year** (1 July to 30 June), the
+Two things are entered once: under Settings → Tax, for each **income tax year** (1 July to 30 June), the
 **tax bracket** your taxable income falls in and your **Medicare levy** status (the bracket only, never a
 salary: see [Tax year, bracket and Medicare status](#tax-year-bracket-and-medicare-status)); and, for each
 lease, its pre-tax and post-tax payments. An expense's date decides its income year, and its **rate** is that
@@ -161,7 +161,7 @@ The reimbursement and the tax saved are each rounded to the cent. The odometer i
 odometer reading entered by hand or on an expense, as everywhere else in GarageBooks. When either reading isn't
 known, the reimbursement is shown as *not known* and the year's after-tax total says *unavailable*: a missing
 distance is never treated as nothing. An FBT year runs across two income years (April to June is the end of
-one), so the tax saved takes each day's rate. The ATO's rate is data, by FBT year, shown in **Settings**
+one), so the tax saved takes each day's rate. The ATO's rate is data, by FBT year, shown under **Settings → Tax**
 (4.20 cents per km from 1 April 2022 and 5.47 cents from 1 April 2026 to start with). The `ato_rates` job reads it
 from the ATO's guideline (below) each week. A year with no rate of its own uses the latest earlier year's, and
 the report says so.
@@ -178,7 +178,7 @@ the three years of the lease uses the income tax and HELP rates for the income t
 30 June) its start falls in, so a lease starting on 1 October 2024 uses 2024-25, 2025-26 and 2026-27
 in turn. A year the ATO hasn't published yet uses the newest year it has, and the **Rates** sheet says
 so beside it. (In GarageBooks proper the same is true of every expense: its date decides its year, and the
-Settings page has one row per income year, with a bracket and a Medicare levy status to choose for each.
+**Settings → Tax** page has one row per income year, with a bracket and a Medicare levy status to choose for each.
 GarageBooks offers *Not exempt*, *Half exempt* and *Exempt*; the workbook's ATO rule below is not in the app.)
 
 These choices on the **Inputs** sheet, one set for each person, set up the rest:
@@ -248,7 +248,7 @@ The app keeps the income tax brackets (2020–21 on) and the home charging rate 
 `ato_rates` [scheduled job](scheduled-jobs.md) reads them again each week from the first page below and the
 ATO's guideline on the home charging rate,
 [PCG 2024/2](https://www.ato.gov.au/law/view/document?docid=COG/PCG20242/NAT/ATO/00001) (its Table 2). If
-either page can't be read or doesn't look right, nothing is changed and the job says why on the Settings page:
+either page can't be read or doesn't look right, nothing is changed and the job says why under Settings → Scheduled jobs:
 the last good set stays in use. The workbook reads five pages, through `scripts/ato_rates.py`:
 
 - **Income tax rates**, every year since 2020-21: [Tax rates: Australian residents](https://www.ato.gov.au/tax-rates-and-codes/tax-rates-australian-residents)
@@ -338,7 +338,7 @@ cash in hand     = salary + lease payments − tax − Medicare + LITO − HELP 
 
 For a lease marked **Associate lease**, GarageBooks works the household's side of this model out for each
 income year (1 July to 30 June) the lease is held in, from what is entered: the lease's payments and dates,
-the car's **value for depreciation** (on the lease form; blank uses the car's cost), and in Settings a tax
+the car's **value for depreciation** (on the lease form; blank uses the car's cost), and under Settings → Tax a tax
 bracket and Medicare status for you and for the **Associate** (the associate's columns appear once a car has
 an associate lease). A bracket stands for an income without the lease (its middle, or $10,000 into the top
 one), as in the workbook. No salary is asked for.

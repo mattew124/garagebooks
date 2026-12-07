@@ -47,7 +47,7 @@ def text_of(html):
 
 
 def test_a_job_that_has_never_run_says_so(pg, clean, monkeypatch):
-    page = start(pg.app_url, monkeypatch).get("/settings").data.decode()
+    page = start(pg.app_url, monkeypatch).get("/settings/jobs").data.decode()
     assert 'id="scheduled-jobs"' in page and "Scheduled jobs" in page
     for name in ("teslamate", "dashboard"):
         assert f'data-job="{name}"' in page
@@ -60,7 +60,7 @@ def test_a_job_that_has_never_run_says_so(pg, clean, monkeypatch):
 def test_a_job_that_went_well_shows_when_it_ran_in_the_app_timezone_and_when_it_is_next_due(pg, clean, monkeypatch):
     clean.execute("INSERT INTO garagebooks.job (name, last_started_at, last_finished_at, last_ok, last_message)"
                   " VALUES ('teslamate', %s, %s, true, 'TeslaMate: ok')", (START, START + timedelta(seconds=2)))
-    one = job_html(start(pg.app_url, monkeypatch).get("/settings").data.decode(), "teslamate")
+    one = job_html(start(pg.app_url, monkeypatch).get("/settings/jobs").data.decode(), "teslamate")
     assert 'data-state="ok"' in one and "OK" in one and "TeslaMate: ok" in one
     assert "16 Nov 2026 12:00" in one                  # the last run, in Brisbane time
     assert "16 Nov 2026 13:00" in one                  # an hour later: next due
@@ -69,7 +69,7 @@ def test_a_job_that_went_well_shows_when_it_ran_in_the_app_timezone_and_when_it_
 def test_a_failed_job_shows_its_message(pg, clean, monkeypatch):
     clean.execute("INSERT INTO garagebooks.job (name, last_started_at, last_finished_at, last_ok, last_message)"
                   " VALUES ('dashboard', %s, %s, false, %s)", (START, START, "The dashboard folder is read-only <b>x</b>"))
-    one = job_html(start(pg.app_url, monkeypatch).get("/settings").data.decode(), "dashboard")
+    one = job_html(start(pg.app_url, monkeypatch).get("/settings/jobs").data.decode(), "dashboard")
     assert 'data-state="failed"' in one and "Failed" in one
     assert "The dashboard folder is read-only &lt;b&gt;x&lt;/b&gt;" in one      # escaped, never markup
     assert "<b>x</b>" not in one
@@ -77,14 +77,14 @@ def test_a_failed_job_shows_its_message(pg, clean, monkeypatch):
 
 def test_a_job_started_and_not_finished_is_running_or_was_interrupted(pg, clean, monkeypatch):
     clean.execute("INSERT INTO garagebooks.job (name, last_started_at) VALUES ('teslamate', %s)", (START,))
-    one = job_html(start(pg.app_url, monkeypatch).get("/settings").data.decode(), "teslamate")
+    one = job_html(start(pg.app_url, monkeypatch).get("/settings/jobs").data.decode(), "teslamate")
     assert 'data-state="running"' in one and "Running, or interrupted" in one
 
 
 @pytest.mark.parametrize("setting, words", [
     ("app", "by this app"), ("worker", "worker container"), ("off", "switched off")])
 def test_the_page_says_where_the_jobs_run(pg, clean, monkeypatch, setting, words):
-    page = start(pg.app_url, monkeypatch, setting).get("/settings").data.decode()
+    page = start(pg.app_url, monkeypatch, setting).get("/settings/jobs").data.decode()
     sentence_html = re.search(r'<p[^>]*id="jobs-where".*?</p>', page, re.S).group(0)
     sentence = text_of(sentence_html)
     assert words in sentence
@@ -92,7 +92,7 @@ def test_the_page_says_where_the_jobs_run(pg, clean, monkeypatch, setting, words
 
 
 def test_the_section_is_read_only(pg, clean, monkeypatch):
-    page = start(pg.app_url, monkeypatch).get("/settings").data.decode()
+    page = start(pg.app_url, monkeypatch).get("/settings/jobs").data.decode()
     section = page[page.index('id="scheduled-jobs"'):]
     section = section[:section.index("</section>")]
     assert "<form" not in section and "<button" not in section and "|safe" not in section
@@ -109,7 +109,7 @@ def test_how_often_is_said_in_words(every, words):
 # ---- with TeslaMate absent and held back (present: the tests above) -------------------------------------------------
 
 def test_the_section_is_there_with_no_teslamate_at_all(empty_db, monkeypatch):
-    page = start(empty_db, monkeypatch, real=True).get("/settings").data.decode()
+    page = start(empty_db, monkeypatch, real=True).get("/settings/jobs").data.decode()
     assert 'data-job="teslamate"' in page and 'data-state="never"' in page
 
 
@@ -117,5 +117,5 @@ def test_the_section_is_there_with_no_teslamate_at_all(empty_db, monkeypatch):
 def test_the_section_is_there_with_teslamate_held_back(blank_db, monkeypatch):
     set_newest(blank_db, compat.TESTED_MIGRATION + 1)
     client = start(blank_db, monkeypatch, real=True)
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/jobs").data.decode()
     assert 'data-job="dashboard"' in page and 'data-state="never"' in page

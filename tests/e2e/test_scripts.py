@@ -392,7 +392,7 @@ def test_notifications_settings(page, demo, live_server):
     page.problems.expected.append("400")      # the bad address is refused with HTTP 400, which the browser logs
     topic = "example-secret-topic"
     address = f"http://127.0.0.1:9/{topic}"
-    page.goto(live_server + "/settings")
+    page.goto(live_server + "/settings/notifications")
     section = page.locator("form[action$='/settings/notifications']")
     try:
         page.locator("form[action$='/settings/notifications/test'] button").click()
@@ -414,20 +414,20 @@ def test_notifications_settings(page, demo, live_server):
         expect(page.locator("form[action$='/settings/notifications/test'] .error")).to_contain_text("could not be reached")
         assert topic not in page.content()
     finally:
-        page.goto(live_server + "/settings")
+        page.goto(live_server + "/settings/notifications")
         section = page.locator("form[action$='/settings/notifications']")
         if section.locator("input[name=notify_clear]").count():
             section.locator("input[name=notify_clear]").check()
             section.locator("button[type=submit]").click()
             expect(page.locator(".notice")).to_contain_text("Notification settings saved")
-    page.goto(live_server + "/settings")
+    page.goto(live_server + "/settings/notifications")
     expect(page.locator("input[name=notify_clear]")).to_have_count(0)
 
 
 @phone
 def test_settings_file_name_defaults_can_be_edited(page, demo, live_server):
     """The defaults are real text, so typing adds to them instead of wiping a placeholder. Nothing is saved."""
-    page.goto(live_server + "/settings")
+    page.goto(live_server + "/settings/invoices")
     field = page.locator("input[name=invoice_name_format]")
     default = field.input_value()
     assert default == "%date %category - %vendor", default
@@ -441,9 +441,9 @@ def test_settings_file_name_defaults_can_be_edited(page, demo, live_server):
 @phone
 def test_settings_lists_the_scheduled_jobs(page, demo, live_server):
     """Settings > Scheduled jobs: each built-in job with how often it runs and how its last run went. Read-only."""
-    page.goto(live_server + "/settings")
+    page.goto(live_server + "/settings/jobs")
     section = page.locator("#scheduled-jobs")
-    assert section.locator("h2").text_content() == "Scheduled jobs", section.locator("h2").text_content()
+    assert page.locator("h1").text_content() == "Scheduled jobs", page.locator("h1").text_content()
     assert section.locator("#jobs-where").inner_text().strip(), "it says where the jobs run"
     names = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.job)")
     assert names == ["ato_rates", "dashboard", "mail", "map_updates", "notifications", "onedrive_folders", "places", "tesla_charging", "tesla_service", "teslamate"], names

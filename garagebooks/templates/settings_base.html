@@ -1,0 +1,19 @@
+{# The frame of every settings page: the sidebar from garagebooks/settings_nav.py, and the page beside it.
+   A settings page extends this, fills `block settings`, and is listed in settings_nav.PAGES. #}
+{% extends "base.html" %}
+{% block main_attrs %} class="settings"{% endblock %}
+{% block content %}
+<div class="settings-side">
+  <button type="button" class="secondary settings-toggle" aria-expanded="false" aria-controls="settings-nav">Settings: {{ settings_page.label }}</button>
+  <nav class="settings-nav" id="settings-nav" aria-label="Settings">
+    {% set group = namespace(name='') %}
+    {% for p in settings_pages %}
+    {% if p.group != group.name %}{% set group.name = p.group %}<p class="settings-group">{{ p.group }}</p>{% endif %}
+    <a href="{{ url_for(p.endpoint) }}"{% if p == settings_page %} aria-current="page"{% endif %}>{{ p.label }}</a>
+    {% endfor %}
+  </nav>
+</div>
+<div class="settings-body">
+  {% block settings %}{% endblock %}
+</div>
+{% endblock %}
