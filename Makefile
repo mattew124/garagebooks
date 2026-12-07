@@ -49,6 +49,12 @@ sample-expenses-clear: ## Remove only the made-up expenses
 sample-invoices: ## Write made-up invoice PDFs into the stack's invoice folder
 	$(DEV) sample-invoices
 
+# ---- releasing ----------------------------------------------------------------------------------
+
+.PHONY: changelog
+changelog: ## Build a release's CHANGELOG.md entry from changelog.d/; VERSION=X.Y.Z-rcN
+	.venv/bin/python scripts/changelog.py $(VERSION)
+
 # ---- browser tests and OneDrive -----------------------------------------------------------------
 
 .PHONY: test-browser onedrive-save onedrive-link

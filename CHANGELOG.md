@@ -5,37 +5,7 @@ steps are in [RELEASING.md](RELEASING.md). Newest first.
 
 Each entry says what an installer must do to upgrade. Where nothing is said, pull the new image.
 
-## Unreleased
-
-- **ntfy: server, topic and access token.** The boxes are no longer masked while you type, an access token can be
-  sent (so a server that denies anonymous publishing works), **Save and create topic** publishes the first message,
-  notices carry a priority and tag by urgency, and a failed send is retried. An address already saved keeps working.
-  Saving a token needs `GARAGEBOOKS_ENCRYPTION_KEY`; with the restricted database role nothing changes.
-- **Settings is one page link with a sidebar.** The header's dropdown is gone; Categories moved from the header into the
-  sidebar, and the long Settings page is split into General, Invoice files, Tax, Notifications, Reading with AI and
-  Scheduled jobs, each with its own Save.
-
-- **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
-- **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
-
-- **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
-
-- The provider sign-in card notices a mailbox connected in another tab when you return to it.
-
-- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
-
-- **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
-  registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
-  registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
-  sign-in.
-- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
-  package, and can download the package into a maps folder (a NAS share) over many connections.
-  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
-
-- **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
-
-- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
-  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
+<!-- towncrier release notes start -->
 
 ## 0.6.0-rc1 - 2026-12-05
 
