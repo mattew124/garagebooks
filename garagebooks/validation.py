@@ -134,7 +134,7 @@ def parse_invoice_pdf(filename, data):
     return data
 
 
-def parse_invoice_upload(filename, data):
+def parse_invoice_upload(filename, data, tidy=True):
     """The Add and Edit form's invoice: a PDF, or a photo (JPEG, PNG, WebP, HEIC) made into one. -> the PDF's
     bytes, or None when no file was chosen. The kind is read from the bytes, never the name. Other places
     that take an invoice (a storage folder, Outlook, the lease) use parse_invoice_pdf and stay PDF-only."""
@@ -145,7 +145,7 @@ def parse_invoice_upload(filename, data):
     if len(data) > MAX_PDF_BYTES:
         raise ValueError("Invoice file is too large (max 20 MB).")
     try:
-        pdf = images.to_pdf(data)
+        pdf = images.to_pdf(data, tidy)
     except images.ImageRefused as exc:
         raise ValueError(str(exc)) from exc
     if len(pdf) > MAX_PDF_BYTES:

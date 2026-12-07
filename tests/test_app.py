@@ -249,7 +249,7 @@ def test_site_icon(client):
     page = client.get("/")
     assert b'rel="icon"' in page.data and b'/static/icon-32.png' in page.data
     assert b'rel="apple-touch-icon"' in page.data and b'/static/icon-180.png' in page.data
-    assert "img-src 'self'" in page.headers["Content-Security-Policy"]
+    assert "img-src 'self' data:" in page.headers["Content-Security-Policy"]
     assert client.get("/static/icon-32.png").mimetype == "image/png"
 
     # the header's home link carries the icon and the app's name

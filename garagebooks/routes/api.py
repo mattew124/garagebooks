@@ -1,11 +1,11 @@
 """The small JSON endpoints the pages' scripts call: prefill, duplicates, fuel, odometer, and the import lists."""
 
-
+import base64
 from zoneinfo import ZoneInfo
 
 from flask import jsonify, request
 
-from .. import claims as claim_lib, db, docinfo, fuel, invoices, llm, sources, storage, validation
+from .. import claims as claim_lib, db, docinfo, fuel, images, invoices, llm, sources, storage, validation
 from ..constants import STORES
 from .registry import Routes
 from .expenses import dup_view
@@ -88,7 +88,10 @@ def api_prefill(ctx):
             return jsonify(error=exc.user_message), 502
     try:
         # A chosen file may be a photo; one already in a storage is a PDF, or it wouldn't be there.
-        pdf = (validation.parse_invoice_upload if upload else validation.parse_invoice_pdf)(filename, data)
+        if upload:
+            pdf = validation.parse_invoice_upload(filename, data, tidy=not request.form.get("photo_as_taken"))
+        else:
+            pdf = validation.parse_invoice_pdf(filename, data)
     except ValueError as exc:
         ctx.log.debug("prefill file=%s refused: %s", docinfo.quote(filename), exc)
         return jsonify(error=str(exc)), 400
@@ -127,6 +130,7 @@ def api_prefill(ctx):
     if not any(c["name"] == guess["category"] and c["budget_pool"] == claim_lib.RENEWAL_POOL for c in categories):
         guess.update(card_payment_ref=None, bpay_biller_code=None, bpay_ref=None)
     return jsonify(
+        preview=_preview(pdf) if upload and images.kind_of(data) else None,
         date=guess["date"].isoformat() if guess["date"] else None,
         category_id=by_name.get(guess["category"]), vendor=guess["vendor"],
         fuel_type_id=next((t["id"] for t in fuel_types if t["name"].lower() == (guess["fuel_grade"] or "").lower()), None),
@@ -141,6 +145,12 @@ def api_prefill(ctx):
         period_start=guess["period_start"].isoformat() if guess["period_start"] else None,
         period_end=guess["period_end"].isoformat() if guess["period_end"] else None,
         ai_fields=ai["fields"], ai_by=ai["by"], ai_note=ai["note"])
+
+
+def _preview(pdf):
+    """The page made from a photo, as it will be saved, for the form to show."""
+    jpeg = invoices.preview(pdf)
+    return None if jpeg is None else "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
 
 
 # What the AI is asked for when the rules leave it blank: these always, the fuel figures for a fuel receipt (or one

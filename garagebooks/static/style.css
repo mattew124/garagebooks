@@ -611,3 +611,8 @@ a.plain-link:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { #prefill-hint.reading::before { animation: none; } }
 /* a field an AI read (Settings → Reading documents with AI), until it is edited */
 #expense-form .from-ai { outline: 2px dashed var(--warn); outline-offset: 1px; }
+
+/* the page made from a photo, as it will be saved */
+#photo-preview { margin: .5rem 0; display: grid; gap: .4rem; justify-items: start; }
+#photo-preview[hidden], #photo-take[hidden] { display: none; }
+#photo-preview img { max-width: 100%; max-height: 28rem; border: 1px solid var(--accent); border-radius: var(--r-small); }

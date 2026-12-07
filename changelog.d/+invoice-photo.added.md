@@ -1,0 +1,1 @@
+Add and Edit: **Take a photo** of an invoice on a phone or tablet. A photo is cropped to the paper, straightened and turned the right way up before it is saved as a PDF, and the form shows that page first.

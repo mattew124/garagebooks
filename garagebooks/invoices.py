@@ -65,10 +65,8 @@ def extract_text(pdf):
     tesseract) for scans. '' when nothing can be read or the tools are missing:
     the caller then just has less to propose, never an error (the log says why)."""
     timer = Timer()
-    # The container's root is read-only; /dev/shm is its one writable (in-memory) place.
-    scratch = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None  # nosec B108 - private TemporaryDirectory in the only writable place
     method, ocr_pages = "text", 0
-    with tempfile.TemporaryDirectory(prefix="tmexp-", dir=scratch) as tmp:
+    with _scratch() as tmp:
         path = Path(tmp) / "in.pdf"
         path.write_bytes(pdf)
         text = _run(["pdftotext", "-layout", str(path), "-"], TEXT_TIMEOUT)
@@ -107,6 +105,42 @@ _TURNS = {"90": Image.Transpose.ROTATE_270, "180": Image.Transpose.ROTATE_180, "
 _ROTATE = re.compile(r"Rotate:\s*(\d+)")
 
 
+_SURE = re.compile(r"Orientation confidence:\s*([\d.]+)")
+MIN_TURN_CONFIDENCE = 2.0
+
+
+def page_turn(picture):
+    """The Pillow transpose that stands a photographed page upright, or None when it is already, or tesseract's
+    detector isn't sure (or isn't installed): this one changes the saved file, not just a second reading."""
+    with _scratch() as tmp:
+        path = Path(tmp) / "page.pgm"
+        small = picture.convert("L")
+        small.thumbnail((2000, 2000))
+        small.save(path)
+        out = _run(["tesseract", str(path), "-", "--psm", "0"], OCR_TIMEOUT)
+    found, sure = _ROTATE.search(out), _SURE.search(out)
+    if not found or not sure or float(sure.group(1)) < MIN_TURN_CONFIDENCE:
+        return None
+    return _TURNS.get(found.group(1))
+
+
+def preview(pdf):
+    """A JPEG of a PDF's first page, to show on the form. None when it can't be drawn."""
+    with _scratch() as tmp:
+        path = Path(tmp) / "in.pdf"
+        path.write_bytes(pdf)
+        stem = Path(tmp) / "page"
+        _run(["pdftoppm", "-jpeg", "-singlefile", "-scale-to", "1000", str(path), str(stem)], OCR_TIMEOUT)
+        page = stem.with_suffix(".jpg")
+        return page.read_bytes() if page.exists() else None
+
+
+def _scratch():
+    # The container's root is read-only; /dev/shm is its one writable (in-memory) place.
+    scratch = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None  # nosec B108 - private TemporaryDirectory in the only writable place
+    return tempfile.TemporaryDirectory(prefix="tmexp-", dir=scratch)
+
+
 def _upright_read(page, text):
     """`text` (the reading of a page), or the reading of the page turned upright when the detector says it is
     on its side. The detector costs about a second, and runs only for a page that read badly."""
@@ -124,8 +158,7 @@ def _ocr(pdf, dpi, psm):
     """One more OCR reading of a scan's first page, at another resolution and page layout. '' when it can't."""
     if not (shutil.which("pdftoppm") and shutil.which("tesseract")):
         return ""
-    scratch = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None  # nosec B108 - private TemporaryDirectory in the only writable place
-    with tempfile.TemporaryDirectory(prefix="tmexp-", dir=scratch) as tmp:
+    with _scratch() as tmp:
         path = Path(tmp) / "in.pdf"
         path.write_bytes(pdf)
         stem = Path(tmp) / "page"

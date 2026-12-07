@@ -1116,6 +1116,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const res = await fetch(form.dataset.prefillUrl, { method: "POST", body });
       const data = await res.json();
+      showPreview(data.preview);
       if (!res.ok) {
         prefillHint.textContent = data.error || "Couldn't read that file.";
         return;
@@ -1205,12 +1206,38 @@ document.addEventListener("DOMContentLoaded", () => {
       saves.forEach(([b, was]) => { b.disabled = was; });
     }
   }
+  // A photo is shown as the page it becomes (cropped, straightened, turned), which is what gets saved.
+  const photoPreview = document.getElementById("photo-preview");
+  function showPreview(src) {
+    if (!photoPreview) return;
+    photoPreview.hidden = !src;
+    if (src) photoPreview.querySelector("img").src = src;
+  }
   if (pdfInput && prefillHint && form.dataset.prefillUrl) {
-    pdfInput.addEventListener("change", () => {
-      if (!pdfInput.files.length) return;
+    const readChosen = () => {
+      if (!pdfInput.files.length) return showPreview(null);
       const body = new FormData();
       body.append("invoice_file", pdfInput.files[0]);
+      if (form.elements.photo_as_taken.checked) body.append("photo_as_taken", "1");
       prefillFrom(body);
+    };
+    pdfInput.addEventListener("change", readChosen);
+    form.elements.photo_as_taken.addEventListener("change", readChosen);
+  }
+  // On a phone or tablet the same file box can open the camera: "capture" is set only for that click.
+  const takePhoto = document.getElementById("photo-take");
+  if (takePhoto && window.matchMedia("(pointer: coarse)").matches) {
+    const accept = pdfInput.accept;
+    const restore = () => {
+      pdfInput.accept = accept;
+      pdfInput.removeAttribute("capture");
+    };
+    ["change", "cancel"].forEach((ev) => pdfInput.addEventListener(ev, restore));
+    takePhoto.hidden = false;
+    takePhoto.addEventListener("click", () => {
+      pdfInput.accept = "image/*";
+      pdfInput.setAttribute("capture", "environment");
+      pdfInput.click();
     });
   }
 
