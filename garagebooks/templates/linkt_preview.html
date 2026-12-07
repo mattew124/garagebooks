@@ -18,7 +18,7 @@
 <p>Each toll and fee has the date it started, the road as its vendor and a category: your <em>Tolls</em> category, or
   one made for you. A credit (a refunded fee) is a negative amount. A cost that looks like one you already have (the same
   amount within a day) is flagged and left unticked. Check them over, and untick any that aren't yours: the tag or
-  plate is in the row's notes. Check each row's <em>Car</em>: importing remembers which car each tag or plate is. Nothing is saved until you press Import.
+  plate is in the row's notes. Check each row's <em>Car</em>: importing remembers which car each tag or plate is. A blank odometer takes TeslaMate's reading where there is one; an estimate is only shown, never saved. Nothing is saved until you press Import.
   {% if left_out %}Left out: {{ left_out }}.{% endif %}</p>
 {% if with_new %}<p class="notice" id="new-category-notice">You have no <strong>Tolls</strong> category, so it is made when
   you press Import.</p>{% endif %}
@@ -27,7 +27,7 @@
   {% if with_new %}<input type="hidden" name="proposed_category" value="1">{% endif %}
   <div class="table-wrap">
   <table class="import-table">
-    <thead><tr><th>Import</th><th>What</th><th>Date</th><th>Car</th><th>Category</th><th>Vendor</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th>Import</th><th>What</th><th>Date</th><th>Car</th><th>Category</th><th>Vendor</th><th class="num">Amount</th><th class="num">Odometer (km)</th></tr></thead>
     <tbody>
     {% for r in rows %}{% set n = r.n %}
     <tr id="row-{{ n }}"{% if errors.get(n) %} class="has-error"{% endif %}>
@@ -57,6 +57,8 @@
         </select></td>
       <td data-label="Vendor"><input name="vendor_{{ n }}" maxlength="500" value="{{ r.vendor }}"></td>
       <td class="num" data-label="Amount"><input name="amount_{{ n }}" inputmode="decimal" value="{{ r.amount }}"></td>
+      <td class="num" data-label="Odometer"><input name="odometer_km_{{ n }}" inputmode="decimal" value="{{ r.odometer_km }}"{% if r.hint.km %} placeholder="{{ r.hint.km }}"{% endif %}>{% if r.hint.km %}
+        <small>from TeslaMate</small>{% elif r.hint.estimate is not none %}<small title="From the readings near this date; not saved">≈ {{ r.hint.estimate|km }} estimated</small>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>

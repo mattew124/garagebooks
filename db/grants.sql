@@ -35,7 +35,8 @@ GRANT USAGE ON SCHEMA public TO :"app_role";
 GRANT SELECT ON public.cars TO :"app_role";
 -- The newest migration says which TeslaMate this is; the app holds back the figures of an untested one.
 GRANT SELECT ON public.schema_migrations TO :"app_role";
-GRANT SELECT (car_id, date, odometer) ON public.positions TO :"app_role";
+-- latitude and longitude: where a car was when a toll was charged (the Linkt import), kept on that expense.
+GRANT SELECT (car_id, date, odometer, latitude, longitude) ON public.positions TO :"app_role";
 GRANT SELECT (id, car_id, start_date, end_date, cost) ON public.charging_processes TO :"app_role";
 -- The Tesla invoice sync sets the cost of a charge it matched to the invoiced amount (the Tesla invoices page's "Set the cost in
 -- TeslaMate"). Only that column; with the toggle off nothing is ever written.

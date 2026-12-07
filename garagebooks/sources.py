@@ -134,6 +134,27 @@ def odometer_at(conn, teslamate, car_id, when, manual=True):
     return None if row is None else Reading(float(row["km"]), "manual", row["at"])
 
 
+def position_at(conn, teslamate, car_id, when):
+    """Where a car TeslaMate tracks was at `when`, a time known to the minute: its position nearest the middle of that
+    minute, looking a minute before it to two after. -> (latitude, longitude), or None when TeslaMate has none then
+    (or its coordinates have been blanked: 0, 0 is not a place)."""
+    if not teslamate.usable:
+        return None
+    try:
+        with conn.transaction():
+            row = conn.execute(
+                "SELECT latitude, longitude FROM public.positions "
+                f"WHERE car_id = {_LINK} AND (latitude <> 0 OR longitude <> 0) "
+                "AND date BETWEEN (%(when)s::timestamptz AT TIME ZONE 'UTC') - interval '1 minute' "
+                "             AND (%(when)s::timestamptz AT TIME ZONE 'UTC') + interval '2 minutes' "
+                "ORDER BY abs(extract(epoch FROM date - (%(when)s::timestamptz AT TIME ZONE 'UTC')) - 30) LIMIT 1",
+                {"car": car_id, "when": when}).fetchone()
+    except psycopg.Error as exc:
+        log.warning("TeslaMate's position could not be read: %s", exc)
+        return None
+    return None if row is None else (row["latitude"], row["longitude"])
+
+
 def charging_cost(conn, teslamate, car_id, start=None, end=None, include_manual=True):
     """What charging and fuel cost a car, optionally between two moments (start inclusive, end
     exclusive): 'energy' expenses, plus TeslaMate's charging costs for a car it tracks.

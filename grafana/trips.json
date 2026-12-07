@@ -1,0 +1,612 @@
+{
+  "tags": [
+    "garagebooks"
+  ],
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 40,
+  "version": 1,
+  "refresh": "",
+  "timezone": "browser",
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "title": "Trips and tolls",
+  "uid": "garagebooks-trips",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Add / edit expenses",
+      "type": "link",
+      "icon": "doc",
+      "url": "${app_url}",
+      "targetBlank": true,
+      "tooltip": "Open GarageBooks"
+    },
+    {
+      "title": "TeslaMate dashboards",
+      "type": "dashboards",
+      "asDropdown": true,
+      "icon": "external link",
+      "tags": [
+        "tesla"
+      ]
+    },
+    {
+      "title": "GarageBooks dashboards",
+      "type": "dashboards",
+      "asDropdown": true,
+      "icon": "dashboard",
+      "tags": [
+        "garagebooks"
+      ],
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "car_id",
+        "label": "Car",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "TeslaMate"
+        },
+        "refresh": 1,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "regex": "",
+        "query": "SELECT k.id AS __value, k.name || CASE WHEN k.sold_at IS NOT NULL THEN ' (sold)' ELSE '' END AS __text FROM garagebooks.car k WHERE EXISTS (SELECT 1 FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = k.id) ORDER BY k.id;",
+        "definition": "SELECT k.id AS __value, k.name || CASE WHEN k.sold_at IS NOT NULL THEN ' (sold)' ELSE '' END AS __text FROM garagebooks.car k WHERE EXISTS (SELECT 1 FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = k.id) ORDER BY k.id;",
+        "current": {},
+        "description": "Cars with a toll."
+      },
+      {
+        "name": "app_url",
+        "label": "GarageBooks URL",
+        "type": "query",
+        "hide": 2,
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "TeslaMate"
+        },
+        "refresh": 1,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "regex": "",
+        "query": "SELECT COALESCE((SELECT app_url FROM garagebooks.setting WHERE id = 1), '/garagebooks/');",
+        "definition": "SELECT COALESCE((SELECT app_url FROM garagebooks.setting WHERE id = 1), '/garagebooks/');",
+        "current": {}
+      },
+      {
+        "name": "tz",
+        "label": "Timezone",
+        "type": "textbox",
+        "query": "UTC",
+        "description": "IANA timezone for month buckets. Set from APP_TZ in the compose file; for a hand-imported dashboard, change it under Settings \u2192 Variables.",
+        "current": {
+          "selected": false,
+          "text": "UTC",
+          "value": "UTC"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "UTC",
+            "value": "UTC"
+          }
+        ],
+        "hide": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Toll cost",
+      "description": "Tolls, fees and credits in the time shown.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT (SELECT COALESCE(SUM(e.amount), 0) FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at)) AS cost",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currency:financial:$",
+          "decimals": 2,
+          "noValue": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Tolls",
+      "description": "How many were charged in the time shown.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at) AND e.amount > 0",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "noValue": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Distance driven",
+      "description": "From TeslaMate, for a car it tracks.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULL::double precision /*teslamate*/, (SELECT max(p.odometer) - min(p.odometer) FROM positions p JOIN garagebooks.car k ON k.teslamate_car_id = p.car_id WHERE k.id = $car_id AND $__timeFilter(p.date)) /*end*/) AS km",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currency:financial: km:suffix",
+          "decimals": 0,
+          "noValue": "not known",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Tolls per 100 km",
+      "description": "Toll cost over the distance driven.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT (SELECT COALESCE(SUM(e.amount), 0) FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at)) * 100 / NULLIF(COALESCE(NULL::double precision /*teslamate*/, (SELECT max(p.odometer) - min(p.odometer) FROM positions p JOIN garagebooks.car k ON k.teslamate_car_id = p.car_id WHERE k.id = $car_id AND $__timeFilter(p.date)) /*end*/), 0) AS per_100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currency:financial:$",
+          "decimals": 2,
+          "noValue": "not known",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 5,
+      "type": "geomap",
+      "title": "Where tolls were charged",
+      "description": "The route TeslaMate recorded, with a marker where each toll was charged. Point at a marker for the toll.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT latitude, longitude FROM (SELECT NULL::numeric AS latitude, NULL::numeric AS longitude, NULL::timestamp AS at WHERE false /*teslamate*/ UNION ALL SELECT avg(p.latitude), avg(p.longitude), date_trunc('minute', p.date) FROM positions p JOIN garagebooks.car k ON k.teslamate_car_id = p.car_id WHERE k.id = $car_id AND $__timeFilter(p.date) AND (p.latitude <> 0 OR p.longitude <> 0) GROUP BY date_trunc('minute', p.date) /*end*/) r ORDER BY at",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT e.latitude, e.longitude, e.amount AS \"Toll\", e.vendor AS \"Road\", CASE WHEN e.notes LIKE 'Linkt %: %' THEN split_part(split_part(e.notes, ': ', 2), '. ', 1) ELSE e.notes END AS \"Gantry\", e.occurred_at AS \"Date\" FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at) AND e.latitude IS NOT NULL ORDER BY e.occurred_at",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "basemap": {
+          "type": "default",
+          "name": "Basemap",
+          "config": {}
+        },
+        "controls": {
+          "mouseWheelZoom": false,
+          "showAttribution": true,
+          "showZoom": true
+        },
+        "tooltip": {
+          "mode": "details"
+        },
+        "view": {
+          "id": "fit",
+          "allLayers": true,
+          "lat": 0,
+          "lon": 0,
+          "zoom": 12,
+          "padding": 20
+        },
+        "layers": [
+          {
+            "location": {
+              "mode": "coords",
+              "latitude": "latitude",
+              "longitude": "longitude"
+            },
+            "type": "route",
+            "name": "Route",
+            "tooltip": false,
+            "filterData": {
+              "id": "byRefId",
+              "options": "A"
+            },
+            "config": {
+              "style": {
+                "color": {
+                  "fixed": "blue"
+                },
+                "lineWidth": 2,
+                "opacity": 0.7,
+                "size": {
+                  "fixed": 2
+                }
+              }
+            }
+          },
+          {
+            "location": {
+              "mode": "coords",
+              "latitude": "latitude",
+              "longitude": "longitude"
+            },
+            "type": "markers",
+            "name": "Tolls",
+            "tooltip": true,
+            "filterData": {
+              "id": "byRefId",
+              "options": "B"
+            },
+            "config": {
+              "showLegend": false,
+              "style": {
+                "color": {
+                  "fixed": "red"
+                },
+                "opacity": 0.9,
+                "size": {
+                  "fixed": 7
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Days with tolls",
+      "description": "Each day's tolls, with the distance TeslaMate recorded that day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 14,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH t AS (SELECT (e.occurred_at AT TIME ZONE '$tz')::date AS day, count(*) FILTER (WHERE e.amount > 0) AS n, SUM(e.amount) AS cost, string_agg(DISTINCT e.vendor, ', ') AS roads FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at) GROUP BY 1) SELECT t.day::text AS \"Day\", t.n AS \"Tolls\", t.cost AS \"Cost\", round(COALESCE(NULL::double precision /*teslamate*/, (SELECT max(p.odometer) - min(p.odometer) FROM positions p JOIN garagebooks.car k ON k.teslamate_car_id = p.car_id WHERE k.id = $car_id AND p.date >= ((t.day::timestamp AT TIME ZONE '$tz') AT TIME ZONE 'UTC') AND p.date < (((t.day + 1)::timestamp AT TIME ZONE '$tz') AT TIME ZONE 'UTC')) /*end*/)) AS \"km driven\", t.roads AS \"Roads\" FROM t ORDER BY t.day DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currency:financial:$"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "By road",
+      "description": "What each toll road has cost in the time shown.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 10,
+        "x": 14,
+        "y": 22
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT e.vendor AS \"Road\", count(*) AS \"Charges\", SUM(e.amount) AS \"Cost\" FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at) GROUP BY e.vendor ORDER BY SUM(e.amount) DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currency:financial:$"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Tolls",
+      "description": "Every toll in the time shown.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT e.occurred_at AS \"Date\", e.vendor AS \"Road\", CASE WHEN e.notes LIKE 'Linkt %: %' THEN split_part(split_part(e.notes, ': ', 2), '. ', 1) ELSE e.notes END AS \"Gantry\", e.amount AS \"Cost\", e.odometer_km AS \"Odometer\", CASE WHEN e.latitude IS NULL THEN 'no' ELSE 'yes' END AS \"On the map\" FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id WHERE lower(c.name) IN ('tolls', 'toll', 'road tolls', 'road toll') AND e.car_id = $car_id AND $__timeFilter(e.occurred_at) ORDER BY e.occurred_at DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currency:financial:$"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    }
+  ]
+}

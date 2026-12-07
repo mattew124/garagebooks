@@ -23,10 +23,12 @@ from pathlib import Path
 
 FILENAME = "cost-of-ownership.json"
 FUEL_FILENAME = "fuel.json"
+TRIPS_FILENAME = "trips.json"
 # /srv/garagebooks/ beside /srv/grafana/ in the image; the repository layout is the same.
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "grafana" / FILENAME
 FUEL_SOURCE = ROOT / "grafana" / FUEL_FILENAME
+TRIPS_SOURCE = ROOT / "grafana" / TRIPS_FILENAME
 # The tag the dashboards share, which the link between them lists by.
 SHARED_TAG = "garagebooks"
 _FALLBACK = "'/garagebooks/'"     # the dashboard's own placeholder for the app's address
@@ -120,13 +122,14 @@ def _starts_at(dash, start):
         dash["time"] = {"from": start.strftime("%Y-%m-01T00:00:00.000Z"), "to": "now"}
 
 
-def render(tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=True):
+def render(tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=True, trips=False):
     """`teslamate` is a sources.TeslaMate; None means it is there and usable (the file as shipped).
     `sold` is whether any car has been sold: with none, the Sold panel is left out (it would only ever
     say "not sold"), and it comes back when a sale is recorded. `pace` is whether any lease has an estimated
     km per year: with none, the Kilometre pace panel is left out, and it comes back when one is entered.
     `after_tax` is whether the cost-after-tax panels have anything to show (a tax bracket is chosen and
-    some car has a lease). `fuel` is whether the Fuel dashboard is written: without it the link to it is left out."""
+    some car has a lease). `fuel` and `trips` are whether the Fuel and the Trips and tolls dashboards are written:
+    with neither, the link to them is left out."""
     dash = json.loads(Path(source).read_text())
     if not sold:
         _without_sold(dash)
@@ -134,7 +137,7 @@ def render(tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, 
         _without_after_tax(dash)
     if not pace:
         _without_pace(dash)
-    if not fuel:
+    if not (fuel or trips):
         dash["links"] = [link for link in dash.get("links", []) if SHARED_TAG not in link.get("tags", [])]
     if teslamate is not None and not teslamate.usable:
         _without_teslamate(dash, teslamate)
@@ -147,6 +150,19 @@ def render_fuel(tz, base_path, source=FUEL_SOURCE, start=None):
     """The Fuel dashboard: the same timezone, app link and time range as the main one."""
     dash = json.loads(Path(source).read_text())
     _starts_at(dash, start)
+    _settings(dash, tz, base_path)
+    return dash
+
+
+def render_trips(tz, base_path, source=TRIPS_SOURCE, teslamate=None):
+    """The Trips and tolls dashboard. It starts at the last 30 days (a route over years is too much to draw). Without
+    a usable TeslaMate, the route and the distances are left out of its queries."""
+    dash = json.loads(Path(source).read_text())
+    if teslamate is not None and not teslamate.usable:
+        for panel in dash["panels"]:
+            for target in panel["targets"]:
+                target["rawSql"] = _TESLAMATE_SQL.sub("", target["rawSql"])
+        dash["links"] = [link for link in dash["links"] if "tesla" not in link.get("tags", [])]
     _settings(dash, tz, base_path)
     return dash
 
@@ -170,11 +186,13 @@ def _write(directory, filename, dash):
     return True
 
 
-def export(directory, tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=False):
+def export(directory, tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=False, trips=False):
     """Write the dashboards that differ from what's there: the main one, and the Fuel one when `fuel` (a car runs on
     fuel or has a fill-up). A Fuel file already there is left alone when `fuel` goes false: Grafana keeps what it has
     provisioned anyway. True if anything was written."""
-    wrote = _write(directory, FILENAME, render(tz, base_path, source, start, teslamate, sold, pace, after_tax, fuel))
+    wrote = _write(directory, FILENAME, render(tz, base_path, source, start, teslamate, sold, pace, after_tax, fuel, trips))
+    if trips:
+        wrote = _write(directory, TRIPS_FILENAME, render_trips(tz, base_path, teslamate=teslamate)) or wrote
     if fuel:
         wrote = _write(directory, FUEL_FILENAME, render_fuel(tz, base_path, start=start)) or wrote
     return wrote

@@ -16,7 +16,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import validation
+from . import linkt, validation
 
 
 def dsn():
@@ -666,6 +666,7 @@ _SELECT = """
            cat.kind, e.occurred_at, e.amount, e.odometer_km, e.vendor, e.notes,
            e.invoice_url, e.invoice_path, e.teslamate_charge_id, c.teslamate_car_id, e.packaged, e.period_start, e.period_end,
            e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, cat.has_period, cat.has_litres,
+           CASE WHEN e.odometer_km IS NULL THEN garagebooks.odometer_estimate(e.car_id, e.occurred_at) END AS odometer_estimate,
            e.litres, e.full_tank, e.missed_fill, e.unit_price, e.fuel_type_id, ft.name AS fuel_type, e.latitude, e.longitude, e.place, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
            ff.tank_litres AS fuel_tank_litres, ff.l_per_100km AS fuel_l_per_100km, ff.price_per_litre,
            c.make AS car_make, c.model AS car_model, cat.budget_pool,
@@ -881,6 +882,36 @@ def learn_linkt_vehicle(conn, identifier, car_id, owned_then):
                  (identifier, list(owned_then), car_id))
     conn.execute("INSERT INTO garagebooks.linkt_vehicle (identifier, car_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                  (identifier, car_id))
+
+
+def odometer_estimate(conn, car_id, when):
+    """An estimate (km) for a car TeslaMate doesn't track, from the readings near `when`; None when there is none."""
+    return conn.execute("SELECT garagebooks.odometer_estimate(%s, %s) AS km", (car_id, when)).fetchone()["km"]
+
+
+def gantry_position(conn, gantry):
+    """Where a toll gantry is, from any saved toll that has it (`gantry`: how its notes begin, 'Linkt toll: Name').
+    -> (latitude, longitude) or None."""
+    row = conn.execute(
+        "SELECT latitude, longitude FROM garagebooks.expense WHERE latitude IS NOT NULL "
+        "AND (notes = %(g)s OR starts_with(notes, %(g)s || '. ')) ORDER BY occurred_at DESC LIMIT 1", {"g": gantry}).fetchone()
+    return None if row is None else (row["latitude"], row["longitude"])
+
+
+def any_tolls(conn):
+    """Whether any expense is a toll, which is when the Trips and tolls dashboard has something to show."""
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id "
+                        "WHERE lower(c.name) = ANY(%s)) AS yes", (list(linkt.CATEGORY_NAMES),)).fetchone()["yes"]
+
+
+def fill_saved(conn, v):
+    """Give an expense already saved (as expense_exists finds it) the odometer and coordinates it lacks. -> rows changed."""
+    return conn.execute(
+        "UPDATE garagebooks.expense SET odometer_km = COALESCE(odometer_km, %(odometer_km)s), "
+        "latitude = COALESCE(latitude, %(latitude)s), longitude = COALESCE(longitude, %(longitude)s), updated_at = now() "
+        "WHERE car_id = %(car_id)s AND category_id = %(category_id)s AND occurred_at = %(occurred_at)s AND amount = %(amount)s "
+        "AND ((odometer_km IS NULL AND %(odometer_km)s::numeric IS NOT NULL) "
+        "     OR (latitude IS NULL AND %(latitude)s::numeric IS NOT NULL))", v).rowcount
 
 
 def expense_exists(conn, v):

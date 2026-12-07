@@ -328,7 +328,24 @@ name, or its make and model, and tick the tolls to import. The car is made when 
 is for it. A car with no purchase date counts as owned from the start, so enter the purchase date on the Cars page for
 this to work as described.
 
+**Odometer.** For a car TeslaMate tracks, each toll takes TeslaMate's reading at that time (shown greyed in the box; type
+over it to change it). For any other car the page shows an **estimate** from the readings near that date, which is never
+saved: see [Estimated odometer](#estimated-odometer).
+
+**Where the toll was.** Linkt's file has no coordinates. For a TeslaMate car they are where TeslaMate recorded the car at
+that minute (approximate: at motorway speed a minute is well over a kilometre). Another car's toll takes the spot already
+recorded for the same gantry, if there is one. They appear on the [Trips and tolls dashboard](dashboard.md#trips-and-tolls).
+Tolls already imported without these are given them if you import the file again with those rows ticked.
+
 **Importing the same file twice doesn't double up.** A toll with the same car (the one for its date) and amount within a day of an expense you
 already have is flagged as a [possible duplicate](#possible-duplicates) and left unticked, and one that is saved
 exactly as it is (same car, category, time and amount) is skipped. One import takes up to 1,000 rows: download a
 shorter period from Linkt for more.
+
+## Estimated odometer
+
+An expense of **any category** with no odometer, on a car TeslaMate doesn't track, shows **≈ … km estimated** in the
+expense list and on its page, worked out from the readings near its date (those entered on the car or on any expense).
+Between two readings it is in proportion to the time. Up to 90 days past the last one (or before the first) it carries on
+at the pace of the readings there, if two at least 14 days apart give one; otherwise nothing is shown. An estimate is
+never saved, so it doesn't count towards cost per km, reminders or another estimate, and it improves as you add readings.

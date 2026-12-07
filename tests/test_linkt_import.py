@@ -323,3 +323,83 @@ def test_correcting_a_car_replaces_what_was_remembered(client, admin, two_at_onc
             data[f"include_{n}"], data[f"car_id_{n}"] = "on", "1"
     client.post(CONFIRM, data=data, headers=ORIGIN)
     assert [r["car_id"] for r in admin.execute("SELECT car_id FROM garagebooks.linkt_vehicle WHERE identifier = 'tag:10000000001'")] == [1]
+
+
+# ---- odometer and where the gantry is ------------------------------------------------------------------------------
+
+@pytest.fixture()
+def keep_link(admin):
+    """Put the test car's TeslaMate link back: no other fixture does."""
+    before = admin.execute("SELECT teslamate_car_id AS id FROM garagebooks.car WHERE id = 1").fetchone()["id"]
+    yield
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = %s WHERE id = 1", (before,))
+
+
+@pytest.fixture()
+def driven(admin, keep_link):
+    """The test car is TeslaMate's, with a position at the Tunnel East toll (1 March 11:40, Brisbane) and none elsewhere."""
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = 1 WHERE id = 1")
+    admin.execute("INSERT INTO positions (latitude, longitude, date, odometer, car_id) VALUES "
+                  "(-10.5, 120.25, '2026-03-01 01:40:20', 5000.4, 1)")
+
+
+def saved_toll(admin, amount="7.30", car=1):
+    return admin.execute("SELECT * FROM garagebooks.expense WHERE amount = %s AND car_id = %s", (amount, car)).fetchone()
+
+
+@pytest.mark.teslamate
+def test_a_teslamate_car_gets_its_odometer_and_the_gantrys_position(client, admin, driven):
+    html = upload(client).data.decode()
+    assert 'placeholder="5000"' in html
+    client.post(CONFIRM, data=tick_all(preview_fields(html, CONFIRM)), headers=ORIGIN)
+    toll = saved_toll(admin)
+    assert float(toll["odometer_km"]) == 5000.4
+    assert (float(toll["latitude"]), float(toll["longitude"])) == (-10.5, 120.25)
+    earlier = saved_toll(admin, "-1.50")              # before TeslaMate knew anything
+    assert earlier["odometer_km"] is None and earlier["latitude"] is None
+
+
+@pytest.mark.teslamate
+def test_a_blanked_position_is_no_position(client, admin, driven):
+    admin.execute("UPDATE positions SET latitude = 0, longitude = 0")
+    confirmed(client, admin)
+    assert saved_toll(admin)["latitude"] is None
+
+
+@pytest.mark.teslamate
+def test_a_typed_odometer_wins(client, admin, driven):
+    data = tick_all(preview_fields(upload(client).data.decode(), CONFIRM))
+    n = next(k.split("_")[1] for k, v in data.items() if k.startswith("amount_") and v == "7.30")
+    data[f"odometer_km_{n}"] = "5100"
+    client.post(CONFIRM, data=data, headers=ORIGIN)
+    assert float(saved_toll(admin)["odometer_km"]) == 5100
+
+
+@pytest.mark.teslamate
+def test_importing_a_saved_toll_again_fills_in_what_it_lacks(client, admin, driven):
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = NULL WHERE id = 1")
+    confirmed(client, admin)
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = 1 WHERE id = 1")
+    confirmed(client, admin)
+    assert float(saved_toll(admin)["odometer_km"]) == 5000.4 and saved_toll(admin)["latitude"] is not None
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense").fetchone()["n"] == 8
+
+
+@pytest.mark.teslamate
+def test_another_car_takes_the_position_recorded_for_the_same_gantry(client, admin, driven, two_at_once):
+    asked = upload(client).data.decode()
+    data = preview_fields(answer(client, asked, ALL | {"Tag 10000000001": "1"}).data.decode(), CONFIRM)
+    n = next(k.split("_")[1] for k, v in data.items() if k.startswith("amount_") and v == "7.30")
+    assert client.post(CONFIRM, data=data | {f"include_{n}": "on"}, headers=ORIGIN).status_code == 303      # car 1 passes it
+    assert client.post(CONFIRM, data=data | {f"include_{n}": "on", f"car_id_{n}": "2"}, headers=ORIGIN).status_code == 303
+    assert float(saved_toll(admin, car=2)["latitude"]) == -10.5
+    assert saved_toll(admin, car=2)["odometer_km"] is None
+
+
+def test_a_car_without_teslamate_is_shown_an_estimate_and_none_is_saved(client, admin, keep_link):
+    admin.execute("UPDATE garagebooks.car SET teslamate_car_id = NULL WHERE id = 1")
+    admin.execute("INSERT INTO garagebooks.odometer_reading (car_id, read_at, km) VALUES (1, '2026-01-01', 1000), (1, '2026-05-01', 7000)")
+    html = upload(client).data.decode()
+    assert "≈ " in html and "estimated" in html
+    client.post(CONFIRM, data=tick_all(preview_fields(html, CONFIRM)), headers=ORIGIN)
+    assert saved_toll(admin)["odometer_km"] is None
