@@ -5,8 +5,10 @@
     map_card.py watch /path/to/maps/folder             wait for GarageBooks' Copy to SD card button (as root,
                                                        so it can mount the card)
 
-It writes only to a removable USB drive formatted FAT, never formats anything, and refuses a card holding
-anything but an earlier map. Standard library only.
+It writes only to a removable USB drive formatted FAT and never formats anything. An earlier map on the card is
+deleted first; a card holding anything else is left untouched. With --hook COMMAND, `watch` runs
+`COMMAND event file message` for the events new-map, done and failed, to send a notification of your own.
+Standard library only.
 """
 
 import argparse
@@ -14,6 +16,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess  # nosec B404 - fixed programs, no shell
 import sys
@@ -22,7 +25,8 @@ import threading
 from pathlib import Path
 
 NAME = re.compile(r"[A-Za-z0-9_-]+\.zip")
-OF_A_MAP = {"mib1", "mib2", "metainfo2.txt", "system volume information"}
+MAP_FILES = {"mib1", "mib2", "metainfo2.txt"}
+SYSTEM_FILES = {"system volume information"}
 EVERY_SECONDS = 5
 
 
@@ -48,10 +52,23 @@ def cards(disks=None):
     return found
 
 
+def other_filesystem(disks=None):
+    """Whether a removable USB drive is in that holds something other than FAT (an exFAT card, say)."""
+    return any(v.get("fstype") not in (None, "vfat") for d in (block_devices() if disks is None else disks)
+               if d.get("tran") == "usb" and d.get("rm") in (True, "1") for v in [d, *d.get("children", [])])
+
+
+def clear_old_map(card):
+    for entry in Path(card).iterdir():
+        if entry.name.lower() in MAP_FILES:
+            shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
+
+
 def card_problem(card, needed):
-    others = sorted(p.name for p in Path(card).iterdir() if p.name.lower() not in OF_A_MAP and not p.name.startswith("."))
+    others = sorted(p.name for p in Path(card).iterdir()
+                    if p.name.lower() not in {*MAP_FILES, *SYSTEM_FILES} and not p.name.startswith("."))
     if others:
-        return f"The card holds other files ({', '.join(others[:3])}). Use an empty card."
+        return f"The card holds other files ({', '.join(others[:3])}). Nothing was touched: empty or format it yourself."
     usage = shutil.disk_usage(card)
     if usage.total < needed:
         return f"The card is too small: the map needs {needed / 1e9:.1f} GB."
@@ -100,7 +117,21 @@ def say(folder, name, state, **more):
     os.replace(temp, folder / ".card" / "status.json")
 
 
-def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip):
+def announce(folder, hook):
+    """Tell of each map zip that has arrived, once."""
+    record = folder / ".card" / "announced"
+    told = set(record.read_text().split()) if record.is_file() and not record.is_symlink() else set()
+    new = sorted(p.name for p in folder.glob("*.zip") if NAME.fullmatch(p.name) and p.name not in told)
+    for name in new:
+        hook("new-map", name, f"{name} is ready to copy to an SD card.")
+    if new:
+        handle, temp = tempfile.mkstemp(dir=record.parent)
+        with os.fdopen(handle, "w") as out:
+            out.write("\n".join(sorted(told | set(new))))
+        os.replace(temp, record)
+
+
+def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip, hook=None, foreign=other_filesystem):
     """One look: copy the map that was asked for, if a card is in."""
     folder = Path(folder)
     inbox = folder / ".card"
@@ -108,6 +139,8 @@ def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip):
         return
     inbox.mkdir(exist_ok=True)
     (inbox / "helper").touch()
+    if hook:
+        announce(folder, hook)
     request = inbox / "request"
     if request.is_symlink() or not request.is_file():
         return
@@ -117,6 +150,8 @@ def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip):
         if not NAME.fullmatch(name) or not archive.is_file():
             raise CardError("That map isn't in the maps folder.")
         devices = find()
+        if not devices and foreign():
+            raise CardError("The card isn't formatted as FAT32. Format it yourself, then press Copy again.")
         if not devices:
             say(folder, name, "waiting")
             return
@@ -127,14 +162,28 @@ def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip):
             if problem:
                 raise CardError(problem)
             say(folder, name, "copying", percent=0)
+            clear_old_map(card)
             extract(archive, card, lambda percent: (say(folder, name, "copying", percent=percent), (inbox / "helper").touch()))
-        say(folder, name, "done")
+        outcome = ("done", f"{name} is on the SD card. It is safe to remove.")
     except CardError as exc:
-        say(folder, name, "failed", message=str(exc))
+        outcome = ("failed", str(exc))
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"map_card: {exc}", file=sys.stderr)
-        say(folder, name, "failed", message="The copy failed: see the helper's log on the server.")
+        outcome = ("failed", "The copy failed: see the helper's log on the server.")
+    say(folder, name, outcome[0], **({} if outcome[0] == "done" else {"message": outcome[1]}))
     request.unlink(missing_ok=True)
+    if hook:
+        hook(outcome[0], name, outcome[1])
+
+
+def command_hook(command):
+    """A hook that runs the owner's command. Its failing never stops a copy."""
+    def tell(event, name, message):
+        try:
+            subprocess.run([*shlex.split(command), event, name, message], check=False, timeout=60)  # nosec B603
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"map_card: the hook failed: {exc}", file=sys.stderr)
+    return tell
 
 
 def main():
@@ -143,7 +192,9 @@ def main():
     one = sub.add_parser("copy")
     one.add_argument("archive", type=Path)
     one.add_argument("card", type=Path)
-    sub.add_parser("watch").add_argument("folder", type=Path)
+    watch = sub.add_parser("watch")
+    watch.add_argument("folder", type=Path)
+    watch.add_argument("--hook", help="run as `HOOK event file message`")
     args = parser.parse_args()
     if not shutil.which("7z"):
         sys.exit("map_card: 7-Zip isn't installed (apt install 7zip).")
@@ -151,12 +202,14 @@ def main():
         problem = card_problem(args.card, unzipped_size(args.archive))
         if problem:
             sys.exit(f"map_card: {problem}")
+        clear_old_map(args.card)
         unzip(args.archive, args.card, lambda percent: print(f"{percent}%", flush=True))
         print("Done. Eject the card before removing it.")
         return
+    hook = command_hook(args.hook) if args.hook else None
     while True:
         try:
-            step(args.folder)
+            step(args.folder, hook=hook)
         except OSError as exc:       # the share is away for a moment
             print(f"map_card: {exc}", file=sys.stderr)
         threading.Event().wait(EVERY_SECONDS)

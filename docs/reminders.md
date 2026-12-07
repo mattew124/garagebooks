@@ -124,8 +124,11 @@ sudo systemctl enable --now map-card
 ```
 
 While it runs, a downloaded map has a **Copy to SD card** button. Press it, then plug the card in (or the other way
-round). The helper writes only to a removable USB drive formatted FAT32, never formats it, and refuses a card that
-holds anything but an earlier map. When the page says it is safe to remove, it is.
+round). The helper writes only to a removable USB drive formatted FAT32 and never formats it. An earlier map on the card
+is deleted first; a card holding anything else is left untouched, and the page says so. When the page says it is safe to remove, it is.
+
+To be told by your own means, add `--hook /path/to/command` to the `ExecStart` line: the helper runs it as
+`command event file message` when a new map arrives (`new-map`) and when a copy ends (`done`, `failed`).
 
 With [notifications](notifications.md) set up, a finished download sends one with a **Copy to SD card** button that
 opens this page.
