@@ -175,7 +175,7 @@ reading, days and kilometres left, and the status. See [What the dashboard count
 ## Being told
 
 A reminder can be pushed to your phone when it comes due soon and again when it is overdue: set up
-[notifications](notifications.md) on the Settings page.
+[notifications](notifications.md) under Settings → Notifications.
 
 ## Upgrading
 

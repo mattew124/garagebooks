@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Settings is one page link with a sidebar.** The header's dropdown is gone; Categories moved from the header into the
+  sidebar, and the long Settings page is split into General, Invoice files, Tax, Notifications, Reading with AI and
+  Scheduled jobs, each with its own Save.
+
 - **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
 - **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
 

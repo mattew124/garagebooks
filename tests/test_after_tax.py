@@ -276,14 +276,14 @@ def test_the_sql_function_and_the_python_one_agree(pg, choices, pretax, posttax,
 # ---- Settings -----------------------------------------------------------------------------------------
 
 def post_settings(client, **over):
-    return client.post("/settings", data={"app_url": "", "grafana_url": "", **over}, headers=ORIGIN)
+    return client.post("/settings/tax", data=over, headers=ORIGIN)
 
 
-def set_rate(client, on=True, **over):
+def set_rate(client, on=True):
     """Choose $45,001 - $135,000 (30%), not exempt from the Medicare levy, for 2025-26: a marginal rate of 32% from
     1 July 2025 on (later years follow it). on=False clears it, so no year has a rate."""
     chosen = {"tax_employee_2025_bracket": "45001" if on else "", "tax_employee_2025_medicare": "not_exempt"}
-    assert post_settings(client, **chosen, **over).status_code == 303
+    assert post_settings(client, **chosen).status_code == 303
 
 
 # ---- the expense form -----------------------------------------------------------------------------------
@@ -522,7 +522,8 @@ def test_without_a_rate_the_report_says_so_and_shows_no_after_tax_figure(app):
 def test_the_after_tax_part_follows_the_pools_when_budgets_are_on(app):
     client, url, car_id = app
     add_lease(client, car_id)
-    set_rate(client, lease_budgets="1")             # saving Settings sets the budgets switch too
+    set_rate(client)
+    assert client.post("/settings", data={"lease_budgets": "1"}, headers=ORIGIN).status_code == 303
     fill_year(url, car_id)
     shown = text_of(section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()))
     assert "breakdown by pool" in shown and "$1,600.00" in shown

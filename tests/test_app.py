@@ -344,33 +344,33 @@ def test_settings_rejects_non_http_urls(client, admin):
 
 def test_settings_invoice_name_format(client, admin):
     q = lambda: admin.execute("SELECT invoice_name_format AS f FROM garagebooks.setting").fetchone()["f"]
-    base = {"app_url": "", "grafana_url": "", "invoice_date_format": ""}
+    base = {"invoice_date_format": ""}
     assert q() is None
-    ok = client.post("/settings", data={**base, "invoice_name_format": " %date - %category - %vendor "}, headers=ORIGIN)
+    ok = client.post("/settings/invoices", data={**base, "invoice_name_format": " %date - %category - %vendor "}, headers=ORIGIN)
     assert ok.status_code == 303 and q() == "%date - %category - %vendor"
-    bad = client.post("/settings", data={**base, "invoice_name_format": "%category"}, headers=ORIGIN)
+    bad = client.post("/settings/invoices", data={**base, "invoice_name_format": "%category"}, headers=ORIGIN)
     assert bad.status_code == 400 and b"%date" in bad.data and q() == "%date - %category - %vendor"
-    client.post("/settings", data={**base, "invoice_name_format": ""}, headers=ORIGIN)
+    client.post("/settings/invoices", data={**base, "invoice_name_format": ""}, headers=ORIGIN)
     assert q() is None
 
 
 def test_settings_multi_amount_choice(client, admin):
     q = lambda: admin.execute("SELECT multi_amount AS f FROM garagebooks.setting").fetchone()["f"]
-    base = {"app_url": "", "grafana_url": "", "invoice_date_format": "", "invoice_name_format": ""}
+    base = {"invoice_date_format": "", "invoice_name_format": ""}
     assert q() is None
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/invoices").data.decode()
     assert 'name="multi_amount"' in page and "largest" in page and "smallest" in page and "blank" in page.lower()
     assert '<option value="max" selected>' in page                      # the default, until a choice is saved
     for choice in ("min", "blank", "max"):
-        assert client.post("/settings", data={**base, "multi_amount": choice}, headers=ORIGIN).status_code == 303
+        assert client.post("/settings/invoices", data={**base, "multi_amount": choice}, headers=ORIGIN).status_code == 303
         assert q() == choice
-        assert f'<option value="{choice}" selected>' in client.get("/settings").data.decode()
-    assert client.post("/settings", data={**base, "multi_amount": "median"}, headers=ORIGIN).status_code == 400
+        assert f'<option value="{choice}" selected>' in client.get("/settings/invoices").data.decode()
+    assert client.post("/settings/invoices", data={**base, "multi_amount": "median"}, headers=ORIGIN).status_code == 400
     assert q() == "max"
 
 
 def test_settings_page_describes_every_alias(client):
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/invoices").data.decode()
     for alias in ("%date", "%category", "%vendor", "%car", "%amount", "%%"):
         assert alias in page
     assert "261107 Tyres - Tyre Shop.pdf" in page          # live example of the current setting
@@ -379,20 +379,20 @@ def test_settings_page_describes_every_alias(client):
 def test_settings_example_follows_the_saved_template(client, admin):
     admin.execute("UPDATE garagebooks.setting SET invoice_name_format = '%date - %category - %vendor', "
                   "invoice_date_format = 'yyyy-mm-dd'")
-    assert "2026-11-07 - Tyres - Tyre Shop.pdf" in client.get("/settings").data.decode()
+    assert "2026-11-07 - Tyres - Tyre Shop.pdf" in client.get("/settings/invoices").data.decode()
 
 
 def test_settings_invoice_date_format(client, admin):
     q = lambda: admin.execute("SELECT invoice_date_format AS f FROM garagebooks.setting").fetchone()["f"]
-    assert q() is None and b"yymmdd" in client.get("/settings").data      # default is shown
-    ok = client.post("/settings", data={"app_url": "", "grafana_url": "", "invoice_date_format": " YYYY-MM-DD "},
+    assert q() is None and b"yymmdd" in client.get("/settings/invoices").data      # default is shown
+    ok = client.post("/settings/invoices", data={"invoice_date_format": " YYYY-MM-DD "},
                      headers=ORIGIN)
     assert ok.status_code == 303 and q() == "yyyy-mm-dd"
-    assert b'value="yyyy-mm-dd"' in client.get("/settings").data
-    bad = client.post("/settings", data={"app_url": "", "grafana_url": "", "invoice_date_format": "yy/mm/dd"},
+    assert b'value="yyyy-mm-dd"' in client.get("/settings/invoices").data
+    bad = client.post("/settings/invoices", data={"invoice_date_format": "yy/mm/dd"},
                       headers=ORIGIN)
     assert bad.status_code == 400 and q() == "yyyy-mm-dd"
-    client.post("/settings", data={"app_url": "", "grafana_url": "", "invoice_date_format": ""}, headers=ORIGIN)
+    client.post("/settings/invoices", data={"invoice_date_format": ""}, headers=ORIGIN)
     assert q() is None                                                   # blank = back to the default
 
 
@@ -494,20 +494,20 @@ def test_no_fqdn_or_a_bad_one_leaves_urls_empty(blank_db, monkeypatch):
 
 def test_settings_file_name_defaults_are_real_text_you_can_edit(client, admin):
     """A placeholder vanishes as soon as you type, so the defaults are filled in as values."""
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/invoices").data.decode()
     assert 'name="invoice_date_format" maxlength="20" value="yymmdd"' in page
     assert 'name="invoice_name_format" maxlength="100" value="%date %category - %vendor"' in page
 
 
 def test_saving_the_default_file_name_keeps_following_the_default(client, admin):
     """The text is the default, so it's stored as 'default' (NULL) rather than frozen as a copy."""
-    data = {"app_url": "", "grafana_url": "", "invoice_date_format": "yymmdd",
+    data = {"invoice_date_format": "yymmdd",
             "invoice_name_format": "%date %category - %vendor"}
-    assert client.post("/settings", data=data, headers=ORIGIN).status_code == 303
+    assert client.post("/settings/invoices", data=data, headers=ORIGIN).status_code == 303
     row = admin.execute("SELECT invoice_date_format AS d, invoice_name_format AS n FROM garagebooks.setting").fetchone()
     assert row["d"] is None and row["n"] is None
     data["invoice_name_format"] = "%date - %category"
-    client.post("/settings", data=data, headers=ORIGIN)
+    client.post("/settings/invoices", data=data, headers=ORIGIN)
     assert admin.execute("SELECT invoice_name_format AS n FROM garagebooks.setting").fetchone()["n"] == "%date - %category"
 
 
@@ -536,8 +536,8 @@ def test_header_marks_the_page_you_are_on(client):
     assert home.count('aria-current="page"') == 1
     assert re.search(r'<a href="/" aria-current="page">Expenses</a>', home)
     cats = client.get("/categories").data.decode()
-    assert re.search(r'<a href="/categories" aria-current="page">Categories</a>', cats)
-    assert 'aria-current="page">Expenses<' not in cats
+    assert re.search(r'<a href="/categories" aria-current="page">Categories</a>', cats)         # in the settings sidebar
+    assert 'aria-current="page">Settings<' in cats and 'aria-current="page">Expenses<' not in cats
     assert 'aria-current="page">Settings<' in client.get("/settings").data.decode()
     assert 'aria-current' not in client.get("/new").data.decode()
 
