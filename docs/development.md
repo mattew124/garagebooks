@@ -385,5 +385,5 @@ Version numbering and the candidate-to-stable steps are in
 Three things check this, from cheapest to most thorough:
 
 - `tests/test_docs_drift.py` fails when the app reads a setting, or the Makefile has a target, that no page mentions.
-- The *Docs sync* workflow reads each pull request's code changes and, if a page has fallen behind, commits a Markdown-only fix to the branch. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`), and it skips drafts, forks and bots.
+- The *Docs sync* workflow runs weekly on `main` (and by hand), reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/weekly`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 - `/docs-sync` in Claude Code sweeps the whole repo for drift on demand.

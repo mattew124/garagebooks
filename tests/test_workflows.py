@@ -47,3 +47,14 @@ def test_the_edge_workflow_publishes_a_dev_build_and_never_a_release_tag():
     pushes = [i for i, s in enumerate(job["steps"]) if s.get("with", {}).get("push") is True]
     scans = [i for i, s in enumerate(job["steps"]) if "trivy" in str(s.get("run", "")).lower()]
     assert scans and pushes and min(scans) < min(pushes)
+
+
+def test_docs_sync_never_commits_to_a_feature_branch():
+    """A bot commit on a pull request's branch left the author behind it, with CI waiting for approval. It runs
+    weekly and by hand on main, and puts what it changes in a pull request of its own."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "docs-sync.yml").read_text())
+    assert set(workflow[True]) == {"schedule", "workflow_dispatch"}      # YAML reads the key `on` as True
+    (step,) = checkouts("docs-sync.yml")
+    assert step["with"]["ref"] == "main"
+    script = workflow["jobs"]["sync"]["steps"][-1]["run"]
+    assert 'git push --force origin "HEAD:docs-sync/weekly"' in script and "gh pr create --base main" in script
