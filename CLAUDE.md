@@ -73,22 +73,10 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 
 ## Commands
 
-```bash
-make help                        # every target, with a line each
-make test                        # pytest; needs docker, starts a throwaway Postgres (FILES=tests/test_x.py)
-make up                          # dev stack; also refresh, reset, down, logs, sample-expenses
-make codeql                      # CodeQL as in CI; `make codeql-setup` first, once
-make test-e2e                    # Playwright e2e suite, no stack; also what CI runs
-make test-browser                # Playwright against the dev stack; ONLY=text for one area; screenshots in .dev/screenshots
-make docs                        # docs preview; needs requirements-docs.txt
-```
-
-`Makefile` is the front door to all of it; `scripts/dev.sh` is the engine behind the stack targets, and you
-don't call it directly. Options are variables (`make up IMAGE=<ref>`, `make test-browser FAILED=1 ONLY=header
-ONEDRIVE=1`, `make prune DRY_RUN=1`); a new `dev.sh` command gets a target in the same change.
-
-
-First-time setup: `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
+Everything runs through `make`; `make help` lists each target with its options, so don't read the `Makefile` or
+`scripts/` to find one. Start a checkout with `make setup`. Merge a pull request with `make ship PR=<number>`.
+More in [docs/development.md](docs/development.md). A new `dev.sh` command gets a target, with its options in its
+help line, in the same change.
 
 Test a change as "Tests" below says (CI is the full pytest run), and look at the screenshots
 after any UI or dashboard change.
@@ -133,7 +121,7 @@ candidate-to-stable steps are in RELEASING.md.
   owner tests on (Microsoft sign-in is registered for its address only). A worktree's stack is for its own branch.
 - A fix found while testing `main` gets its own branch from `origin/main` and a pull request into `main`.
   Never push to `main` directly.
-- A pull request is merged once CI is green and the browser steps it touches have passed (see Tests); the
+- A pull request is merged (`make ship PR=<number>`) once CI is green and the browser steps it touches have passed (see Tests); the
   full stack browser suite runs on the main stack after a batch of merges. Retarget a stacked pull request to
   `main` when its base merges.
 
