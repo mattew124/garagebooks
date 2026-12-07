@@ -2,6 +2,8 @@
    A settings page extends this, fills `block settings`, and is listed in settings_nav.PAGES. #}
 {% extends "base.html" %}
 {% block main_attrs %} class="settings"{% endblock %}
+{# The message goes beside the sidebar: as a child of the grid it would take the sidebar's column. #}
+{% block message %}{% endblock %}
 {% block content %}
 <div class="settings-side">
   <button type="button" class="secondary settings-toggle" aria-expanded="false" aria-controls="settings-nav">Settings: {{ settings_page.label }}</button>
@@ -14,6 +16,7 @@
   </nav>
 </div>
 <div class="settings-body">
+  {% include "_message.html" %}
   {% block settings %}{% endblock %}
 </div>
 {% endblock %}

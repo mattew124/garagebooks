@@ -10,6 +10,7 @@ import uuid
 import pytest
 from playwright.sync_api import expect
 
+from garagebooks import settings_nav
 from tests.e2e.conftest import expect_layout
 
 PIXEL_7 = {"viewport": {"width": 412, "height": 839}, "device_scale_factor": 2.625, "is_mobile": True, "has_touch": True}
@@ -143,6 +144,27 @@ def test_settings_sidebar_on_a_desktop(page, demo, live_server):
         expect(side.locator("[aria-current=page]")).to_have_text(name)
         assert side.bounding_box()["x"] + side.bounding_box()["width"] <= page.locator(".settings-body").bounding_box()["x"]
         assert header_rows(page) == 1, name
+
+
+# Tesla words its own messages, and the Linkt import never shows one.
+OWN_MESSAGES = {"Tesla invoices and service history": ("saved", "Saved."), "Linkt toll import": None}
+WITH_MESSAGES = {p.label: OWN_MESSAGES.get(p.label, ("mail_connected", "Mailbox connected")) for p in settings_nav.PAGES}
+
+
+@pytest.mark.parametrize("name", [name for name, message in WITH_MESSAGES.items() if message])
+def test_settings_page_with_a_message_keeps_its_layout(page, demo, live_server, name):
+    """A message ("Mailbox connected...") sits above the page, and moves neither the sidebar nor the page."""
+    code, text = WITH_MESSAGES[name]
+    page.set_viewport_size(DESKTOP)
+    page.goto(live_server + "/settings")
+    side, body = page.locator(".settings-side"), page.locator(".settings-body")
+    side.get_by_role("link", name=name, exact=True).click()
+    expect(side.locator("[aria-current=page]")).to_have_text(name)
+    place = lambda: [(b["x"], b["y"], b["width"]) for b in (side.bounding_box(), body.bounding_box())]
+    usual = place()
+    page.goto(page.url.split("?")[0] + f"?msg={code}")
+    expect(body.locator("> .notice").filter(has_text=text)).to_be_visible()
+    assert place() == usual
 
 
 @phone
