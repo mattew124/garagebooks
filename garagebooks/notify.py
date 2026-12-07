@@ -68,8 +68,9 @@ def _tag(tag):
     return re.sub(r"[^a-z0-9_+-]", "", str(tag).lower())
 
 
-def send(url, fmt, title, message, tags=(), fetch=None):
+def send(url, fmt, title, message, tags=(), fetch=None, link=None):
     """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests.
+    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere.
     Raises jobs.JobError, in words for the owner, when it didn't arrive."""
     fetch = fetch or _post
     try:
@@ -84,6 +85,8 @@ def send(url, fmt, title, message, tags=(), fetch=None):
     except ValueError:
         raise JobError("The notification address is not a full http:// or https:// address.") from None
     title, message = str(title), str(message)
+    if link and fmt == "json":
+        message = f"{message}\n{link[1]}"
     if fmt == "json":
         headers["Content-Type"] = "application/json"
         body = json.dumps({"title": title, "message": message, "body": message}).encode()
@@ -93,6 +96,10 @@ def send(url, fmt, title, message, tags=(), fetch=None):
         clean = [t for t in (_tag(t) for t in tags) if t]
         if clean:
             headers["Tags"] = ",".join(clean)
+        if link:       # a comma or semicolon would be read as the next part of the action
+            address = _header_text(link[1]).replace(",", "%2C").replace(";", "%3B")
+            headers["Click"] = address
+            headers["Actions"] = f"view, {link[0]}, {address}"
         body = message.encode()
     host = host_of(url)
     try:
