@@ -149,7 +149,8 @@ with the button or dropped on the box. On a phone or tablet, **Take a photo** op
 photo upright, cuts away the table around the paper, straightens it, and makes a one-page PDF, so the invoice is saved
 in your OneDrive or invoice folder as a PDF, named like any other. The form shows that page before you save. If part
 of the invoice is missing or it is turned wrongly, tick **Keep the photo as taken**. The photo itself isn't kept.
-Cropping needs a darker background than the paper, and a sheet photographed at a slant isn't squared up. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
+A sheet photographed at a slant is squared up. This and the cropping need a darker background than the paper, with all
+four corners in the picture and nothing over the edges. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
 slip) are read the same way: the sale's own date, never an expiry or a next-service date, and the amount paid,
 never the subtotal, the GST, the cash handed over or the change. Importing invoices from a storage folder or from
 Outlook stays PDF-only: save a photo as a PDF there, or add it on the Add page instead.
