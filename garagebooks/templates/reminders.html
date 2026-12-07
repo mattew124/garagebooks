@@ -8,6 +8,7 @@
 {% block content %}
 <div class="page-head"><h1>Reminders</h1></div>
 {% if errors.get('new') %}<p class="notice bad" role="alert">Some details need another look: they are marked below.</p>{% endif %}
+{% include "_suggested_reminders.html" %}
 <h2 class="card-title" id="open-heading">Open</h2>
 {% if items %}
 <ul class="reminder-list" aria-labelledby="open-heading">
@@ -67,7 +68,6 @@
 <p class="empty">No open reminders. Add one below, or enter a lease with a registration date and its end date.</p>
 {% endif %}
 
-{% include "_suggested_reminders.html" %}
 {% if map_cars %}
 <section class="card stack" id="map-updates">
   <h2 class="card-title">Infotainment map updates</h2>

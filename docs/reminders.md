@@ -36,7 +36,7 @@ or both, and nothing follows it when it is resolved.
 ### Suggested reminders
 
 Where you have an expense for a service item (engine oil, oil filter, engine air filter, cabin air filter and so on)
-or for insurance or registration, the **Reminders** page offers a **Suggested reminders** card with the standard
+or for insurance or registration, the **Reminders** page offers a **Suggested reminders** card at the top with the standard
 interval for each, counted from that expense: engine oil and oil filter every 12 months or 15,000 km, the engine air
 filter every 24 months or 30,000 km. Change the months or km beside any of them first (leave one empty to go by the
 other alone). They are ticked; untick any, then **Add ticked reminders**. Nothing is
@@ -167,7 +167,8 @@ A resolved reminder stays in the **Resolved** list, newest first, with the expen
 resolved one by mistake, **Reopen** it.
 
 An open reminder that has been done before says so: open **Done … times before** for each date, odometer reading
-and expense. That covers the ones it repeated from, and any of the same car's with the same title.
+and expense. That covers the ones it repeated from, any of the same car's with the same title, and the car's earlier
+expenses with its service item ticked (or, with no item, in its category), even from before you added the reminder.
 
 ### Repeating reminders
 
