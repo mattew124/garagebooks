@@ -1768,3 +1768,12 @@ CREATE TABLE IF NOT EXISTS garagebooks.map_download (
 
 -- ntfy access token (Settings), encrypted with GARAGEBOOKS_ENCRYPTION_KEY and sent as a Bearer token. NULL = none.
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_token text;
+
+-- Which car a Linkt tag or number plate belongs to, as confirmed on its import page ('tag:123', 'plate:ABC123'): the
+-- import uses it when more than one car was owned on a toll's day. A car can have several (a tag is replaced, a plate
+-- changes with a move interstate), and one can pass to the next car.
+CREATE TABLE IF NOT EXISTS garagebooks.linkt_vehicle (
+    identifier text NOT NULL CHECK (identifier ~ '^(tag|plate):.{1,40}$'),
+    car_id     smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    PRIMARY KEY (identifier, car_id)
+);

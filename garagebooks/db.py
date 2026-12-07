@@ -848,6 +848,23 @@ def find_duplicates(conn, car_id, occurred_at, amount, window_days=DUPLICATE_WIN
          "period_days": max(window_days, PERIOD_DUPLICATE_WINDOW_DAYS), "tolerance": PERIOD_DUPLICATE_TOLERANCE}).fetchall()
 
 
+def linkt_vehicles(conn):
+    """{Linkt tag or plate: the ids of the cars it has been confirmed to be}."""
+    known = {}
+    for r in conn.execute("SELECT identifier, car_id FROM garagebooks.linkt_vehicle"):
+        known.setdefault(r["identifier"], set()).add(r["car_id"])
+    return known
+
+
+def learn_linkt_vehicle(conn, identifier, car_id, owned_then):
+    """Remember that `identifier` was `car_id`. Any other car owned that day (`owned_then`) it was thought to be is
+    forgotten, so a correction replaces a mistake; a car it was at another time is kept."""
+    conn.execute("DELETE FROM garagebooks.linkt_vehicle WHERE identifier = %s AND car_id = ANY(%s::smallint[]) AND car_id <> %s",
+                 (identifier, list(owned_then), car_id))
+    conn.execute("INSERT INTO garagebooks.linkt_vehicle (identifier, car_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                 (identifier, car_id))
+
+
 def expense_exists(conn, v):
     """Whether this very expense is saved already: same car, category, moment and amount."""
     return conn.execute("SELECT 1 FROM garagebooks.expense WHERE car_id = %(car_id)s AND category_id = %(category_id)s "

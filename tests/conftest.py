@@ -183,7 +183,7 @@ def admin(pg):
         # One round trip, not a dozen: this runs before every test. (No parameters, so psycopg sends it as one script.)
         script = [
             "TRUNCATE garagebooks.expense, garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
-            " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip,"
+            " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip, garagebooks.linkt_vehicle,"
             " garagebooks.odometer_reading, garagebooks.map_download, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync RESTART IDENTITY CASCADE",
         ]
         if TESLAMATE:

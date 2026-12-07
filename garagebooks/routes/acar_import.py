@@ -37,7 +37,8 @@ def acar_left_out(left_out):
     return "" if not parts else (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0])
 
 
-def acar_page(ctx, template="acar_upload.html", status=200, **page):
+def import_page(ctx, template="acar_upload.html", status=200, **page):
+    """An import page (aCar's or Linkt's): `template` with the cars to choose from and the car chosen so far."""
     with ctx.connect() as conn:
         cars = db.cars(conn)
     return render_template(template, cars=cars, car_id=page.pop("car_id", request.args.get("car_id", "")),
@@ -46,7 +47,13 @@ def acar_page(ctx, template="acar_upload.html", status=200, **page):
 
 @routes.get("/import/acar")
 def acar_import_page(ctx):
-    return acar_page(ctx)
+    return import_page(ctx)
+
+
+def new_category_choice(value, name):
+    """The list entry for a category an import makes when Import is pressed: it doesn't exist until then."""
+    return {"id": value, "name": f"{name} (new category)", "kind": "running", "applies_to": "all", "has_period": False,
+            "gst_free": False, "per_wheel": False, "has_litres": False}
 
 
 def acar_lists(ctx, categories, car_kind, new_items, with_catchall):
@@ -54,9 +61,7 @@ def acar_lists(ctx, categories, car_kind, new_items, with_catchall):
     would make (the catch-all and the new service items), which don't exist until Import is pressed."""
     offered = [c for c in categories if db.applies(c["applies_to"], car_kind)]
     if with_catchall:
-        offered.append({"id": ACAR_CATCHALL, "name": f"{ACAR_CATCHALL_NAME} (new category)", "kind": "running",
-                        "applies_to": "all", "has_period": False, "gst_free": False, "per_wheel": False,
-                        "has_litres": False})
+        offered.append(new_category_choice(ACAR_CATCHALL, ACAR_CATCHALL_NAME))
     with ctx.connect() as conn:
         items = list(db.service_items(conn))
     items += [{"id": f"new:{name}", "name": f"{name} (new)", "applies_to": "all",
@@ -204,26 +209,26 @@ def acar_import_preview(ctx):
     car_id = 0 if making else request.form.get("car_id", type=int)
     keep = {"car_id": request.form.get("car_id", "")}
     if not making and car_id not in car_ids:
-        return acar_page(ctx, error="Choose a car, or create a new one from the file.", status=400, **keep)
+        return import_page(ctx, error="Choose a car, or create a new one from the file.", status=400, **keep)
     upload = request.files.get("file")
     data = upload.read(ACAR_MAX_BYTES + 1) if upload and upload.filename else request.form.get("csv_text", "").encode()
     if not data:
-        return acar_page(ctx, error="Choose the CSV file aCar exported.", status=400, **keep)
+        return import_page(ctx, error="Choose the CSV file aCar exported.", status=400, **keep)
     if len(data) > ACAR_MAX_BYTES:
-        return acar_page(ctx, error="That file is too large to be an aCar export.", status=400, **keep)
+        return import_page(ctx, error="That file is too large to be an aCar export.", status=400, **keep)
     fill_ups = bool(request.form.get("fill_ups"))
     vehicle = request.form.get("vehicle") or None
     try:
         export = acar.parse(data, vehicle=vehicle, fill_ups=fill_ups)
     except acar.NotAnExport as exc:
-        return acar_page(ctx, error=str(exc), status=400, **keep)
+        return import_page(ctx, error=str(exc), status=400, **keep)
     if vehicle is None and len(export.vehicles) > 1:
-        return acar_page(ctx, vehicles=export.vehicles, csv_text=data.decode("utf-8", "replace").lstrip("\ufeff"),
-                         fill_ups=fill_ups, **keep)
+        return import_page(ctx, vehicles=export.vehicles, csv_text=data.decode("utf-8", "replace").lstrip("\ufeff"),
+                           fill_ups=fill_ups, **keep)
     if len(export.records) > ACAR_MAX_ROWS:
-        return acar_page(ctx, error=f"That has {len(export.records)} costs, more than one import takes "
-                               f"({ACAR_MAX_ROWS}). Leave the fill-ups out, or import one vehicle at a time.",
-                         status=400, **keep)
+        return import_page(ctx, error=f"That has {len(export.records)} costs, more than one import takes "
+                                 f"({ACAR_MAX_ROWS}). Leave the fill-ups out, or import one vehicle at a time.",
+                           status=400, **keep)
     first = next((v for v in export.vehicles if v["name"] == vehicle), None) or (export.vehicles[0] if export.vehicles else None)
     new_car = None
     if making:
@@ -236,7 +241,7 @@ def acar_import_preview(ctx):
         car = next(c for c in cars if c["id"] == car_id)
     rows, new_items, with_catchall = acar_preview_rows(ctx, export, car, categories)
     ctx.log.debug("acar preview car=%d records=%d left_out=%s new_items=%d", car_id, len(rows), dict(export.left_out), len(new_items))
-    return acar_page(ctx, "acar_preview.html", rows=rows, **acar_lists(ctx, categories, car["kind"], new_items, with_catchall),
-                     errors={}, error_list=[], left_out=acar_left_out(export.left_out),
-                     vehicle=vehicle or (export.vehicles[0]["name"] if export.vehicles else ""), new_car=new_car,
-                     car_errors={}, kinds=db.CAR_KINDS, **keep)
+    return import_page(ctx, "acar_preview.html", rows=rows, **acar_lists(ctx, categories, car["kind"], new_items, with_catchall),
+                       errors={}, error_list=[], left_out=acar_left_out(export.left_out),
+                       vehicle=vehicle or (export.vehicles[0]["name"] if export.vehicles else ""), new_car=new_car,
+                       car_errors={}, kinds=db.CAR_KINDS, **keep)

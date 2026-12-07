@@ -1,0 +1,21 @@
+{% extends "settings_base.html" %}
+{% block title %}Linkt toll import{% endblock %}
+{% block settings %}
+<h1>Linkt toll import</h1>
+{% if error %}<p class="notice bad" role="alert">{{ error }}</p>{% endif %}
+<p>Bring in the tolls on your <strong>Linkt</strong> account. On the Linkt website, open <em>History</em> and download it
+  as a CSV file (the one with Start Date, Type, Details and Amount columns). The next page shows every toll to check,
+  correct and untick, and <strong>nothing is saved until you press Import</strong>.</p>
+<p>Each toll is matched to the cars owned on its date. Where more than one was, you are asked which car each tag or
+  plate is, and that is remembered. If a toll is from a time with no car here, you are offered a car to make for it.</p>
+<form method="post" action="{{ url_for('linkt_import_preview') }}" enctype="multipart/form-data" class="card stack">
+  <div class="field">
+    <label for="linkt-file">Linkt history CSV file</label>
+    <div class="drop" id="linkt-drop" data-drop-ext=".csv">
+      <input type="file" id="linkt-file" name="file" accept=".csv,text/csv" required>
+      <small class="drop-hint" id="linkt-drop-hint" hidden>You can also drop the CSV file onto this box.</small>
+    </div>
+  </div>
+  <div class="row"><button type="submit" class="button">Read the file</button></div>
+</form>
+{% endblock %}
