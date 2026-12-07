@@ -31,7 +31,7 @@
     </div>
   </header>
   <main{% block main_attrs %}{% endblock %}>
-    {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+    {% block message %}{% include "_message.html" %}{% endblock %}
     {% block content %}{% endblock %}
   </main>
   <footer>
