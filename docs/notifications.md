@@ -17,6 +17,7 @@ GarageBooks can push a notice to your phone when something needs you. You give i
 | **Emails waiting to import** | When the `mail` job finds emails in a car's [mailbox folder](mailbox.md) that are not yet imported or skipped. | Once for each newest email: a new one arriving is told again. |
 | **Mailbox sign-in lost** | When Microsoft no longer accepts the saved mailbox sign-in. | Once each time it is lost. |
 | **TeslaMate is newer than tested** | Only if you tick the box on the Settings page (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
+| **Map downloaded** | When a [map download](reminders.md#copying-to-an-sd-card-on-the-server) finishes. With the app's address set on the Settings page, the notice opens the Reminders page (ntfy shows a **Copy to SD card** button; other services add the link to the message). | Once for each download. |
 
 Each notice names the car, the reminder and what it is due on. A reminder with an odometer reading that
 isn't known (TeslaMate absent or held back, and no reading entered by hand) is told on its date alone:
