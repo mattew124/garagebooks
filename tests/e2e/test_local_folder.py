@@ -68,6 +68,32 @@ def import_row_on_a_phone(page, ui, car, path):
         page.set_viewport_size(size)
 
 
+def attach_to_is_readable(page, ui, car, path):
+    """An import row at desktop width: "Attach to" reads as one line, with its list under it wide enough to use."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(ui + f"/local/import/{car}", wait_until="domcontentloaded")
+    expect(page.locator("#import-status-text")).to_have_text(re.compile(r"^(Read \d+ PDF|Every PDF)"), timeout=120000)
+    page.evaluate("""async ([url, path]) => {
+        const body = new FormData();
+        body.append("n", "0"); body.append("id", path); body.append("url", path);
+        body.append("name", path.split("/").pop()); body.append("folder", "");
+        const html = await (await fetch(url, {method: "POST", body})).text();
+        const form = document.getElementById("import-form");
+        form.hidden = false;
+        form.querySelector("tbody").insertAdjacentHTML("beforeend", html);
+    }""", [ui + f"/local/import/{car}/read", path])
+    row = page.locator("#import-form tbody tr").last
+    text = row.locator("label:has(select[name^=attach_]) small").bounding_box()
+    select = row.locator("select[name^=attach_]").bounding_box()
+    assert text["height"] < 30, f"'Attach to' is wrapped: {text}"
+    assert select["width"] > 150, f"the list is too narrow to read: {select}"
+    spill = row.evaluate("""(row) => [...row.querySelectorAll("td input, td select")].filter((el) => {
+        const box = el.getBoundingClientRect(), cell = el.closest("td").getBoundingClientRect();
+        return box.width && (box.left < cell.left - 1 || box.right > cell.right + 1);
+    }).map((el) => el.name)""")
+    assert spill == [], f"fields spill out of their column: {spill}"
+
+
 def test_local_folder(invoice_folder, page, pdf_page, demo, live_server, phone_font):  # noqa: F811
     car = demo[0]
     ui = live_server
@@ -170,7 +196,9 @@ def test_local_folder(invoice_folder, page, pdf_page, demo, live_server, phone_f
         page.click("#onedrive-pick")
         page.locator("#onedrive-picker").get_by_role("button", name="📁 Maintenance", exact=True).click()
         page.locator("#onedrive-picker-list li button", has_text="📄").first.click()
-        import_row_on_a_phone(page, ui, car, page.locator("input[name=invoice_path]").input_value())
+        stored = page.locator("input[name=invoice_path]").input_value()
+        import_row_on_a_phone(page, ui, car, stored)
+        attach_to_is_readable(page, ui, car, stored)
 
         # A folder that has lost its marker is an unmounted share: nothing in it is served, even a stored invoice.
         (invoice_folder / ".garagebooks").unlink()

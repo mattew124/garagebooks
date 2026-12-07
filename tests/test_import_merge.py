@@ -139,3 +139,45 @@ def test_the_list_and_the_edit_page_of_an_expense_without_documents_are_unchange
     post(stocked, admin)
     [expense] = rows(admin)
     assert "Attached documents" not in stocked.get(f"/{expense['id']}/edit").data.decode()
+
+
+# ---- attaching to an expense that is already saved ---------------------------------------
+
+def saved(admin, vendor="Example Garage", day="2026-10-20", amount="55.00", category="Service", invoice=None):
+    return admin.execute(
+        "INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor, invoice_path) "
+        "VALUES (1, %s, %s, %s, %s, %s) RETURNING id",
+        (category_id(admin, category), f"{day} 02:00+00", amount, vendor, invoice)).fetchone()["id"]
+
+
+def read_invoice_row(client):
+    return client.post("/local/import/1/read", headers=ORIGIN, data={
+        "n": "0", "id": path("invoice.pdf"), "url": path("invoice.pdf"), "name": "invoice.pdf", "folder": ""}).data.decode()
+
+
+@pytest.mark.parametrize(("expense", "offered"), [
+    pytest.param({}, True, id="same-vendor-nearby"),
+    pytest.param({"vendor": "Someone Else", "amount": "300.00"}, True, id="same-amount"),
+    pytest.param({"invoice": "/old.pdf"}, True, id="already-has-an-invoice"),
+    pytest.param({"vendor": "Someone Else"}, False, id="unrelated"),
+    pytest.param({"day": "2026-06-01"}, False, id="same-vendor-long-ago"),
+])
+def test_attach_to_offers_only_similar_saved_expenses(stocked, admin, expense, offered):
+    eid = saved(admin, **expense)
+    assert (f'value="e{eid}"' in read_invoice_row(stocked)) is offered
+
+
+def test_attaching_to_an_expense_with_an_invoice_adds_a_document(stocked, admin):
+    eid = saved(admin, invoice="/old.pdf")
+    resp = post(stocked, admin, attach_0=f"e{eid}", attach_1="0")
+    assert resp.status_code == 303 and "attached=1" in resp.headers["Location"]
+    [expense] = rows(admin)
+    assert expense["invoice_path"] == "/old.pdf"                       # never replaced
+    assert [(d["expense_id"], d["name"]) for d in documents(admin)] == [(eid, "invoice.pdf"), (eid, "report.pdf")]
+    post(stocked, admin, attach_0=f"e{eid}", attach_1="0")             # a double submit
+    assert len(documents(admin)) == 2 and len(rows(admin)) == 1
+
+
+def test_attaching_to_an_expense_that_is_not_this_cars_is_refused(stocked, admin):
+    resp = post(stocked, admin, attach_0="e999999")
+    assert resp.status_code == 400 and rows(admin) == [] and documents(admin) == []

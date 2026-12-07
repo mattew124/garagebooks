@@ -10,6 +10,7 @@ Microsoft is FakeOutlook (FakeMicrosoft plus the mail calls); PDF text is canned
 
 import base64
 import contextlib
+import copy
 import html
 import re
 from datetime import datetime, timezone
@@ -62,7 +63,7 @@ class FakeOutlook(FakeMicrosoft):
 
     def __init__(self):
         super().__init__()
-        self.messages = [dict(m) for m in MESSAGES]
+        self.messages = copy.deepcopy(MESSAGES)      # a test may change an attachment
         self.scopes = []
 
     def __call__(self, method, url, data=None, headers=None, raw=False):
@@ -527,3 +528,32 @@ def test_mail_file_serves_only_pdf_attachments(mailbox, ms):
     assert mailbox.get("/mail/file/1", query_string={"id": "M1 A1"}).status_code == 404
     assert mailbox.get("/mail/file/2", query_string={"id": "M1 A1"}).status_code == 404     # no such car
 
+
+
+# ---- attaching an email to an expense that is already saved --------------------------------
+
+def saved_tyres(admin, invoice=None):
+    return admin.execute(
+        "INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor, invoice_url) "
+        "VALUES (1, %s, '2026-10-24 02:00+00', 1234.50, 'Example Tyres Pty Ltd', %s) RETURNING id",
+        (cat(admin, "Tyres"), invoice)).fetchone()["id"]
+
+
+@pytest.mark.parametrize("invoice", [None, "https://1drv.ms/b/already"], ids=["no-invoice", "has-an-invoice"])
+def test_an_email_attaches_to_a_saved_expense(mailbox, admin, invoice):
+    existing = saved_tyres(admin, invoice)
+    f = scan(mailbox)["files"][0]
+    row = read_row(mailbox, 0, f)
+    assert f'<option value="e{existing}"' in row
+    assert (f'<option value="e{existing}" selected>' in row) is (invoice is None)
+
+    resp = confirm(mailbox, admin, [(f, {"attach": f"e{existing}"})])
+    assert resp.status_code == 303 and "attached=1" in resp.headers["Location"]
+    (e,) = rows(admin)
+    documents = admin.execute("SELECT expense_id, invoice_url FROM garagebooks.expense_document").fetchall()
+    if invoice is None:
+        assert e["invoice_url"] == f["url"] and documents == []
+    else:
+        assert e["invoice_url"] == invoice
+        assert [(d["expense_id"], d["invoice_url"]) for d in documents] == [(existing, f["url"])]
+    assert f["id"] not in [x["id"] for x in scan(mailbox)["files"]], "not offered again"

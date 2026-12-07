@@ -83,16 +83,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const button = importForm.querySelector("button[type=submit]");
     if (button && !button.disabled) button.textContent = importLabel();
   };
-  // "Attach to": the other rows, by number and file name, to merge a row's PDF into another row's expense.
+  // "Attach to": beside the saved expenses the server offers, the other rows, by number and file name, to merge a
+  // row's PDF into another row's expense.
   const refreshAttach = () => {
     importForm.querySelectorAll("select[data-attach]").forEach((select) => {
       const own = Number(select.name.slice(7));
       const keep = select.value || select.dataset.selected || "";
-      select.length = 1;
+      delete select.dataset.selected;
+      select.querySelectorAll("option[data-row]").forEach((option) => option.remove());
       importForm.querySelectorAll("input[name^=name_]").forEach((input) => {
         const k = Number(input.name.slice(5));
         if (k === own) return;
         const option = new Option(`${k === own - 1 ? "The row above" : "Row " + (k + 1)}: ${input.value}`, String(k));
+        option.dataset.row = "";
         select.add(option);
       });
       select.value = keep;
@@ -101,15 +104,19 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   if (importForm) {
     refreshAttach();
-    // Attaching a row merges it into the other one's expense, so it isn't imported or skipped by itself.
+    // Attaching to another row merges it into that one's expense, so it isn't imported or skipped by itself.
+    // Attaching to a saved expense ticks the row, as that is what Import acts on.
     importForm.addEventListener("change", (e) => {
       const m = /^attach_(\d+)$/.exec(e.target.name || "");
       if (!m) return;
-      const attached = e.target.value !== "";
+      const saved = e.target.value.startsWith("e");
+      const merged = e.target.value !== "" && !saved;
       ["include_", "skip_"].forEach((prefix) => {
         const box = importForm.elements[prefix + m[1]];
-        if (box && attached) box.checked = false;
-        if (box) box.disabled = attached;
+        if (!box) return;
+        if (merged) box.checked = false;
+        if (saved) box.checked = prefix === "include_";
+        box.disabled = merged;
       });
     });
   }
