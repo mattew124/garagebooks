@@ -1,4 +1,4 @@
-"""Settings and notification settings."""
+"""The settings area's own pages: general, invoice files, tax, jobs, notifications and reading with AI."""
 
 
 from urllib.parse import urlsplit
@@ -18,92 +18,130 @@ def register(app, ctx):
     routes.install(app, ctx)
 
 
+def parse_fields(parsers):
+    """The posted fields, each through its parser: what to save (or show back) and what was refused."""
+    values, errors = {}, {}
+    for field, (parse, blank) in parsers.items():
+        values[field] = request.form.get(field, blank)
+        try:
+            values[field] = parse(values[field])
+        except ValueError as exc:
+            errors[field] = str(exc)
+    return values, errors
+
+
+def save_and_return(ctx, endpoint, changes):
+    with ctx.connect() as conn:
+        db.save_settings(conn, **changes)
+    return saved(ctx, endpoint)
+
+
+def saved(ctx, endpoint):
+    ctx.refresh_dashboard()         # its links, budgets and cost-after-tax panels follow the settings
+    ctx.log.info("settings saved")
+    return redirect(url_for(endpoint, msg="settings"), 303)
+
+
+def page(template, errors=None, status=None, **context):
+    return render_template(template, errors=errors or {}, message=MESSAGES.get(request.args.get("msg", "")),
+                           **context), status or (400 if errors else 200)
+
+
 @routes.route("/settings", methods=["GET", "POST"])
 def settings(ctx):
-    values, errors = {}, {}
-    tax_values = {}
     if request.method == "POST":
-        for field in ("app_url", "grafana_url"):
-            raw = request.form.get(field, "")
-            values[field] = raw
-            try:
-                values[field] = validation.parse_url_setting(raw)
-            except ValueError as exc:
-                errors[field] = str(exc)
-        raw = request.form.get("invoice_date_format", "")
-        values["invoice_date_format"] = raw
-        try:
-            values["invoice_date_format"] = validation.parse_date_pattern(raw)
-        except ValueError as exc:
-            errors["invoice_date_format"] = str(exc)
-        raw = request.form.get("invoice_name_format", "")
-        values["invoice_name_format"] = raw
-        try:
-            values["invoice_name_format"] = validation.parse_name_format(raw)
-        except ValueError as exc:
-            errors["invoice_name_format"] = str(exc)
-        with ctx.connect() as conn:
-            tax_changes, tax_values, tax_errors = tax.parse_choices(request.form, db.tax_brackets(conn), today_here(ctx),
-                                                                     TAX_PEOPLE)
-        errors.update(tax_errors)
+        values, errors = parse_fields({"app_url": (validation.parse_url_setting, ""),
+                                       "grafana_url": (validation.parse_url_setting, "")})
         values["lease_budgets"] = bool(request.form.get("lease_budgets"))
-        raw = request.form.get("multi_amount", "max")
-        values["multi_amount"] = raw
-        try:
-            values["multi_amount"] = validation.parse_multi_amount(raw)
-        except ValueError as exc:
-            errors["multi_amount"] = str(exc)
         if not errors:
-            # The fields show the defaults as real text, so saving them unchanged means "default".
-            date_pattern = values["invoice_date_format"]
-            name_format = values["invoice_name_format"]
-            with ctx.connect() as conn:
-                db.save_settings(conn, values["app_url"], values["grafana_url"],
-                                 None if date_pattern == validation.DEFAULT_DATE_PATTERN else date_pattern,
-                                 None if name_format == validation.DEFAULT_NAME_FORMAT else name_format,
-                                 values["multi_amount"], values["lease_budgets"])
-                for (person, year), (lower, medicare) in tax_changes.items():
-                    db.set_tax_choice(conn, person, year, lower, medicare)
-            ctx.refresh_dashboard()         # the cost-after-tax panels appear and go with the tax brackets
-            ctx.log.info("settings saved")
-            return redirect(url_for("settings", msg="settings"), 303)
+            return save_and_return(ctx, "settings", values)
     else:
+        errors = {}
         with ctx.connect() as conn:
             values = db.get_settings(conn)
-    return render_settings(ctx, values, errors, tax_values=tax_values)
+    return page("settings.html", errors, values=values)
 
 
-def render_settings(ctx, values, errors, status=None, notify_errors=None, notify_format=None, test=None, tax_values=None,
-                    ai=None):
-    """The Settings page. The notification address is a secret: the page is only told its host. `tax_values` is
-    what a refused form sent for the tax table, shown back as it was. `ai` is what the AI card's form sent or its
-    test found (see ai_card); the API key is never shown, only whether one is saved."""
+@routes.route("/settings/invoices", methods=["GET", "POST"])
+def settings_invoices(ctx):
+    if request.method == "POST":
+        values, errors = parse_fields({"invoice_date_format": (validation.parse_date_pattern, ""),
+                                       "invoice_name_format": (validation.parse_name_format, ""),
+                                       "multi_amount": (validation.parse_multi_amount, "max")})
+        if not errors:
+            # The fields show the defaults as real text, so saving them unchanged means "default".
+            for field, default in (("invoice_date_format", validation.DEFAULT_DATE_PATTERN),
+                                   ("invoice_name_format", validation.DEFAULT_NAME_FORMAT)):
+                if values[field] == default:
+                    values[field] = None
+            return save_and_return(ctx, "settings_invoices", values)
+    else:
+        errors = {}
+        with ctx.connect() as conn:
+            values = db.get_settings(conn)
+    return page("settings_invoices.html", errors, values=values, aliases=validation.NAME_ALIASES,
+                date_default=validation.DEFAULT_DATE_PATTERN, name_default=validation.DEFAULT_NAME_FORMAT,
+                multi_choices=validation.MULTI_AMOUNT_CHOICES, example=name_example(values))
+
+
+@routes.route("/settings/tax", methods=["GET", "POST"])
+def settings_tax(ctx):
+    errors, tax_values, today = {}, {}, today_here(ctx)
     with ctx.connect() as conn:
-        ai = ai_card(ctx, db.get_llm(conn), **(ai or {}))
-        address, saved_format = db.get_notify(conn)
-        notify_teslamate = db.get_notify_teslamate(conn)
-        has_token = bool(db.get_notify_token(conn))
-        job_list = ctx.scheduler.status(conn)
-        ev_rates = db.ev_charging_table(conn)
-        rows, today = db.tax_brackets(conn), today_here(ctx)
+        rows = db.tax_brackets(conn)
+        if request.method == "POST":
+            changes, tax_values, errors = tax.parse_choices(request.form, rows, today, TAX_PEOPLE)
+    if request.method == "POST" and not errors:
+        with ctx.connect() as conn:
+            for (person, year), (lower, medicare) in changes.items():
+                db.set_tax_choice(conn, person, year, lower, medicare)
+        return saved(ctx, "settings_tax")
+    with ctx.connect() as conn:
         years = tax.settings_years(rows, today)
         people = TAX_PEOPLE if db.any_associate_lease(conn) else TAX_PEOPLE[:1]
         tax_rows = tax.settings_rows(rows, db.tax_choices(conn), {p: db.tax_positions(conn, p, years) for p in people},
                                      today, people)
-    return render_template("settings.html", values=values, errors=errors, aliases=validation.NAME_ALIASES,
-                           job_list=job_list, jobs_mode=ctx.jobs_mode, ev_rates=ev_rates, ev_source=ato.URLS["ev_charging"],
-                           tax_rows=tax_rows, tax_people={p: tax.PEOPLE[p] for p in people}, tax_values=tax_values or {},
-                           medicare=tax.MEDICARE, tax_field=tax.field, fbt_label=lease.fbt_label,
-                           date_default=validation.DEFAULT_DATE_PATTERN, name_default=validation.DEFAULT_NAME_FORMAT,
-                           multi_choices=validation.MULTI_AMOUNT_CHOICES, example=name_example(values),
-                           message=MESSAGES.get(request.args.get("msg", "")),
-                           notify={"host": notify.host_of(address) if address else None, "errors": notify_errors or {},
-                                   "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
-                                   "sent": request.form if notify_errors else {},
-                                   "format": notify_format or saved_format, "formats": notify.FORMATS, "test": test,
-                                   "teslamate": notify_teslamate},
-                           ai=ai,
-                           ), status or (400 if errors or notify_errors or ai["errors"] else 200)
+        ev_rates = db.ev_charging_table(conn)
+    return page("settings_tax.html", errors, ev_rates=ev_rates, ev_source=ato.URLS["ev_charging"], tax_rows=tax_rows,
+                tax_people={p: tax.PEOPLE[p] for p in people}, tax_values=tax_values, medicare=tax.MEDICARE,
+                tax_field=tax.field, fbt_label=lease.fbt_label)
+
+
+@routes.get("/settings/jobs")
+def settings_jobs(ctx):
+    with ctx.connect() as conn:
+        job_list = ctx.scheduler.status(conn)
+    return page("settings_jobs.html", job_list=job_list, jobs_mode=ctx.jobs_mode)
+
+
+@routes.get("/settings/notifications")
+def settings_notifications(ctx):
+    return render_notifications(ctx)
+
+
+def render_notifications(ctx, errors=None, fmt=None, test=None):
+    """The Notifications page. The address is a secret: the page is only told its host."""
+    with ctx.connect() as conn:
+        address, saved_format = db.get_notify(conn)
+        teslamate = db.get_notify_teslamate(conn)
+        has_token = bool(db.get_notify_token(conn))
+    return page("settings_notifications.html", status=400 if errors else 200,
+                notify={"host": notify.host_of(address) if address else None, "errors": errors or {},
+                        "format": fmt or saved_format, "formats": notify.FORMATS, "test": test, "teslamate": teslamate,
+                        "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
+                        "sent": request.form if errors else {}})
+
+
+@routes.get("/settings/ai")
+def settings_ai(ctx):
+    return render_ai(ctx)
+
+
+def render_ai(ctx, **card):
+    """The Reading with AI page. `card` is what its form sent or its test found (see ai_card)."""
+    with ctx.connect() as conn:
+        ai = ai_card(ctx, db.get_llm(conn), **card)
+    return page("settings_ai.html", status=400 if ai["errors"] else 200, ai=ai)
 
 
 def ai_card(ctx, saved, errors=None, sent=None, test=None):
@@ -138,10 +176,10 @@ def ai_save(ctx):
         elif provider and not key:
             errors["llm_api_key"] = "Paste the provider's API key."
         if errors:
-            return render_settings(ctx, db.get_settings(conn), {}, ai={"errors": errors, "sent": sent})
+            return render_ai(ctx, errors=errors, sent=sent)
         db.save_llm(conn, None if clear else provider, model, key)
     ctx.log.info("AI reading saved: %s", f"on ({provider}, {model or llm.DEFAULT_MODEL})" if provider and not clear else "off")
-    return redirect(url_for("settings", msg="ai_saved", _anchor="ai"), 303)
+    return redirect(url_for("settings_ai", msg="ai_saved"), 303)
 
 
 @routes.post("/settings/ai/test")
@@ -149,7 +187,7 @@ def ai_test(ctx):
     """Ask the provider which models the saved key may use (no document is sent), and say whether the chosen one is
     among them."""
     with ctx.connect() as conn:
-        saved, values = db.get_llm(conn), db.get_settings(conn)
+        saved = db.get_llm(conn)
     reader = llm.reader(saved, ctx.secret_box, ctx.llm_transport)
     if reader is None:
         test = {"ok": False, "text": "Turn it on and save an API key first."}
@@ -166,7 +204,7 @@ def ai_test(ctx):
                 test = {"ok": False, "text": f"The key works, but {reader.model} isn't among the models it can use. "
                                              "Pick one of these and save.", "models": usable}
     ctx.log.info("AI reading tested: %s", "ok" if test["ok"] else "failed")
-    return render_settings(ctx, values, {}, status=200, ai={"test": test})
+    return render_ai(ctx, test=test)
 
 
 def _field(errors, name, parse):
@@ -237,17 +275,15 @@ def notifications_save(ctx):
             if fmt == "ntfy":
                 token = _notify_token(ctx, errors, address, saved_address, saved_token)
         if errors:
-            values = db.get_settings(conn)
-            return render_settings(ctx, values, {}, notify_errors=errors, notify_format=fmt or "ntfy")
+            return render_notifications(ctx, errors=errors, fmt=fmt or "ntfy")
         db.save_notify(conn, address, fmt, token)
         db.save_notify_teslamate(conn, request.form.get("notify_teslamate"))
-        values = db.get_settings(conn)
     ctx.log.info("notification settings saved: %s", "on (" + notify.host_of(address) + ")" if address else "off")
     if request.form.get("notify_create"):
         test = _publish(ctx, "GarageBooks topic ready", "GarageBooks will send its notices to this topic.",
                         "Saved. Topic created on {host}: subscribe to it in the ntfy app.")
-        return render_settings(ctx, values, {}, status=200, test=test)
-    return redirect(url_for("settings", msg="notify_saved"), 303)
+        return render_notifications(ctx, test=test)
+    return redirect(url_for("settings_notifications", msg="notify_saved"), 303)
 
 
 @routes.post("/settings/notifications/test")
@@ -255,6 +291,4 @@ def notifications_test(ctx):
     """Send one notice now to the saved address."""
     test = _publish(ctx, "GarageBooks test notice", "If you can read this, notifications are working.",
                     "A test notice was sent to {host}. Check that it arrived.")
-    with ctx.connect() as conn:
-        values = db.get_settings(conn)
-    return render_settings(ctx, values, {}, status=200, test=test)
+    return render_notifications(ctx, test=test)

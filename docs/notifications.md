@@ -1,7 +1,7 @@
 # Notifications
 
 GarageBooks can push a notice to your phone when something needs you. You give it an address
-(ntfy, an Apprise API, or a Home Assistant webhook) on the **Settings** page, and a
+(ntfy, an Apprise API, or a Home Assistant webhook) under **Settings → Notifications**, and a
 [scheduled job](scheduled-jobs.md) sends the notices. With no address set, nothing is sent.
 
 ## What you are told, and when
@@ -16,7 +16,7 @@ GarageBooks can push a notice to your phone when something needs you. You give i
 | **OneDrive sign-in lost** | When the app finds that Microsoft no longer accepts the saved sign-in. | Once each time it is lost. |
 | **Emails waiting to import** | When the `mail` job finds emails in a car's [mailbox folder](mailbox.md) that are not yet imported or skipped. | Once for each newest email: a new one arriving is told again. |
 | **Mailbox sign-in lost** | When Microsoft no longer accepts the saved mailbox sign-in. | Once each time it is lost. |
-| **TeslaMate is newer than tested** | Only if you tick the box on the Settings page (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
+| **TeslaMate is newer than tested** | Only if you tick the box under Settings → Notifications (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
 
 Each notice names the car, the reminder and what it is due on. A reminder with an odometer reading that
 isn't known (TeslaMate absent or held back, and no reading entered by hand) is told on its date alone:
@@ -42,10 +42,10 @@ Connecting again clears it.
 
 ## Setting it up
 
-Open **Settings**, find **Notifications**, choose the format, fill in its boxes and press **Save
+Open **Settings → Notifications**, choose the format, fill in its boxes and press **Save
 notifications**. Then press **Send a test notice** to check it arrives.
 
-<!-- screenshot: settings-notifications - The Notifications section of the Settings page, with an address saved and the test notice sent -->
+<!-- screenshot: settings-notifications - The Notifications page of Settings, with an address saved and the test notice sent -->
 
 !!! warning "The topic and the token are secrets"
     On an open server, anyone who has an ntfy topic name can read it and post to it, and anyone who has a
@@ -119,7 +119,7 @@ it), and says on the page how it went: sent, or in words why not (for example *t
 
 The notices are sent by the `notifications` scheduled job, which runs every 15 minutes in the app or in
 the [worker container](reference.md), wherever `SCHEDULER` puts the jobs. Its last run (when, and
-*3 sent*, *nothing new*, *off*, or why it failed) is shown with the other jobs on the Settings page.
+*3 sent*, *nothing new*, *off*, or why it failed) is shown with the other jobs under Settings → Scheduled jobs.
 With `SCHEDULER=off` no notices are sent.
 
 ## Upgrading

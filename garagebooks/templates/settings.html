@@ -1,8 +1,7 @@
-{% extends "base.html" %}
-{% block title %}Settings{% endblock %}
-{% block main_attrs %} class="narrow"{% endblock %}
-{% block content %}
-<h1>Settings</h1>
+{% extends "settings_base.html" %}
+{% block title %}General{% endblock %}
+{% block settings %}
+<h1>General</h1>
 <form method="post" class="card stack">
   <label>Grafana dashboard URL
     <input type="url" name="grafana_url" maxlength="2048" value="{{ values.grafana_url or '' }}"
@@ -14,190 +13,12 @@
            placeholder="https://teslamate.example.com/garagebooks/">
     {% if errors.app_url %}<span class="error">{{ errors.app_url }}</span>{% endif %}
     <small>Where you open this app. The Grafana dashboard's “Add / edit expenses” link goes here.</small></label>
-  <label>Invoice file name date
-    <input type="text" name="invoice_date_format" maxlength="20" value="{{ values.invoice_date_format or date_default }}"
-           placeholder="{{ date_default }}" autocomplete="off" spellcheck="false">
-    {% if errors.invoice_date_format %}<span class="error">{{ errors.invoice_date_format }}</span>{% endif %}
-    <small>The date at the start of the invoice PDFs the app saves, e.g. <code>261107</code>. Use yyyy, yy, mm and dd, with - _ . or a space between (<code>yyyy-mm-dd</code> gives <code>2026-11-07</code>). Blank uses <code>yymmdd</code>.</small></label>
-  <label>Invoice file name
-    <input type="text" name="invoice_name_format" maxlength="100" value="{{ values.invoice_name_format or name_default }}"
-           placeholder="{{ name_default }}" autocomplete="off" spellcheck="false">
-    {% if errors.invoice_name_format %}<span class="error">{{ errors.invoice_name_format }}</span>{% endif %}
-    <small>How uploaded invoices, and files you rename on import, are named. <code>.pdf</code> is added for you; clear it to go back to
-      <code>{{ name_default }}</code>. It must include <code>%date</code> and <code>%category</code> or <code>%vendor</code>.
-      Example with these settings: <code>{{ example }}</code></small></label>
-  <dl class="aliases">
-    {% for alias, text in aliases.items() %}<dt><code>%{{ alias }}</code></dt><dd>{{ text }}</dd>
-    {% endfor %}<dt><code>%%</code></dt><dd>a percent sign</dd>
-  </dl>
-  <small>A blank alias is left out together with the separator before it, so <code>%date - %category - %vendor</code>
-    without a vendor gives <code>261107 - Tyres.pdf</code>. Files already saved keep their names.</small>
-  <label>When an invoice offers several amounts
-    <select name="multi_amount">
-      {% for key, text in multi_choices.items() %}<option value="{{ key }}" {{ 'selected' if (values.multi_amount or 'max') == key }}>{{ text }}</option>
-      {% endfor %}
-    </select>
-    {% if errors.multi_amount %}<span class="error">{{ errors.multi_amount }}</span>{% endif %}
-    <small>Some invoices give a choice, such as a registration renewal for 6 or 12 months. This picks which
-      figure is read from a <em>Total due</em> line that shows more than one. Choose “blank” to type it in yourself.</small></label>
   <label class="check" for="lease-budgets"><input id="lease-budgets" type="checkbox" name="lease_budgets" value="1" {{ 'checked' if values.lease_budgets }}>
     <span>Track lease budgets<br><small>For a salary-packaged car whose provider sets a yearly budget for each running cost. Adds the budgets to
       a car's lease, a budget pool to each category, and the budgets to the FBT year report. Leave it off if you don't follow them:
       budgets already entered are kept.</small></span></label>
-  <section class="stack" id="after-tax-settings">
-    <h2 class="card-title">Cost after tax</h2>
-    <p><small>For each income year (1 July to 30 June), the tax bracket your taxable income falls in and your Medicare levy status. An expense's date decides
-      its year, and its marginal rate is the bracket's rate plus the levy (2%, 1% when half exempt, none when exempt). It shows what an expense paid from a lease
-      package costs after tax. A year left blank uses the latest earlier year's choice (for the income its bracket stands for). Only the bracket is kept, never a
-      salary. With no year chosen, no after-tax figure is shown. This is arithmetic on what you choose, not tax advice.</small></p>
-    <div class="table-wrap"><table id="tax-years" class="compact">
-      <thead><tr><th>Income year</th>{% for person, name in tax_people.items() %}<th>{{ name }}: tax bracket</th><th>Medicare levy</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for row in tax_rows %}
-      <tr data-year="{{ row.year }}"><th scope="row">{{ row.label }}{% if row.table_note %}<br><small>{{ row.table_note }}</small>{% endif %}</th>
-        {% for person in tax_people %}{% set p = row.people[person] %}
-        {% set bname = tax_field(person, row.year, 'bracket') %}{% set mname = tax_field(person, row.year, 'medicare') %}
-        {% set chosen = tax_values.get(bname, p.choice.bracket_lower|string if p.choice else '') %}
-        {% set status = tax_values.get(mname, p.choice.medicare if p.choice else 'not_exempt') %}
-        <td><select name="{{ bname }}" aria-label="{{ tax_people[person] }}: tax bracket for {{ row.label }}">
-            <option value="">{{ 'Same as the year before' }}</option>
-            {% for b in row.brackets %}<option value="{{ b.lower_income }}" {{ 'selected' if chosen == b.lower_income|string }}>{{ b.label }}</option>
-            {% endfor %}</select>
-          {% if errors.get(bname) %}<span class="error">{{ errors[bname] }}</span>{% endif %}
-          {% if p.note %}<br><small class="tax-note">{{ p.note }}</small>{% endif %}</td>
-        <td><select name="{{ mname }}" aria-label="{{ tax_people[person] }}: Medicare levy for {{ row.label }}">
-            {% for key, text in medicare.items() %}<option value="{{ key }}" {{ 'selected' if status == key }}>{{ text }}</option>
-            {% endfor %}</select>
-          {% if errors.get(mname) %}<span class="error">{{ errors[mname] }}</span>{% endif %}</td>
-        {% endfor %}
-      </tr>
-      {% endfor %}
-      </tbody>
-    </table></div>
-    <h3 class="card-title">ATO rate for home charging an electric car</h3>
-    <div class="table-wrap"><table id="ev-rates" class="compact">
-      <thead><tr><th>FBT year</th><th class="num">Cents per km</th><th>Source</th><th>Last checked</th></tr></thead>
-      <tbody>
-      {% for r in ev_rates %}
-      <tr><td>{{ fbt_label(r.fbt_year) }}</td><td class="num">{{ r.cents_per_km }}</td>
-        <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener noreferrer">ATO, PCG 2024/2</a>{% else %}Shipped with GarageBooks{% endif %}</td>
-        <td>{{ r.checked_at | when if r.checked_at else 'Not yet' }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table></div>
-    <small>What a provider may reimburse for charging an electric car at home on a novated or associate lease, by FBT year. A year with no row uses the latest
-      earlier year's rate, and the FBT year report says which it used. The <strong>ato_rates</strong> job below reads these, and the tax brackets, from the
-      <a href="{{ ev_source }}" target="_blank" rel="noopener noreferrer">ATO's pages</a> each week, and keeps the last good set if a page can't be read.</small>
-  </section>
   <button type="submit" class="button">Save</button>
 </form>
-<section class="card stack" id="scheduled-jobs">
-  <h2 class="card-title">Scheduled jobs</h2>
-  <p id="jobs-where">{% if jobs_mode == "worker" %}These jobs run in a worker container, a second container from the same image.
-    {%- elif jobs_mode == "off" %}Scheduled jobs are switched off (<code>SCHEDULER=off</code>), so none of these run. See
-    <a href="{{ docs_url }}scheduled-jobs/" target="_blank" rel="noopener noreferrer">Scheduled jobs</a> in the documentation to turn them on.
-    {%- else %}These jobs are run by this app, in the background.{% endif %}</p>
-  <ul class="jobs">
-    {% for job in job_list %}{% set state = job | job_state %}
-    <li data-job="{{ job.name }}" data-state="{{ state }}">
-      <strong>{{ job.name }}</strong>, {{ job.every | every }}<br>
-      <small>{{ job.description }}</small><br>
-      <small>Last run:
-        {% if state == "never" %}Not run yet.
-        {%- else %}{{ job.last_started_at | when }}.
-          {% if state == "ok" %}OK{% if job.last_message %}: {{ job.last_message }}{% endif %}.
-          {%- elif state == "failed" %}Failed{% if job.last_message %}: {{ job.last_message }}{% endif %}.
-          {%- else %}Running, or interrupted.{% endif %}
-          Next due: {{ job.next_due_at | when }}.{% endif %}</small>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-<h2 id="notifications">Notifications</h2>
-<form method="post" action="{{ url_for('notifications_save') }}" class="card stack">
-  <p>Push a notice to your phone when a reminder comes due, the Microsoft client secret is nearing its expiry date, or the
-    OneDrive sign-in is lost, or (if you tick the box below) TeslaMate is upgraded past what GarageBooks was tested with. Each is sent once. Leave the address empty to keep notifications off.</p>
-  <label>Format
-    <select name="notify_format">
-      {% for key, text in notify.formats.items() %}<option value="{{ key }}" {{ 'selected' if notify.format == key }}>{{ text }}</option>
-      {% endfor %}
-    </select>
-    {% if notify.errors.notify_format %}<span class="error">{{ notify.errors.notify_format }}</span>{% endif %}
-    <small>ntfy sends the message as plain text. JSON sends <code>title</code>, <code>message</code> and <code>body</code>.</small></label>
-  {% if notify.host %}<p>Sending to <strong>{{ notify.host }}</strong>. Leave a box empty to keep what is saved.</p>{% endif %}
-  <label class="ntfy-only">ntfy server
-    <input type="text" inputmode="url" name="notify_server" maxlength="400" autocomplete="off" spellcheck="false" autocapitalize="none"
-           value="{{ notify.sent.get('notify_server', '') }}" placeholder="{{ 'Saved: ' ~ notify.host if notify.host else 'https://ntfy.example' }}">
-    {% if notify.errors.notify_server %}<span class="error">{{ notify.errors.notify_server }}</span>{% endif %}</label>
-  <label class="ntfy-only">Topic
-    <input type="text" name="notify_topic" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none"
-           value="{{ notify.sent.get('notify_topic', '') }}" placeholder="{{ 'Saved: ••••••' if notify.host else 'garagebooks' }}">
-    {% if notify.errors.notify_topic %}<span class="error">{{ notify.errors.notify_topic }}</span>{% endif %}</label>
-  <label class="ntfy-only">Access token (if the server asks for one)
-    <input type="text" name="notify_token" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="none"
-           placeholder="{{ 'Saved: ••••••' if notify.has_token else 'tk_…' }}">
-    {% if notify.errors.notify_token %}<span class="error">{{ notify.errors.notify_token }}</span>{% endif %}
-    {% if not notify.can_encrypt %}<small>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to save a token: it is kept encrypted.</small>{% endif %}</label>
-  <label class="json-only">Notification address
-    <input type="text" inputmode="url" name="notify_url" maxlength="500" autocomplete="off" spellcheck="false" autocapitalize="none"
-           value="{{ notify.sent.get('notify_url', '') }}"
-           placeholder="{{ 'Saved: ' ~ notify.host if notify.host else 'https://apprise.example/notify/your-key' }}">
-    {% if notify.errors.notify_url %}<span class="error">{{ notify.errors.notify_url }}</span>{% endif %}</label>
-  {% if notify.host %}<label class="check" for="notify-clear"><input id="notify-clear" type="checkbox" name="notify_clear" value="1">
-    <span>Remove the saved address and token (turns notifications off)</span></label>{% endif %}
-  <label class="check" for="notify-teslamate"><input id="notify-teslamate" type="checkbox" name="notify_teslamate" value="1" {{ 'checked' if notify.teslamate }}>
-    <span>Tell me when TeslaMate is newer than GarageBooks has been tested with (its figures are held back until you upgrade)</span></label>
-  <small class="ntfy-only">ntfy makes a topic the first time something is published to it, so <strong>Save and create topic</strong>
-    saves these and publishes the first message. The topic and token are not shown again.</small>
-  <small class="json-only">Examples (use your own): an Apprise API <code>https://apprise.example/notify/your-key</code>; a Home
-    Assistant webhook <code>https://homeassistant.example/api/webhook/your-webhook-id</code>.</small>
-  <button type="submit" class="button">Save notifications</button>
-  <button type="submit" class="button secondary ntfy-only" name="notify_create" value="1">Save and create topic</button>
-</form>
-<form method="post" action="{{ url_for('notifications_test') }}" class="card stack">
-  <button type="submit" class="button secondary">Send a test notice</button>
-  <small>Sends one notice now to the saved address. Save first if you have just changed it.</small>
-  {% if notify.test %}<p class="{{ 'notice' if notify.test.ok else 'error' }}" role="status">{{ notify.test.text }}</p>{% endif %}
-</form>
-<h2 id="ai">Reading documents with AI</h2>
-{% if not ai.available %}
-<div class="card stack"><p>An LLM can read what the built-in rules can't, but its API key is kept encrypted:
-  set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> first (see the OneDrive page of the documentation).</p></div>
-{% else %}
-<form method="post" action="{{ url_for('ai_save') }}" class="card stack">
-  <p>When the Add page can't read a document's date, amount, vendor, category or fuel figures, they can be asked of
-    an LLM. Only the text read from the document is sent, never the file, and card, terminal, approval and account
-    numbers, long numbers and email addresses are taken out first. A figure is only filled in if it is printed in
-    the document, and the box under the file says which fields the AI read.</p>
-  <label>Provider
-    <select name="llm_provider">
-      <option value="">Off</option>
-      {% for key, text in ai.providers.items() %}<option value="{{ key }}" {{ 'selected' if ai.provider == key }}>{{ text }}</option>{% endfor %}
-    </select>
-    {% if ai.errors.llm_provider %}<span class="error">{{ ai.errors.llm_provider }}</span>{% endif %}
-    <small>On Gemini's free tier, Google may use what is sent to improve its products, and people may read it.
-      A key from a project with billing turned on is not used that way.</small></label>
-  <label>API key
-    <input type="password" name="llm_api_key" maxlength="200" autocomplete="off" spellcheck="false"
-           placeholder="{{ 'A key is saved (leave blank to keep it)' if ai.has_key else 'Paste the key from Google AI Studio' }}">
-    {% if ai.errors.llm_api_key %}<span class="error">{{ ai.errors.llm_api_key }}</span>{% endif %}
-    <small>{% if ai.has_key %}A key is saved. {% endif %}It is kept encrypted, and never shown here again.</small></label>
-  {% if ai.has_key %}<label class="check" for="llm-clear"><input id="llm-clear" type="checkbox" name="llm_clear" value="1">
-    <span>Remove the saved key (turns reading with AI off)</span></label>{% endif %}
-  <label>Model
-    <input name="llm_model" value="{{ ai.model }}" maxlength="80" autocomplete="off" spellcheck="false" list="llm-models">
-    {% if ai.test and ai.test.models %}<datalist id="llm-models">{% for m in ai.test.models %}<option value="{{ m }}">{% endfor %}</datalist>{% endif %}
-    {% if ai.errors.llm_model %}<span class="error">{{ ai.errors.llm_model }}</span>{% endif %}
-    <small>{{ ai.default_model }} follows Google's latest Flash model. Press Test to see the ones your key can use.</small></label>
-  <button type="submit" class="button">Save reading with AI</button>
-</form>
-<form method="post" action="{{ url_for('ai_test') }}" class="card stack">
-  <button type="submit" class="button secondary">Test the key</button>
-  <small>Asks Google which models the saved key can use. No document is sent. Save first if you have just changed it.</small>
-  {% if ai.test %}<p class="{{ 'notice' if ai.test.ok else 'error' }}" role="status">{{ ai.test.text }}</p>
-  {% if ai.test.models %}<p><small>Models: {{ ai.test.models | join(', ') }}</small></p>{% endif %}{% endif %}
-</form>
-{% endif %}
 <p><small>Grafana logo: <a href="{{ icon_credit.url }}" target="_blank" rel="noopener noreferrer">{{ icon_credit.text }}</a>,
   <a href="{{ icon_credit.licence_url }}" target="_blank" rel="noopener noreferrer">{{ icon_credit.licence }}</a>.
   Grafana is a trademark of Grafana Labs.</small></p>

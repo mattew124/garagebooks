@@ -31,7 +31,7 @@ def token_of(url):
 
 
 def test_nothing_is_masked_while_it_is_typed(page):
-    html = page[0].get("/settings").data.decode().split('id="notifications"', 1)[1].split('id="ai"', 1)[0]
+    html = page[0].get("/settings/notifications").data.decode().split("<h1>Notifications</h1>", 1)[1]
     for name in ("notify_server", "notify_topic", "notify_token", "notify_url"):
         assert f'name="{name}"' in html
     assert 'type="password"' not in html
@@ -42,7 +42,7 @@ def test_server_and_topic_make_the_address_and_the_token_is_kept_encrypted_and_n
     assert post(client, notify_server=SERVER + "/").status_code == 303
     assert saved(url)["notify_url"] == f"{SERVER}/{TOPIC}"
     assert token_of(url) and TOKEN not in token_of(url)
-    html = client.get("/settings").data.decode()
+    html = client.get("/settings/notifications").data.decode()
     assert TOPIC not in html and TOKEN not in html and "ntfy.example.invalid" in html
     client.post("/settings/notifications/test", headers=ORIGIN)
     assert sender.sent[0]["token"] == TOKEN
