@@ -87,7 +87,7 @@ def open_token(box, stored):
     raise JobError("The saved access token can't be read: check GARAGEBOOKS_ENCRYPTION_KEY, or enter the token again.")
 
 
-def _request(url, fmt, title, message, tags, priority, token):
+def _request(url, fmt, title, message, tags, priority, token, link):
     """-> (url, headers, body) for one notice."""
     try:
         parts = urlsplit(url or "")
@@ -101,6 +101,8 @@ def _request(url, fmt, title, message, tags, priority, token):
     except ValueError:
         raise JobError("The notification address is not a full http:// or https:// address.") from None
     if fmt == "json":
+        if link:
+            message = f"{message}\n{link[1]}"
         headers["Content-Type"] = "application/json"
         return url, headers, json.dumps({"title": title, "message": message, "body": message}).encode()
     headers["Content-Type"] = "text/plain; charset=utf-8"
@@ -112,6 +114,10 @@ def _request(url, fmt, title, message, tags, priority, token):
     clean = [t for t in (_tag(t) for t in tags) if t]
     if clean:
         headers["Tags"] = ",".join(clean)
+    if link:       # a comma or semicolon would be read as the next part of the action
+        address = _header_text(link[1]).replace(",", "%2C").replace(";", "%3B")
+        headers["Click"] = address
+        headers["Actions"] = f"view, {link[0]}, {address}"
     return url, headers, message.encode()
 
 
@@ -124,12 +130,13 @@ def _failure(status):
     return f"The notification service answered HTTP {status}{hint}."
 
 
-def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None):
+def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None):
     """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests. Nothing
     answering, or a server error, is tried `attempts` times; a refusal is not.
+    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere.
     Raises jobs.JobError, in words for the owner, when it didn't arrive."""
     fetch = fetch or _post
-    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token)
+    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, link)
     host = host_of(url)
     for attempt in range(1, attempts + 1):
         try:

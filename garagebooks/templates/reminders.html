@@ -8,6 +8,7 @@
 {% block content %}
 <div class="page-head"><h1>Reminders</h1></div>
 {% if errors.get('new') %}<p class="notice bad" role="alert">Some details need another look: they are marked below.</p>{% endif %}
+{% include "_suggested_reminders.html" %}
 <h2 class="card-title" id="open-heading">Open</h2>
 {% if items %}
 <ul class="reminder-list" aria-labelledby="open-heading">
@@ -67,7 +68,6 @@
 <p class="empty">No open reminders. Add one below, or enter a lease with a registration date and its end date.</p>
 {% endif %}
 
-{% include "_suggested_reminders.html" %}
 {% if map_cars %}
 <section class="card stack" id="map-updates">
   <h2 class="card-title">Infotainment map updates</h2>
@@ -82,6 +82,16 @@
       <p><strong>{{ c.map_details.system }} {{ m.name }}</strong><br>
         <small>{% if m.version %}Version {{ m.version }} ({{ m.region }}), compare it with the one the car shows · {% endif %}Valid since CW {{ m.week }}{% if m.size %} · {{ m.size }}{% endif %}{% if m.sd_card %} · SD card of at least {{ m.sd_card }}{% endif %}{% if m.package %} · Package {{ m.package }}{% endif %}{% if m.countries %}<br>{{ m.countries }}{% endif %}</small></p>
       {% if d and d.state == 'done' %}<p><small>Downloaded to the maps folder as {{ m.file }}.</small></p>
+        {% set copy = card if card.file == m.file else {} %}
+        {% if copy.state in ('waiting', 'copying') %}<p role="status" data-map-progress="{{ url_for('reminder_map_card_progress', file=m.file) }}"><small><span>{{ card_words(copy) }}</span></small></p>
+        {% else %}
+          {% if copy.state == 'done' %}<p><small>Copied to the SD card. It is safe to remove.</small></p>{% endif %}
+          {% if copy.state == 'failed' %}<p class="error">{{ copy.message }}</p>{% endif %}
+          {% if card_helper %}<form method="post" action="{{ url_for('reminder_map_card', car_id=c.id) }}">
+            <input type="hidden" name="file" value="{{ m.file }}">
+            <button type="submit" class="secondary">Copy to SD card</button></form>
+            <p><small>You can plug the card into the server before or after pressing this.</small></p>{% endif %}
+        {% endif %}
       {% elif d and d.state == 'running' and not d.stalled %}<p role="status" data-map-progress="{{ url_for('reminder_map_progress', file=m.file) }}"><small>Downloading: <span>{{ (100 * d.done_bytes / d.total_bytes)|round|int if d.total_bytes else 0 }}%</span></small></p>
       {% elif m.file and not maps_problem %}
         {% if d %}<p class="error">{{ d.message or 'The download was interrupted. Press Download again to carry on.' }}</p>{% endif %}
