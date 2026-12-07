@@ -350,6 +350,7 @@ form.import { display: grid; gap: 1rem; }
 .import-table input[type=date] { min-width: 8.5rem; }
 .import-table select { min-width: 7.5rem; }
 .import-table input[name^=vendor_] { min-width: 8rem; }
+.import-table input[name^=location_] { display: block; margin-top: .25rem; }
 .import-table input[name^=amount_], .import-table input[name^=odometer_km_] { width: 5.5rem; text-align: right; }
 @media (min-width: 40.01rem) { .import-table th, .import-table td { padding-inline: .4rem; } }
 .import-table small { display: block; }
@@ -358,6 +359,8 @@ form.import { display: grid; gap: 1rem; }
 .import-status p { margin: .4rem 0 0; overflow-wrap: anywhere; }
 .import-table label.inline { display: flex; align-items: flex-start; gap: .4rem; margin-top: .25rem; }
 .import-table label.inline small { display: inline; }
+/* The list goes under its words: beside them, its full width squeezes them to a letter a line. */
+.import-table label.attach { display: grid; gap: .15rem; margin-top: .25rem; }
 .import-table label.inline input[type=checkbox] { flex: none; width: auto; padding: 0; margin: .15rem 0 0; }
 /* A long folder path wraps inside its card instead of running past the edge on a phone. */
 .card code { overflow-wrap: anywhere; }
@@ -536,7 +539,7 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 /* In rows, the Category or Notes cell's ticks wrap: kept on one line, a car's service items stretch the table
    to thousands of pixels. The description keeps a readable width. */
 .import-table td.extras { white-space: normal; min-width: 14rem; }
-[data-view=rows] .import-table .file { min-width: 9rem; }
+[data-view=rows] .import-table .file { min-width: 12rem; }
 .import-table fieldset { min-width: 0; }
 /* A fill-up's litres and price share a line; its two ticks take one each. */
 .import-table .fuel-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .4rem; }

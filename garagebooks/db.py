@@ -867,6 +867,27 @@ def find_duplicates(conn, car_id, occurred_at, amount, window_days=DUPLICATE_WIN
          "period_days": max(window_days, PERIOD_DUPLICATE_WINDOW_DAYS), "tolerance": PERIOD_DUPLICATE_TOLERANCE}).fetchall()
 
 
+ATTACH_VENDOR_WINDOW_DAYS = 14
+
+
+def attach_candidates(conn, car_id, occurred_at, amount, vendor):
+    """The saved expenses a file being imported could belong to: its possible duplicates (when its amount is known),
+    then those of the same vendor within ATTACH_VENDOR_WINDOW_DAYS (a service report states another amount, or none).
+    Charging and fuel are left out of the second: one vendor has many. At most five."""
+    found = find_duplicates(conn, car_id, occurred_at, amount) if amount is not None else []
+    name = (vendor or "").strip().lower()
+    if name:
+        found += conn.execute(
+            f"{_SELECT} WHERE e.car_id = %(car)s AND cat.kind <> 'energy' AND btrim(e.vendor) <> '' "
+            "AND (starts_with(lower(btrim(e.vendor)), %(name)s) OR starts_with(%(name)s, lower(btrim(e.vendor)))) "
+            "AND e.occurred_at BETWEEN %(when)s - make_interval(days => %(days)s) AND %(when)s + make_interval(days => %(days)s) "
+            "AND e.id <> ALL(%(have)s::bigint[]) "
+            "ORDER BY abs(extract(epoch FROM e.occurred_at - %(when)s)), e.id LIMIT 5",
+            {"car": car_id, "name": name, "when": occurred_at, "days": ATTACH_VENDOR_WINDOW_DAYS,
+             "have": [m["id"] for m in found]}).fetchall()
+    return found[:5]
+
+
 def linkt_vehicles(conn):
     """{Linkt tag or plate: the ids of the cars it has been confirmed to be}."""
     known = {}

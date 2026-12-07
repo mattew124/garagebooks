@@ -88,7 +88,12 @@ starts unticked, so nothing is renamed unless you tick it.
 An invoice and its service report, or a receipt and its photos, are one expense. On the import page, choose **Attach
 to** on the extra PDF's row and pick the row they belong to (rows are listed by number and file name; the row above is
 marked). Pressing Import then creates one expense for the main row, with its PDF as the invoice, and keeps the others
-as **Attached documents** of that expense. The attached row is imported and skipped with the main row, not on its own,
+as **Attached documents** of that expense.
+
+**Attach to** also lists expenses you have already saved that look like the same thing: the same amount (as for
+[possible duplicates](#possible-duplicates)), or the same vendor within 14 days (charging and fuel aside). Choosing one
+ticks the row, and Import puts the file on that expense: as its invoice if it has none, and otherwise as an attached
+document. This works the same for the folder, OneDrive and mailbox imports. The attached row is imported and skipped with the main row, not on its own,
 so the main row must be ticked. Attaching a row to one that is itself attached follows the chain to the main row.
 
 The expense's **Edit** page lists its attached documents with links, and **Remove** forgets one (the file stays
@@ -165,12 +170,11 @@ the same amount as one within 14 days either side (for insurance and registratio
 server asks again if the page's own check was skipped.
 
 The import preview does the same per file, with one difference. When the matching expense **has no invoice yet**
-(one you entered by hand, or [imported from aCar](#importing-from-acar), say), the row offers **Attach this invoice to**
-that expense and does so by default, instead of making a second expense. Attaching puts the file on the expense,
-fills its odometer and vendor only if they are blank, and changes nothing else (category, amount and date stay,
-and an invoice already on an expense is never replaced). The **Rename** option still renames the file from the
-expense's own values. Choose **Add as a new expense** to keep both. When the match already has an invoice, the
-row is only flagged and left unticked.
+(one you entered by hand, or [imported from aCar](#importing-from-acar), say), the row's **Attach to** starts on that
+expense, so no second one is made. Attaching puts the file on the expense, fills its odometer and vendor only if they
+are blank, and changes nothing else (category, amount and date stay, and an invoice already on an expense is never
+replaced). The **Rename** option still renames the file from the expense's own values. Choose **Its own expense** to
+keep both. When the match already has an invoice, the row is flagged and left unticked.
 
 <!-- screenshot: duplicate-warning - The question asked before saving a possible duplicate -->
 

@@ -35,7 +35,7 @@ def attach_rows(rows, count, ticked, ref_field, errors):
     bad link."""
     pointing = {}
     for row in rows:
-        if row["attach"] == "":
+        if row["attach"] == "" or row["attach"].startswith("e"):       # "e<id>": a saved expense, not a row
             continue
         try:
             target = int(row["attach"])
@@ -142,7 +142,7 @@ def import_row(n, **fields):
             "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
             "car_body_type": "", "car_make": "", "car_model": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "lease": None,
-            "candidates": [], "action": "new", **fields}
+            "candidates": [], **fields}
 
 
 def import_page(store, car, **page):
@@ -320,22 +320,8 @@ def read_file(ctx, store, car, imp, n, f):
         if reading is not None:
             row["odometer_km"] = f"{reading.km:.1f}".rstrip("0").rstrip(".")
             row["odo_note"] = "from TeslaMate"
-    if guess["date"] and guess["amount"] is not None:
-        with ctx.connect() as conn:
-            same = db.find_duplicates(conn, car["id"], datetime.combine(guess["date"], dtime(12), ZoneInfo(ctx.tz)),
-                                      guess["amount"])
-        if same:
-            row["duplicates"] = dup_view(ctx, same)
-            row["include"] = False          # the owner decides, not the default
-            # An expense with no invoice yet (one imported from aCar, say) takes this file instead of a second
-            # expense being made: the closest such one is chosen, unless the file is missing something.
-            bare = [] if store.kind == "mail" else [m for m in same if not (m["invoice_url"] or m["invoice_path"])]
-            row["candidates"] = [{"id": m["id"], "text": f"{d['date']} · {d['category']}"
-                                  + (f" · {d['vendor']}" if d["vendor"] else "") + f" · {d['amount_text']}"
-                                  + (f" · {m['odometer_km']:.0f} km" if m["odometer_km"] is not None else " · no odometer")}
-                                 for m, d in zip(same, row["duplicates"], strict=True) if m in bare]
-            if bare and not guess["missing"]:
-                row["action"], row["include"] = str(bare[0]["id"]), True
+    if guess["date"]:
+        offer_saved_expenses(ctx, car, row, guess)
     if guess["date"] and guess["category"] and store.kind != "mail":    # an email's PDF is copied, not renamed
         target = validation.invoice_filename(
             datetime.combine(guess["date"], dtime(12)), guess["category"], guess["vendor"],
@@ -347,6 +333,26 @@ def read_file(ctx, store, car, imp, n, f):
         row["location"] = charging_location(f["name"], text)
     row["guess"] = {k: row[k] for k in LEARN_FIELDS}
     return row
+
+
+def offer_saved_expenses(ctx, car, row, guess):
+    """Flag the row's possible duplicates, and list the saved expenses its file could be attached to."""
+    when = datetime.combine(guess["date"], dtime(12), ZoneInfo(ctx.tz))
+    with ctx.connect() as conn:
+        same = db.find_duplicates(conn, car["id"], when, guess["amount"]) if guess["amount"] is not None else []
+        similar = db.attach_candidates(conn, car["id"], when, guess["amount"], guess["vendor"])
+    row["candidates"] = [{"id": m["id"], "text": f"{d['date']} · {d['category']}"
+                          + (f" · {d['vendor']}" if d["vendor"] else "") + f" · {d['amount_text']}"
+                          + (" · has an invoice" if m["invoice_url"] or m["invoice_path"] else "")}
+                         for m, d in zip(similar, dup_view(ctx, similar), strict=True)]
+    if same:
+        row["duplicates"] = dup_view(ctx, same)
+        row["include"] = False          # the owner decides, not the default
+        # An expense with no invoice yet (one imported from aCar, say) takes this file instead of a second
+        # expense being made: the closest such one is chosen, unless the file is missing something.
+        bare = [m for m in same if not (m["invoice_url"] or m["invoice_path"])]
+        if bare and not guess["missing"]:
+            row["attach"], row["include"] = f"e{bare[0]['id']}", True
 
 
 def charging_location(name, text):

@@ -40,7 +40,7 @@ def _form_row(n):
     f = functools.partial(_field, n)
     services = request.form.getlist(f"service_item_{n}")
     return import_row(n, include=bool(f("include")), skip=bool(f("skip")), rename=bool(f("rename")),
-                      action=f("action") or "new", date=f("date"), category_id=f("category_id"),
+                      date=f("date"), category_id=f("category_id"),
                       vendor=f("vendor"), location=f("location"), amount=f("amount"), odometer_km=f("odometer_km"),
                       notes=f("notes"), period_start=f("period_start"), period_end=f("period_end"),
                       services=services, gst_amount=f("gst_amount"),
@@ -56,7 +56,8 @@ def _form_row(n):
 
 def _attachment(row, look):
     """-> (row, expense id, odometer) for a file that goes on an expense already saved; ValueError says why not."""
-    target = int(row["action"]) if row["action"].isdigit() else None
+    wanted = row["attach"][1:]
+    target = int(wanted) if wanted.isdigit() else None
     if target not in look.own:
         raise ValueError("Choose which expense to attach the invoice to.")
     if not row["url"]:
@@ -93,13 +94,14 @@ def _sort_row(ctx, sub, row, car, car_id, look):
     """Put one row of the form where it belongs in `sub`: skipped, a lease document, to attach, to import (or nowhere,
     when it isn't ticked)."""
     n = row["n"]
-    if row["attach"] != "":          # merged into another row's expense: sorted out below
+    saved = row["attach"].startswith("e")
+    if row["attach"] != "" and not saved:          # merged into another row's expense: sorted out below
         return
     if row["skip"] and row["url"]:
         sub.skip_urls.append(row["url"])
     elif _field(n, "lease"):          # a lease form or agreement, kept with its lease: no expense, no rename
         sub.lease_picks.append((_field(n, "lease_id"), _field(n, "lease_doc"), row))
-    elif row["include"] and row["action"] != "new":      # this file goes on an expense that is already saved
+    elif row["include"] and saved:      # this file goes on an expense that is already saved
         try:
             sub.attaches.append(_attachment(row, look))
         except ValueError as exc:
@@ -122,7 +124,8 @@ def read_form(ctx, car, car_id, ref_field, look):
         row = _form_row(n)
         sub.rows.append(row)
         _sort_row(ctx, sub, row, car, car_id, look)
-    sub.attachments = attach_rows(sub.rows, count, {r["n"] for r, _ in sub.chosen}, ref_field, sub.errors)
+    sub.attachments = attach_rows(sub.rows, count, {r["n"] for r, _ in sub.chosen} | {r["n"] for r, _, _ in sub.attaches},
+                                  ref_field, sub.errors)
     return sub
 
 
@@ -199,17 +202,41 @@ class Saver:
         return row["url"] if new_ref is None else new_ref
 
     def attach(self, car_id, known):
-        """Put each file that goes on a saved expense on it, unless that expense has an invoice already."""
+        """Put each file that goes on a saved expense on it: as its invoice when it has none, else as one of its
+        documents (an invoice is never replaced)."""
         for row, target_id, km in self.sub.attaches:
             if row["url"] in known:          # the file is attached somewhere already (a double submit)
                 continue
             with self.ctx.connect() as conn:
                 existing = db.get_expense(conn, target_id)
-            if existing is None or existing["invoice_url"] or existing["invoice_path"]:
-                continue                      # an invoice is never replaced
-            ref = self._rename_file(row, existing["occurred_at"], existing["category"], existing["vendor"], existing["amount"])
+            if existing is None:
+                continue
+            bare = not (existing["invoice_url"] or existing["invoice_path"])
+            field, ref = self._attach_file(row, existing, bare)
             with self.ctx.connect() as conn:
-                self.counts.attached += db.attach_invoice(conn, car_id, target_id, self.ref_field, ref, km, row["vendor"].strip())
+                if bare:
+                    self.counts.attached += db.attach_invoice(conn, car_id, target_id, field, ref, km, row["vendor"].strip())
+                else:
+                    db.add_document(conn, target_id, row["name"], field, ref)
+                    self.counts.attached += 1
+                if self.kind == "mail":
+                    db.record_mail_import(conn, car_id, row["url"], target_id)
+                for extra in self.sub.attachments.get(row["n"], []):
+                    db.add_document(conn, target_id, extra["name"], self.ref_field, extra["url"])
+
+    def _attach_file(self, row, existing, bare):
+        """-> (field, reference) the saved expense will point at. An email's PDF is copied into the car's storage;
+        a file that becomes the invoice is renamed from the expense's own values, if asked."""
+        if self.kind == "mail":
+            values = {**existing, "occurred_at": existing["occurred_at"].astimezone(ZoneInfo(self.ctx.tz)),
+                      "invoice_url": row["url"], "invoice_path": None}
+            self._store_file(row, values)
+            field = "invoice_path" if values["invoice_path"] else "invoice_url"
+            return field, values[field]
+        if not bare:
+            return self.ref_field, row["url"]
+        return self.ref_field, self._rename_file(row, existing["occurred_at"], existing["category"], existing["vendor"],
+                                                 existing["amount"])
 
     def _store_file(self, row, values):
         """Get the file where the expense will point at it: an email's PDF copied into the car's storage, any other

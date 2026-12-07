@@ -405,24 +405,25 @@ def test_the_preview_flags_a_file_that_looks_like_an_expense_that_already_has_an
     page = client.get("/onedrive/import/1?sync=1").data.decode()
     row = tyres_row(page)
     assert "Possible duplicate" in row and f"/{existing}/edit" in row
-    assert " checked>" not in row and "Attach this invoice to" not in row     # left unticked: the owner decides
+    assert " checked>" not in row and f'value="e{existing}" selected' not in row     # left unticked: the owner decides
+    assert f'<option value="e{existing}" >' in row                                  # but it can be attached to
     assert page.count("Possible duplicate") == 1             # only the matching file
 
 
 def test_a_matching_expense_with_no_invoice_is_offered_the_file_and_it_is_ticked(client, admin):
     existing = seed_expense(admin)
     row = tyres_row(client.get("/onedrive/import/1?sync=1").data.decode())
-    assert f'<option value="{existing}" selected>Attach this invoice to' in row and " checked>" in row
+    assert f'<option value="e{existing}" selected>' in row and " checked>" in row
 
 
 def test_the_per_file_read_offers_it_too(client, admin):
     existing = seed_expense(admin)
-    assert f'<option value="{existing}" selected>Attach this invoice to' in read(client).data.decode()
+    assert f'<option value="e{existing}" selected>' in read(client).data.decode()
 
 
 def test_confirming_attaches_the_invoice_and_changes_nothing_else(client, admin):
     existing = seed_expense(admin)
-    resp = client.post("/onedrive/import/1", data=post_rows(admin, action_1=str(existing)), headers=ORIGIN)
+    resp = client.post("/onedrive/import/1", data=post_rows(admin, attach_1=f"e{existing}"), headers=ORIGIN)
     assert resp.status_code == 303 and "attached=1" in resp.headers["Location"]
     got = {r["id"]: r for r in rows(admin)}
     assert len(got) == 2                                                    # the insurer file is new; the tyres file merged
@@ -434,17 +435,17 @@ def test_confirming_attaches_the_invoice_and_changes_nothing_else(client, admin)
 
 def test_attaching_keeps_an_odometer_already_there(client, admin):
     existing = seed_expense(admin, odometer=44000)
-    client.post("/onedrive/import/1", data=post_rows(admin, action_1=str(existing)), headers=ORIGIN)
+    client.post("/onedrive/import/1", data=post_rows(admin, attach_1=f"e{existing}"), headers=ORIGIN)
     assert [r["odometer_km"] for r in rows(admin) if r["id"] == existing] == [44000]
 
 
 def test_attaching_never_replaces_an_invoice_and_a_double_submit_attaches_once(client, admin):
     existing = seed_expense(admin)
     for _ in range(2):
-        client.post("/onedrive/import/1", data=post_rows(admin, action_1=str(existing)), headers=ORIGIN)
+        client.post("/onedrive/import/1", data=post_rows(admin, attach_1=f"e{existing}"), headers=ORIGIN)
     assert [r["invoice_url"] for r in rows(admin) if r["id"] == existing] == ["https://od.example/P1"]
     other = seed_expense(admin, invoice="https://1drv.ms/b/mine")
-    client.post("/onedrive/import/1", data=post_rows(admin, action_1=str(other)), headers=ORIGIN)
+    client.post("/onedrive/import/1", data=post_rows(admin, attach_1=f"e{other}"), headers=ORIGIN)
     assert [r["invoice_url"] for r in rows(admin) if r["id"] == other] == ["https://1drv.ms/b/mine"]
 
 
@@ -459,7 +460,7 @@ def test_attaching_to_another_cars_expense_is_refused(client, admin):
     admin.execute("INSERT INTO garagebooks.car (id, name) VALUES (2, 'Other car')")
     try:
         other = seed_expense(admin, car=2)
-        resp = client.post("/onedrive/import/1", data=post_rows(admin, action_1=str(other)), headers=ORIGIN)
+        resp = client.post("/onedrive/import/1", data=post_rows(admin, attach_1=f"e{other}"), headers=ORIGIN)
         assert resp.status_code == 400
         assert [r["invoice_url"] for r in rows(admin) if r["id"] == other] == [None]
     finally:

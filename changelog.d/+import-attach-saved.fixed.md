@@ -1,0 +1,1 @@
+Importing from a folder, OneDrive or the mailbox: **Attach to** now also offers similar expenses you have already saved, and its row no longer wraps one letter per line. The Location field now sits under Vendor instead of overlapping Amount and Odometer.
