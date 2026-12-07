@@ -7,6 +7,24 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 <!-- towncrier release notes start -->
 
+## 0.7.0-rc2 - 2026-12-07
+
+The second candidate makes choosing each car's folder quicker, and tidies the Settings pages. See 0.7.0-rc1 below for
+what this version brings.
+
+**To upgrade:** pull the new image. On the restricted database role (`SKIP_MIGRATE=1`), re-run `scripts/provision-db.sh`
+first: this candidate adds the tables that hold the mailbox's folder names.
+
+### Changed
+
+- Choosing a car's folder (OneDrive, server folder or mailbox) now starts one level above the folder already chosen for it, or for another car.
+- Mailbox folders open from a listing kept in the database, as OneDrive's do, instead of waiting for Microsoft on every click.
+
+### Fixed
+
+- Settings pages: a confirmation message ("Mailbox connected", say) no longer pushes the sidebar to the right and squashes the page.
+- Settings, Tax: the tables fill the page instead of scrolling sideways. With an associate lease, each person has their own table.
+
 ## 0.7.0-rc1 - 2026-12-07
 
 This release brings tolls in from Linkt, with a Trips and tolls dashboard; a photo of an invoice taken on a phone
