@@ -60,7 +60,8 @@ its type, make and model; TeslaMate isn't needed at all. The name is optional: a
 by its make and model. The purchase price, date bought and odometer at purchase are edited on the car's
 card too. They are kept as one expense in a purchase category, so the price counts once; a car with
 several purchase expenses is edited in the expense list. Each car shows its latest odometer: TeslaMate's,
-or else the odometer on its latest expense. The page also says whether TeslaMate is connected, not
+or else the odometer on its latest expense. A car's model year can be typed as it is written, such as MY19, and
+is shown that way. The page also says whether TeslaMate is connected, not
 configured, or unavailable and why.
 
 <!-- screenshot: cars-page - The Cars page, with a TeslaMate car and a car added by hand -->
