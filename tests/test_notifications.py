@@ -35,10 +35,11 @@ class Sender:
     def __init__(self):
         self.sent, self.fail = [], None
 
-    def __call__(self, url, fmt, title, message, tags=(), fetch=None):
+    def __call__(self, url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None):
         if self.fail:
             raise self.fail
-        self.sent.append({"url": url, "fmt": fmt, "title": title, "message": message, "tags": tuple(tags)})
+        self.sent.append({"url": url, "fmt": fmt, "title": title, "message": message, "tags": tuple(tags),
+                          "priority": priority, "token": token})
 
     def titles(self):
         return [s["title"] for s in self.sent]
@@ -435,7 +436,7 @@ def test_the_check_losing_the_sign_in_is_told_in_the_same_pass(world):
 # ---- the job itself, through the scheduler -----------------------------------------------------------------------
 
 def test_a_failed_run_shows_words_without_the_address_in_the_job_row_and_the_log(empty_db, monkeypatch, caplog):
-    def unreachable(address, fmt, title, message, tags=(), fetch=None):
+    def unreachable(address, fmt, title, message, tags=(), **_):
         def refuse(*args):
             raise OSError(f"cannot connect to {address}")
         return notify.send(address, fmt, title, message, tags, fetch=refuse)
@@ -491,7 +492,7 @@ def test_the_notifications_section_is_on_the_settings_page_with_the_address_empt
     client, _, _ = page
     html = client.get("/settings/notifications").data.decode()
     assert "Notifications" in html and 'name="notify_url"' in html and 'name="notify_format"' in html
-    assert "Send a test notice" in html and "https://ntfy.example/your-topic" in html
+    assert "Send a test notice" in html and "Save and create topic" in html
 
 
 def test_saving_the_address_stores_it_and_the_page_never_shows_it_back(page):
@@ -500,7 +501,7 @@ def test_saving_the_address_stores_it_and_the_page_never_shows_it_back(page):
     assert saved(url) == {"notify_url": URL, "notify_format": "json"}
     html = client.get("/settings/notifications").data.decode()
     assert "your-secret-topic" not in html and "ntfy.example.invalid" in html           # the host, to know which one it is
-    assert 'type="password"' in html and 'value="https://' not in html.split("Notifications", 1)[1]
+    assert 'value="https://' not in html.split("<h1>Notifications</h1>", 1)[1]
 
 
 def test_a_blank_address_keeps_the_saved_one_and_the_remove_box_clears_it(page):

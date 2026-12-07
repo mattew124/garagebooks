@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
-from . import db, jobs, reminders
+from . import db, jobs, notify, reminders
 
 MAX_PER_PASS = 10               # the rest next time, so a first run on a long list isn't a flood
 KEEP = "1 year"                 # how long a sent notice is remembered
@@ -39,7 +39,7 @@ class Notice:
     key: str
     title: str
     message: str
-    tags: tuple = ()
+    level: str = "warn"          # info, warn or error (notify.LEVELS)
 
 
 def _day(d):
@@ -85,7 +85,7 @@ def reminder_notices(conn, teslamate, now):
         message = f"{item['car_name']}: " + "; ".join(parts) + "."
         label = "overdue" if when == OVERDUE else "due soon"
         wanted.append(Notice(key, f"{item['title']}: {label} ({item['car_name']})", message,
-                             ("warning",) if when == OVERDUE else ("calendar",)))
+                             "error" if when == OVERDUE else "warn"))
     return wanted, open_ids
 
 
@@ -99,14 +99,14 @@ def secret_notices(account, today):
     if left < 0:
         return [Notice(f"onedrive_secret:{expires}:expired", "Microsoft client secret has expired",
                        f"It expired on {_day(expires)}. Enter a new one on the Invoice storage page, then connect OneDrive and the mailbox again.",
-                       ("key",))]
+                       "error")]
     # The nearest lead reached: one notice, not one for each lead already passed.
     reached = [lead for lead in SECRET_LEAD_DAYS if left <= lead]
     if not reached:
         return []
     lead = min(reached)
     return [Notice(f"onedrive_secret:{expires}:{lead}d", f"Microsoft client secret expires in {_plural(left, 'day')}",
-                   f"It expires on {_day(expires)}. {where}", ("key",))]
+                   f"It expires on {_day(expires)}. {where}")]
 
 
 def signin_notices(account, tz_now):
@@ -115,7 +115,7 @@ def signin_notices(account, tz_now):
         return []
     return [Notice(f"onedrive_signin:{lost.astimezone(tz_now.tzinfo).date()}", "OneDrive sign-in lost",
                    "OneDrive no longer accepts the saved sign-in, so invoices can't be uploaded. "
-                   "Connect again on the Invoice storage page.", ("warning",))]
+                   "Connect again on the Invoice storage page.", "error")]
 
 
 def mail_signin_notices(account, tz_now):
@@ -124,7 +124,7 @@ def mail_signin_notices(account, tz_now):
         return []
     return [Notice(f"mail_signin:{lost.astimezone(tz_now.tzinfo).date()}", "Mailbox sign-in lost",
                    "Outlook no longer accepts the saved mailbox sign-in, so emailed invoices aren't being looked for. "
-                   "Connect the mailbox again on the Invoice storage page.", ("warning",))]
+                   "Connect the mailbox again on the Invoice storage page.", "error")]
 
 
 def mail_notices(conn):
@@ -136,7 +136,7 @@ def mail_notices(conn):
         "ORDER BY f.car_id").fetchall()
     return [Notice(f"mail:{r['car_id']}:{r['newest_at']:%Y%m%dT%H%M%S}",
                    f"{_plural(r['waiting'], 'email')} waiting to import ({r['name'] or 'Car ' + str(r['car_id'])})",
-                   "Check and import them from the car's mailbox folder on the Invoice storage page.", ("envelope",))
+                   "Check and import them from the car's mailbox folder on the Invoice storage page.", "info")
             for r in found]
 
 
@@ -146,7 +146,7 @@ def teslamate_notices(teslamate):
         return []
     return [Notice(f"teslamate:{teslamate.migration}:untested", "TeslaMate is newer than GarageBooks has been tested with",
                    "TeslaMate's odometer and charging figures are held back until GarageBooks is upgraded to a release "
-                   "that lists this TeslaMate. Everything you entered is unaffected.", ("warning",))]
+                   "that lists this TeslaMate. Everything you entered is unaffected.")]
 
 
 def forget_resolved(conn, open_ids):
@@ -159,7 +159,7 @@ def forget_resolved(conn, open_ids):
 
 
 def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
-    """One pass. `send(url, fmt, title, message, tags=...)` is notify.send (or a stand-in), `now` is aware,
+    """One pass. `send(url, fmt, title, message, tags=..., priority=...)` is notify.send (or a stand-in), `now` is aware,
     `onedrive` says whether OneDrive is set up in this install, and `signin_check()` is how to find out
     whether the saved sign-in still works (it records a loss itself). -> a few words for the Settings page;
     raises jobs.JobError when the very first send of the pass failed."""
@@ -189,7 +189,8 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
     done = 0
     for notice in [n for n in wanted if n.key not in told][:MAX_PER_PASS]:
         try:
-            send(url, fmt, notice.title, notice.message, tags=notice.tags)
+            priority, tag = notify.LEVELS[notice.level]
+            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority)
         except jobs.JobError as exc:
             if not done:
                 raise
