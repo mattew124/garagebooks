@@ -226,7 +226,7 @@ make codeql                   # CodeQL as in CI
 make docs                     # preview this site
 ```
 
-Each git worktreeEach git worktree gets its own stack and test database at `/garagebooks-dev/<worktree>/`, so
+Each git worktree gets its own stack and test database at `/garagebooks-dev/<worktree>/`, so
 parallel branches never share running code. `make info` shows a checkout's path and
 ports, `make list` shows every running dev stack, and `make destroy` removes one (its containers, test database, image and `.dev` folder). `.worktreeinclude`
 copies your `dev.env` into new Claude Code worktrees.

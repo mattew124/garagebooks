@@ -58,7 +58,7 @@ changelog: ## Build a release's CHANGELOG.md entry from changelog.d/; VERSION=X.
 # ---- browser tests and OneDrive -----------------------------------------------------------------
 
 .PHONY: test-browser onedrive-save onedrive-link
-test-browser: ## Playwright against the stack; FAILED=1, ONLY=text, ONEDRIVE=1 (needs STAND_IN=1 on a real connector)
+test-browser: ## Playwright against the stack; FAILED=1, ONLY=text, ONEDRIVE=1 (needs STAND_IN=1 on a real connector); screenshots in .dev/screenshots
 	$(DEV) test-browser $(if $(ONEDRIVE),--onedrive) $(if $(FAILED),--failed) $(if $(ONLY),--only $(ONLY))
 onedrive-save: ## Keep this stack's OneDrive sign-in in a private file outside the repository
 	$(DEV) onedrive-save
@@ -88,7 +88,7 @@ demo-screenshots: ## Take the documentation screenshots (demo stack only, never 
 # ---- housekeeping across stacks -----------------------------------------------------------------
 
 .PHONY: ship
-ship: ## Squash-merge PR=<number> once its checks pass, then deploy its edge image to the main dev stack
+ship: ## Merge a pull request: PR=<number>. Squash-merges once required checks pass, then deploys to the main dev stack in the background (log ~/.cache/garagebooks/ship.log)
 	@test -n "$(PR)" || { echo "usage: make ship PR=<number>"; exit 2; }
 	scripts/ship.sh $(PR)
 
@@ -122,4 +122,7 @@ docs: ## Preview the documentation site (needs requirements-docs.txt)
 
 .PHONY: help
 help: ## This list
+	@echo "usage: make <target> [VAR=value ...]   Run from the checkout's root. Options are variables, never --flags;"
+	@echo "environment variables (STAND_IN=1) pass through. More: docs/development.md"
+	@echo
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z0-9-]*:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
