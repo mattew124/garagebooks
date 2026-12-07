@@ -30,6 +30,8 @@ Rules of thumb:
    Before tagging, rename "Unreleased" to `## X.Y.Z-rcN - date` in its own pull request, and open the entry
    with a short paragraph saying what the release means for an installer and why it is worth having,
    then a **To upgrade** line. That paragraph is the first thing people read in the release notes.
+   First run the *Docs sync* workflow (`gh workflow run docs-sync.yml`) and merge what it opens, so the release's
+   docs aren't behind.
 2. Tag a **release candidate**: `git tag -a v0.3.0-rc1 -m "v0.3.0-rc1" && git push origin v0.3.0-rc1`.
    The Release workflow runs the tests, builds `ghcr.io/<owner>/garagebooks:0.3.0-rc1` for
    amd64 and arm64, and prints the digest in the run summary. A pre-release tag never moves `:latest`.
