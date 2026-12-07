@@ -119,7 +119,7 @@ button:disabled { opacity: .6; cursor: progress; }
 .card > h2:first-child { margin-top: 0; }
 .card-title, h2.card-title { margin: 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .stack { display: grid; gap: 1rem; max-width: 30rem; }
-.card.stack, .cards .stack { max-width: none; }
+.card.stack, .card.stack > section.stack, .cards .stack { max-width: none; }
 .card.stack, section.stack { margin-bottom: 1rem; }
 .stack > p, .stack > h2, .stack > h3 { margin: 0; }
 .stack > h3 { font-size: 1rem; }
@@ -370,6 +370,12 @@ dl.facts.compact { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 dl.facts dt { color: var(--muted); font-size: .85rem; }
 dl.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 dl.facts dd.derived { font-weight: 600; }
+/* The tax settings' tables wrap and their selects shrink, so they fit the page without scrolling sideways. */
+#tax-years { max-width: none; }
+#tax-years th, #tax-years td, #ev-rates th, #ev-rates td { white-space: normal; padding-inline: .4rem; }
+#tax-years select { width: 100%; min-width: 0; }
+#tax-years td:last-child select { min-width: 10rem; }
+[data-view=tiles] #tax-years td { display: block; text-align: left; }
 /* The FBT year report: tables that wrap on a phone, and a year selector that wraps too. */
 .fbt h2 { font-size: 1rem; }
 .fbt th, .fbt td { white-space: normal; padding: .5rem .5rem; overflow-wrap: break-word; }

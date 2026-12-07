@@ -167,6 +167,22 @@ def test_settings_page_with_a_message_keeps_its_layout(page, demo, live_server, 
     assert place() == usual
 
 
+@pytest.mark.parametrize("width", [1280, 900])
+def test_tax_settings_fit_the_page(page, demo, live_server, admin, width):
+    """No table on the tax page scrolls sideways, with both people's brackets (an associate lease) showing."""
+    admin.execute("INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, pay_frequency, "
+                  "associate_lease) VALUES (1, 'Example Finance', '2025-07-01', '2028-06-30', 36, 'monthly', true)")
+    try:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(live_server + "/settings/tax")
+        expect(page.locator("#tax-years table")).to_have_count(2)
+        wraps = page.locator(".settings-body .table-wrap").evaluate_all("all => all.map(e => [e.clientWidth, e.scrollWidth])")
+        assert all(scroll <= shown for shown, scroll in wraps), wraps
+        assert fits_the_screen(page)
+    finally:
+        admin.execute("DELETE FROM garagebooks.lease WHERE financier = 'Example Finance'")
+
+
 @phone
 @pytest.mark.parametrize("path", ["/settings", "/settings/tax", "/storage"])
 def test_settings_sidebar_folds_on_a_phone(page, demo, live_server, path):
