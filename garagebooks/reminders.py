@@ -248,6 +248,27 @@ def occurrences(conn, open_ones):
     return out
 
 
+# ---- which cars a new one is for -----------------------------------------------------------
+
+def car_groups(cars):
+    """The ways to add one reminder to several unsold cars, as [(value, label, cars)]: every car of a type, and all of
+    them. None with fewer than two unsold cars."""
+    unsold = [c for c in cars if not c["sold_at"]]
+    if len(unsold) < 2:
+        return []
+    groups = [(f"kind:{kind}", f"All {label.lower()} cars", [c for c in unsold if c["kind"] == kind])
+              for kind, label in db.CAR_KINDS.items()]
+    return [g for g in groups if g[2]] + [("all", "All cars", unsold)]
+
+
+def by_car(items):
+    """The open reminders as [(car name, its reminders)], keeping their order: the car with the most urgent is first."""
+    out = {}
+    for item in items:
+        out.setdefault((item["car_id"], item["car_name"]), []).append(item)
+    return [(name, rows) for (_, name), rows in out.items()]
+
+
 # ---- what is due, for the pages -----------------------------------------------------------
 
 
@@ -279,7 +300,7 @@ def attention(items):
 class Resolution:
     outcome: str               # "resolved", "missing" (no such open reminder) or "wrong_car"
     next_id: int | None = None
-    next_note: str = ""        # "exists" or "no_odometer": why a recurring reminder made no next one
+    next_note: str = ""        # "exists", "sold" or "no_odometer": why a recurring reminder made no next one
 
 
 def resolve(conn, teslamate, reminder_id, tz, expense=None, resolved_at=None, entered_km=None):
@@ -306,6 +327,8 @@ def resolve(conn, teslamate, reminder_id, tz, expense=None, resolved_at=None, en
         return Resolution("resolved")
     if db.following_reminder(conn, reminder_id) is not None:
         return Resolution("resolved", None, "exists")
+    if any(c["id"] == row["car_id"] and c["sold_at"] for c in db.cars(conn)):
+        return Resolution("resolved", None, "sold")
     values = next_reminder(row, when.astimezone(tz).date(), km)
     if values is None:
         return Resolution("resolved", None, "no_odometer")
