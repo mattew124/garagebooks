@@ -27,17 +27,61 @@ def beat(folder):
     (folder / mapcard.DIR / "helper").touch()
 
 
-def disk(name, tran="usb", rm=True, fstype="vfat"):
-    return {"path": f"/dev/{name}", "type": "disk", "tran": tran, "rm": rm, "fstype": None,
-            "children": [{"path": f"/dev/{name}1", "type": "part", "tran": None, "rm": rm, "fstype": fstype}]}
+BIG = 31_914_983_424      # what a "32 GB" card really holds
 
 
-@pytest.mark.parametrize("disks,found", [([disk("sdb")], ["/dev/sdb1"]), ([disk("sda", tran="sata", rm=False)], []),
-                                         ([disk("sdb", rm=False)], []), ([disk("sdb", fstype="ext4")], []),
-                                         ([disk("sdb"), disk("sdc")], ["/dev/sdb1", "/dev/sdc1"])],
-                         ids=["a card", "the system disk", "a fixed usb drive", "not FAT", "two cards"])
-def test_only_a_removable_usb_fat_volume_counts_as_a_card(disks, found):
+def disk(name, tran="usb", rm=True, fstype="exfat", table="dos", size=BIG, mounted=None):
+    return {"path": f"/dev/{name}", "type": "disk", "tran": tran, "rm": rm, "fstype": None, "pttype": table, "size": size,
+            "model": "Example Reader", "mountpoint": None,
+            "children": [{"path": f"/dev/{name}1", "type": "part", "tran": None, "rm": rm, "fstype": fstype, "pttype": table,
+                          "size": size, "mountpoint": mounted}]}
+
+
+@pytest.mark.parametrize("disks,found", [([disk("sdb")], ["/dev/sdb1"]), ([disk("sdb", fstype="vfat")], ["/dev/sdb1"]),
+                                         ([disk("sda", tran="sata", rm=False)], []), ([disk("sdb", rm=False)], []),
+                                         ([disk("sdb", table="gpt")], []), ([disk("sdb", size=16_000_000_000)], []),
+                                         ([disk("sdb", fstype="ext4")], []), ([disk("sdb"), disk("sdc")], ["/dev/sdb1", "/dev/sdc1"])],
+                         ids=["exFAT", "FAT32", "the system disk", "a fixed usb drive", "GPT", "16 GB", "ext4", "two cards"])
+def test_only_a_removable_usb_card_with_mbr_and_32_gb_counts(disks, found):
     assert helper.cards(disks) == found
+
+
+@pytest.mark.parametrize("one,words", [(disk("sdb", table="gpt"), "MBR"), (disk("sdb", table=None), "MBR"),
+                                       (disk("sdb", size=16_000_000_000), "32 GB"), (disk("sdb", fstype="ext4"), "exFAT"),
+                                       (disk("sdb"), None), (disk("sdb", size=0), None)],
+                         ids=["GPT", "no partition table", "too small", "ext4", "right", "an empty reader"])
+def test_a_card_that_will_not_do_says_why(one, words):
+    got = helper.unsuitable([one])
+    assert got is None if words is None else words in got
+
+
+@pytest.mark.parametrize("disks,device,words", [
+    ([disk("sda", tran="sata", rm=False)], "/dev/sda", "removable USB"), ([disk("sdb", size=16_000_000_000)], None, "32 GB"),
+    ([disk("sdb"), disk("sdc")], None, "More than one"), ([disk("sdb", mounted="/media/x")], None, "mounted"), ([], None, "No ")],
+    ids=["the system disk", "too small", "two", "in use", "none"])
+def test_formatting_refuses_anything_but_the_one_card(disks, device, words):
+    ran = []
+    with pytest.raises(helper.CardError, match=words):
+        helper.format_card(device, disks=lambda: disks, command=lambda *a, **k: ran.append(a), confirm=lambda _t: True)
+    assert ran == []
+
+
+@pytest.mark.parametrize("agreed", [True, False])
+def test_formatting_makes_an_mbr_exfat_card_only_once_agreed(agreed):
+    ran = []
+    before = disk("sdb", table="gpt", fstype="vfat")
+
+    def look():
+        return [disk("sdb") if any(c[0] == "mkfs.exfat" for c, _ in ran) else before]
+
+    done = helper.format_card(None, disks=look, command=lambda *a, **k: ran.append((a, k)), confirm=lambda _t: agreed)
+    assert done is agreed
+    if not agreed:
+        assert ran == []
+        return
+    programs = [c[0] for c, _ in ran]
+    assert programs.index("wipefs") < programs.index("sfdisk") < programs.index("mkfs.exfat")
+    assert "label: dos" in next(k["feed"] for c, k in ran if c[0] == "sfdisk")
 
 
 @pytest.mark.parametrize("held,ok", [([], True), (["System Volume Information", ".Trashes"], True),
@@ -57,7 +101,7 @@ def test_the_helper_waits_for_a_card_then_copies_and_clears_the_request(folder, 
     copied = []
 
     def step():
-        helper.step(folder, find=lambda: present, foreign=lambda: False, mounted=lambda _device: contextlib.nullcontext(card), size=lambda z: 1,
+        helper.step(folder, find=lambda: present, unsuited=lambda: None, mounted=lambda _device: contextlib.nullcontext(card), size=lambda z: 1,
                     extract=lambda z, to, progress: copied.append((z.name, to)))
         return mapcard.status(folder)
 
@@ -142,7 +186,7 @@ def run_step(folder, card, **kw):
     kw.setdefault("find", lambda: ["/dev/sdb1"])
     helper.step(folder, mounted=lambda _d: contextlib.nullcontext(card), size=lambda z: 1,
                 extract=lambda z, to, progress: (to / "new.txt").write_text("map"),
-                hook=lambda *a: told.append(a), foreign=lambda: False, **kw)
+                hook=lambda *a: told.append(a), unsuited=lambda: None, **kw)
     return told
 
 
@@ -173,9 +217,9 @@ def test_each_new_map_is_announced_once(folder, tmp_path):  # noqa: F811
     assert run_step(folder, tmp_path) == []
 
 
-def test_a_card_that_is_not_fat_is_reported_rather_than_waited_for(folder):  # noqa: F811
+def test_an_unsuitable_card_is_reported_rather_than_waited_for(folder):  # noqa: F811
     (folder / NAME).write_bytes(b"zip")
     mapcard.request(folder, NAME)
-    helper.step(folder, find=list, foreign=lambda: True, size=lambda z: 1)
+    helper.step(folder, find=list, unsuited=lambda: "The card isn't MBR.", size=lambda z: 1)
     got = mapcard.status(folder)
-    assert got["state"] == "failed" and "FAT32" in got["message"]
+    assert got["state"] == "failed" and "MBR" in got["message"]

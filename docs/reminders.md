@@ -101,7 +101,7 @@ onto the card, so nothing is copied twice. Plug a card reader into the server (i
 through to it), then install the helper once, from a checkout of GarageBooks:
 
 ```bash
-sudo apt install 7zip
+sudo apt install 7zip exfatprogs
 sudo install -m 755 scripts/map_card.py /usr/local/sbin/map_card.py
 ```
 
@@ -124,7 +124,14 @@ sudo systemctl enable --now map-card
 ```
 
 While it runs, a downloaded map has a **Copy to SD card** button. Press it, then plug the card in (or the other way
-round). The helper writes only to a removable USB drive formatted FAT32 and never formats it. An earlier map on the card
+round). The card must be at least 32 GB, partitioned **MBR** (not GPT) and formatted exFAT or FAT32. To format one, run
+this yourself on the server; it erases the card and asks you to type `yes` first:
+
+```bash
+sudo map_card.py format
+```
+
+The copy itself never formats a card. An earlier map on the card
 is deleted first; a card holding anything else is left untouched, and the page says so. When the page says it is safe to remove, it is.
 
 To be told by your own means, add `--hook /path/to/command` to the `ExecStart` line: the helper runs it as
