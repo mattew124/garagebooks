@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- Suggested reminders are at the top of the Reminders page.
+
+- **Fixed:** a reminder's earlier times now include the expenses for its service item or category.
+
 - **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
 - **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
 

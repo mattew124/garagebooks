@@ -62,7 +62,7 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         items = open_items(ctx, conn)
         done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
-        earlier = reminders.occurrences(items, db.resolved_reminders(conn)[0], db.previous_reminder_ids(conn))
+        earlier = reminders.occurrences(conn, items)
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
         map_cars = checkable_cars(conn)

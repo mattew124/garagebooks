@@ -1312,20 +1312,25 @@ def stored_open_reminders(conn, car_id):
                         (car_id,)).fetchall()
 
 
-def last_done(conn, car_id, category_id=None, service_item_id=None):
-    """The latest expense of a car for what a reminder is about: one with the service item ticked, else one in
-    the category. -> the expense row (id, occurred_at, odometer_km), or None when it is about neither."""
+def done_expenses(conn, car_id, category_id=None, service_item_id=None, limit=None):
+    """A car's expenses for what a reminder is about, newest first: those with the service item ticked, else those in
+    the category, else none. With the columns a resolved reminder has, so the two can be listed together."""
     if service_item_id is not None:
-        return conn.execute(
-            "SELECT e.id, e.occurred_at, e.odometer_km FROM garagebooks.expense e "
-            "JOIN garagebooks.expense_service_item s ON s.expense_id = e.id "
-            "WHERE e.car_id = %s AND s.item_id = %s ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1",
-            (car_id, service_item_id)).fetchone()
-    if category_id is not None:
-        return conn.execute(
-            "SELECT e.id, e.occurred_at, e.odometer_km FROM garagebooks.expense e WHERE e.car_id = %s AND e.category_id = %s "
-            "ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1", (car_id, category_id)).fetchone()
-    return None
+        about, value = "EXISTS (SELECT 1 FROM garagebooks.expense_service_item s WHERE s.expense_id = e.id AND s.item_id = %s)", service_item_id
+    elif category_id is not None:
+        about, value = "e.category_id = %s", category_id
+    else:
+        return []
+    return conn.execute(
+        "SELECT e.id, e.occurred_at, e.odometer_km, e.occurred_at AS resolved_at, e.odometer_km AS resolved_km, "
+        "       e.id AS resolved_expense_id, e.occurred_at AS expense_at, e.vendor, e.amount, cat.name AS expense_category "
+        "FROM garagebooks.expense e JOIN garagebooks.category cat ON cat.id = e.category_id "
+        f"WHERE e.car_id = %s AND {about} ORDER BY e.occurred_at DESC, e.id DESC LIMIT %s", (car_id, value, limit)).fetchall()
+
+
+def last_done(conn, car_id, category_id=None, service_item_id=None):
+    """The latest of done_expenses, or None."""
+    return next(iter(done_expenses(conn, car_id, category_id, service_item_id, limit=1)), None)
 
 
 def recent_expenses(conn, car_id, limit=20):
