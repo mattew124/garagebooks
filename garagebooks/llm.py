@@ -93,10 +93,10 @@ def http(method, url, data=None, headers=None, timeout=TIMEOUT):
 
 
 _REFUSALS = {
-    400: "Gemini refused the request: check the API key on the Settings page",
-    401: "Gemini refused the API key: check it on the Settings page",
-    403: "Gemini refused the API key: check it on the Settings page",
-    404: "Gemini doesn't know that model: press Test on the Settings page to see the ones the key can use",
+    400: "Gemini refused the request: check the API key under Settings, Reading with AI",
+    401: "Gemini refused the API key: check it under Settings, Reading with AI",
+    403: "Gemini refused the API key: check it under Settings, Reading with AI",
+    404: "Gemini doesn't know that model: press Test under Settings, Reading with AI to see the ones the key can use",
     429: "Gemini's quota is used up for now (the free tier allows a few requests a minute); try again later",
 }
 

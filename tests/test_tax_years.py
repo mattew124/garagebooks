@@ -150,17 +150,17 @@ def test_running_the_schema_again_keeps_the_choices_and_a_refreshed_bracket(empt
 # ---- Settings -------------------------------------------------------------------------------------------------
 
 def post_settings(client, **over):
-    return client.post("/settings", data={"app_url": "", "grafana_url": "", **over}, headers=ORIGIN)
+    return client.post("/settings/tax", data=over, headers=ORIGIN)
 
 
 def test_settings_show_one_row_per_income_year_with_a_bracket_and_a_medicare_choice(app):
     client, url, _ = app
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/tax").data.decode()
     table = re.search(r'id="tax-years".*?</table>', page, re.S).group(0)
     assert 'name="tax_employee_2025_bracket"' in table and 'name="tax_employee_2025_medicare"' in table
     assert 'name="tax_employee_2020_bracket"' in table
     assert "$45,001 – $135,000 (30%)" in table and "Half exempt" in table and "Not exempt" in table
-    assert 'name="marginal_tax_rate"' not in page and "salary" in text(client.get("/settings")).lower()
+    assert 'name="marginal_tax_rate"' not in page and "salary" in text(client.get("/settings/tax")).lower()
 
 
 def test_settings_save_a_years_choice_and_say_which_years_follow_it(app):
@@ -169,7 +169,7 @@ def test_settings_save_a_years_choice_and_say_which_years_follow_it(app):
     with connect(url) as conn:
         assert marginal(conn, "employee", date(2024, 11, 1)) == D("31")
         assert marginal(conn, "employee", date(2025, 11, 1)) == D("31")
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/tax").data.decode()
     assert re.search(r'name="tax_employee_2024_bracket".*?<option value="45001"\s+selected', page, re.S)
     row = re.search(r'<tr data-year="2025".*?</tr>', page, re.S).group(0)
     assert "2024–25" in text_of_html(row)                                          # "uses 2024–25's choice"
@@ -194,7 +194,7 @@ def test_a_bracket_that_is_not_one_of_the_years_is_refused_and_nothing_is_saved(
 
 def test_the_home_charging_rates_are_a_read_only_table_with_their_source(app):
     client, url, _ = app
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/tax").data.decode()
     table = re.search(r'id="ev-rates".*?</table>', page, re.S).group(0)
     assert "FBT 2026–27" in table and "5.47" in table and "4.20" in table
     assert "<input" not in table and 'name="ev_rate_' not in page and 'name="new_rate_year"' not in page
@@ -265,7 +265,7 @@ def test_a_failed_read_keeps_the_last_good_set_and_says_why(empty_db, monkeypatc
 
 def test_the_job_is_on_the_settings_page(app):
     client, _, _ = app
-    assert 'data-job="ato_rates"' in client.get("/settings").data.decode()
+    assert 'data-job="ato_rates"' in client.get("/settings/jobs").data.decode()
 
 
 def test_the_restricted_role_can_keep_the_brackets_and_choices(pg, admin):

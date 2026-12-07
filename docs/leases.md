@@ -117,12 +117,12 @@ FBT year, with links to the previous and next years that have a lease or an expe
   category, and every year side by side, are on the [dashboard](dashboard.md#cost-after-tax). For an electric car
   whose lease has its home charging reimbursed it adds the
   [reimbursement](#cost-after-tax): the km driven, the ATO's rate used, the reimbursement and the tax saved on it.
-  With no tax bracket chosen in Settings it says so and shows no after-tax figure.
+  With no tax bracket chosen under Settings → Tax it says so and shows no after-tax figure.
 
 - **Associate lease, for the household** (an associate lease only): for the income years the FBT year runs
   across, the payments the associate receives, their depreciation, their extra tax (net of the small business
   income tax offset), the tax you save on the pre-tax payments, and what the lease costs or saves the household.
-  It needs the associate's tax bracket in Settings and the car's value (the lease form's **Value for
+  It needs the associate's tax bracket under Settings → Tax and the car's value (the lease form's **Value for
   depreciation**, or its cost). The arithmetic is on
   [Novated lease calculations](lease-calculations.md#in-garagebooks-an-associate-lease-after-tax).
 
@@ -138,13 +138,13 @@ A packaged expense costs less than its invoice: the GST is claimed back and the 
 salary. GarageBooks can show both figures, from two things you enter once. Nothing here is tax advice, and it
 never asks for a salary.
 
-1. In **Settings**, the **Cost after tax** table has one row per income year (1 July to 30 June). For each,
+1. Under **Settings → Tax**, the **Cost after tax** table has one row per income year (1 July to 30 June). For each,
    choose the **tax bracket** your taxable income falls in (as the ATO lists them, such as
    `$45,001 – $135,000 (30%)`) and your **Medicare levy** status (*Not exempt*, *Half exempt* or *Exempt*). An
    expense's rate is its income year's bracket plus the levy (2%, 1% or nothing). A year left on *Same as the year
    before* uses the latest earlier year's choice, and the table says which. Once a car has an associate lease,
    the table also asks for the **Associate's** bracket and levy status in the same way. With no year chosen no after-tax
-   figure is shown anywhere: the pages say so and link to Settings. Only the bracket is kept, never a salary.
+   figure is shown anywhere: the pages say so and link to Settings → Tax. Only the bracket is kept, never a salary.
 2. On the **Categories** page, tick **GST only partly applies** for a category where only part of an invoice carries
    GST. Registration starts ticked (its CTP insurance part has GST, the rest has none). For such a category the GST isn't
    assumed to be 1/11: enter the GST the invoice states on the expense (the form and the expense list remind you), and
@@ -164,7 +164,7 @@ For an electric car on a novated or associate lease whose provider reimburses ho
 cents-per-km rate, tick **Home charging is reimbursed at the ATO's cents-per-km rate** on the lease form (it is
 offered for a battery electric car only: the ATO's rate doesn't cover a plug-in hybrid). The FBT year report then
 shows the reimbursement (the km driven in the days held, times the rate) and the tax saved on it. The ATO's rates
-by FBT year are listed in **Settings**, with where each came from and when it was last checked: the `ato_rates`
+by FBT year are listed under **Settings → Tax**, with where each came from and when it was last checked: the `ato_rates`
 [scheduled job](scheduled-jobs.md) reads them from the ATO each week, so there is nothing to type. The distance needs the odometer, so with no
 reading it says *not known* rather than counting it as nothing.
 
@@ -304,4 +304,4 @@ restricted database role (`SKIP_MIGRATE=1`), run `scripts/provision-db.sh` again
 year adds the `garagebooks.tax_bracket` and `garagebooks.tax_choice` tables and the `income_year`,
 `tax_table_year`, `tax_position` and `marginal_rate` functions. A marginal rate entered in an earlier release
 becomes, for every income year up to the current one, the bracket whose rate plus the 2% levy is nearest it
-(30% for 32, say): check the table in Settings after upgrading.
+(30% for 32, say): check the table under Settings → Tax after upgrading.

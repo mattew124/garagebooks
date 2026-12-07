@@ -134,12 +134,12 @@ def test_the_lease_form_takes_the_value_for_depreciation_on_an_associate_lease(a
 
 def test_settings_ask_for_the_associates_bracket_only_with_an_associate_lease(app):
     client, url, car_id = app
-    assert 'name="tax_associate_2026_bracket"' not in client.get("/settings").data.decode()
+    assert 'name="tax_associate_2026_bracket"' not in client.get("/settings/tax").data.decode()
     with connect(url) as conn:
         associate_lease(conn, car_id=car_id)
-    page = client.get("/settings").data.decode()
+    page = client.get("/settings/tax").data.decode()
     assert 'name="tax_associate_2026_bracket"' in page and "Associate" in page
-    assert client.post("/settings", data={"app_url": "", "grafana_url": "", "tax_associate_2026_bracket": "45001",
+    assert client.post("/settings/tax", data={"app_url": "", "grafana_url": "", "tax_associate_2026_bracket": "45001",
                                           "tax_associate_2026_medicare": "half_exempt"}, headers=ORIGIN).status_code == 303
     with connect(url) as conn:
         assert db.tax_choices(conn)[("associate", 2026)]["medicare"] == "half_exempt"

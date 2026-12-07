@@ -408,7 +408,7 @@ def set_tax_year(page, bracket, medicare="not_exempt"):
     """Settings > Cost after tax: this income year's bracket (by its first dollar; "" follows the year before) and
     Medicare levy status. -> what they were before."""
     year = this_income_year()
-    page.goto(UI + "settings")
+    page.goto(UI + "settings/tax")
     pick, levy = (page.locator(f"select[name=tax_employee_{year}_{part}]") for part in ("bracket", "medicare"))
     before = (pick.input_value(), levy.input_value())
     pick.select_option(bracket)
