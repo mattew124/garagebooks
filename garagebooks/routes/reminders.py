@@ -75,7 +75,7 @@ def render_reminders(ctx, errors=None, values=None, status=200):
                            maps_problem=None if any(d["state"] == "running" and not d["stalled"] for d in downloads.values())
                            else mapdownload.folder_problem(maps_dir()),
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
-                           message=MESSAGES.get(request.args.get("msg", "")), **form), status
+                           message=added_message(), **form), status
 
 
 def checkable_cars(conn):
@@ -138,12 +138,15 @@ def tell_downloaded(ctx, name):
     with ctx.connect() as conn:
         (url, fmt), app_url = db.get_notify(conn), db.get_settings(conn)["app_url"]
         stored = db.get_notify_token(conn)
-    if not url:
+        off = db.get_notify_off(conn)
+    if not url or "map_downloaded" in off:
         return
     link = ("Copy to SD card", f"{app_url.rstrip('/')}/reminders#map-updates") if app_url else None
     with suppress(jobs.JobError):      # logged by notify; the download is done either way
         ctx.send_notice(url, fmt, "Map downloaded", f"{name} is in the maps folder.", tags=("floppy_disk",), link=link,
                         priority="default", token=notify.open_token(ctx.secret_box, stored), attempts=notify.ATTEMPTS)
+        with ctx.connect() as conn:
+            db.record_notice(conn, f"map:{name}", f"Map downloaded: {name}")
 
 
 @routes.get("/reminders/maps/progress")
@@ -255,6 +258,19 @@ def chosen_cars(conn, choice):
     return [c for c in cars if str(c["id"]) == choice], False
 
 
+def already_has(conn, car_id, title, item_id):
+    """Whether a car has an open reminder for this: the same title, or the same service item."""
+    return any(r["title"].casefold() == title.casefold() or (item_id and r["service_item_id"] == item_id)
+               for r in db.stored_open_reminders(conn, car_id))
+
+
+def without_duplicates(conn, cars, form):
+    """-> (cars still to add to, names of those that already have it)."""
+    title, item = " ".join(form.get("title", "").split()), form.get("service_item_id", type=int)
+    have = {c["id"] for c in cars if title and already_has(conn, c["id"], title, item)}
+    return [c for c in cars if c["id"] not in have], [c["name"] for c in cars if c["id"] in have]
+
+
 def parse_for(ctx, conn, car, grouped):
     """The add form's values for one car. For a group, a last time left empty is that car's own latest expense."""
     now = datetime.now(ZoneInfo(ctx.tz))
@@ -275,13 +291,14 @@ def parse_for(ctx, conn, car, grouped):
 def reminder_add(ctx):
     """Add a reminder to a car, or one each to a group of cars. A group leaves out cars the service item doesn't suit;
     a problem with any car adds none."""
-    errors, added = {}, []
+    errors, added, skipped = {}, [], []
     with ctx.connect() as conn:
         cars, grouped = chosen_cars(conn, request.form.get("car_id", ""))
         if grouped:
             item = request.form.get("service_item_id", type=int)
             suits = next((i["applies_to"] for i in db.service_items(conn) if i["id"] == item), "all")
             cars = [c for c in cars if db.applies(suits, c["kind"])]
+            cars, skipped = without_duplicates(conn, cars, request.form)
         parsed = []
         for car in cars:
             values, wrong = parse_for(ctx, conn, car, grouped)
@@ -289,13 +306,22 @@ def reminder_add(ctx):
             for field, message in wrong.items():
                 errors.setdefault(field, f"{car['name']}: {message}" if grouped else message)
         if not cars:
-            errors["car_id"] = "Choose the car. A sold one can't be added to." if not grouped else "That service item suits none of those cars."
+            errors["car_id"] = ("Every one of those cars already has this reminder." if skipped
+                                else "That service item suits none of those cars." if grouped
+                                else "Choose the car. A sold one can't be added to.")
         if not errors:
             added = [db.add_reminder(conn, values) for values in parsed]
     if errors:
         return render_reminders(ctx, {"new": errors}, {"new": request.form}, 400)
     ctx.log.info("%d reminder(s) added", len(added))
-    return redirect(url_for("reminders_page", msg="reminder_added"), 303)
+    return redirect(url_for("reminders_page", msg="reminder_added", skipped=skipped), 303)
+
+
+def added_message():
+    """The page's notice, naming the cars a group add left alone."""
+    message = MESSAGES.get(request.args.get("msg", ""))
+    skipped = request.args.getlist("skipped")
+    return f"{message} Already there, so not added again: {', '.join(skipped)}." if message and skipped else message
 
 
 def open_reminder_or_404(ctx, reminder_id):

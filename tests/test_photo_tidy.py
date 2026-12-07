@@ -6,7 +6,7 @@ import io
 import pytest
 from PIL import Image, ImageDraw
 
-from garagebooks import images, invoices, validation
+from garagebooks import images, invoices, pagetidy, validation
 from tests.test_app import ORIGIN
 from tests.test_local import app_for, client, root  # noqa: F401 - fixtures
 
@@ -123,3 +123,45 @@ def test_a_sheet_on_its_side_and_crooked_is_turned_then_straightened(monkeypatch
     assert page.height > page.width
     middle = page.crop((page.width // 5, 0, page.width * 4 // 5, page.height))
     assert min(middle.resize((1, page.height), Image.Resampling.BOX).tobytes()) < 25
+
+
+def slanted(corners, table=(1200, 1600)):
+    """A sheet seen at a slant: its corners (top left, top right, bottom right, bottom left) on the table,
+    with ruled lines running between its two sides."""
+    photo = Image.new("RGB", table, (60, 45, 35))
+    draw = ImageDraw.Draw(photo)
+    draw.polygon(corners, fill="white")
+    top_left, top_right, bottom_right, bottom_left = corners
+
+    def at(across, down):
+        left = [a + (b - a) * down for a, b in zip(top_left, bottom_left, strict=True)]
+        right = [a + (b - a) * down for a, b in zip(top_right, bottom_right, strict=True)]
+        return tuple(a + (b - a) * across for a, b in zip(left, right, strict=True))
+
+    for line in range(2, 19):
+        y = line / 21
+        draw.polygon([at(.1, y), at(.9, y), at(.9, y + .012), at(.1, y + .012)], fill="black")
+    return photo
+
+
+@pytest.mark.parametrize("corners", [
+    pytest.param([(350, 250), (850, 250), (1050, 1350), (150, 1350)], id="leaning-away"),
+    pytest.param([(200, 200), (950, 400), (950, 1200), (200, 1450)], id="from-one-side"),
+    pytest.param([(260, 230), (930, 330), (1060, 1300), (140, 1420)], id="every-side-askew"),
+])
+def test_a_sheet_seen_at_a_slant_is_squared_up(corners):
+    page = saved(images.to_pdf(jpeg(slanted(corners))))
+    inset = 6
+    for x in (inset, page.width - inset):
+        for y in (inset, page.height - inset):
+            assert page.getpixel((x, y)) > 200          # paper right into the corners, no table
+    for left in (page.width // 5, page.width * 3 // 5):  # a line is level: dark on one row in either half
+        part = page.crop((left, 0, left + page.width // 5, page.height))
+        assert min(part.resize((1, page.height), Image.Resampling.BOX).tobytes()) < 25
+
+
+def test_a_shape_that_is_not_four_sided_is_not_warped():
+    """A hand or a second paper over the edge: better a plain crop than a page pulled out of shape."""
+    photo = on_table()
+    ImageDraw.Draw(photo).ellipse((750, 550, 1100, 1000), fill="white")
+    assert pagetidy.paper_corners(photo) is None

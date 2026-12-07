@@ -1,14 +1,16 @@
 """The settings area's own pages: general, invoice files, tax, jobs, notifications and reading with AI."""
 
+import os
 
 from urllib.parse import urlsplit
 
 from flask import (redirect, render_template, request,
                    url_for)
 
-from .. import ato, db, jobs, lease, llm, notify, tax, validation
+from .. import ato, db, jobs, lease, llm, mapcard, notices, notify, tax, validation
 from ..constants import MESSAGES, TAX_PEOPLE
 from .registry import Routes
+from .reminders import open_items
 from .common import name_example, today_here
 
 routes = Routes()
@@ -125,11 +127,17 @@ def render_notifications(ctx, errors=None, fmt=None, test=None):
         address, saved_format = db.get_notify(conn)
         teslamate = db.get_notify_teslamate(conn)
         has_token = bool(db.get_notify_token(conn))
+        off = db.get_notify_off(conn) | (set() if teslamate else {"teslamate"})
+        recent = db.recent_notices(conn)
+        coming = open_items(ctx, conn)
+    folder = os.environ.get("MAPS_DIR", "").strip()
     return page("settings_notifications.html", status=400 if errors else 200,
                 notify={"host": notify.host_of(address) if address else None, "errors": errors or {},
                         "format": fmt or saved_format, "formats": notify.FORMATS, "test": test, "teslamate": teslamate,
                         "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
-                        "sent": request.form if errors else {}})
+                        "sent": request.form if errors else {}},
+                kinds=notices.KINDS, off=off, recent=recent, coming=coming,
+                card_helper=bool(folder) and mapcard.helper_running(folder))
 
 
 @routes.get("/settings/ai")
@@ -277,7 +285,10 @@ def notifications_save(ctx):
         if errors:
             return render_notifications(ctx, errors=errors, fmt=fmt or "ntfy")
         db.save_notify(conn, address, fmt, token)
-        db.save_notify_teslamate(conn, request.form.get("notify_teslamate"))
+        if request.form.get("notify_kinds_shown"):
+            on = set(request.form.getlist("notify_kind"))
+            db.save_notify_off(conn, set(notices.KINDS) - on - {"teslamate"})
+            db.save_notify_teslamate(conn, "teslamate" in on)
     ctx.log.info("notification settings saved: %s", "on (" + notify.host_of(address) + ")" if address else "off")
     if request.form.get("notify_create"):
         test = _publish(ctx, "GarageBooks topic ready", "GarageBooks will send its notices to this topic.",

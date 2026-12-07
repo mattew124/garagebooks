@@ -1,6 +1,6 @@
 """A photo of an invoice (JPEG, PNG, WebP or HEIC, as a phone takes it) as a one-page PDF.
 
-The Add form's photo is first tidied (`_tidy`): cut to the paper, straightened and turned the right way up.
+The Add form's photo is first tidied (`_tidy`): cut to the paper, squared up, straightened and turned the right way up.
 
 Done once, at upload, by `validation.parse_invoice_upload`: from there on the invoice is a PDF, so storage,
 OneDrive and the reading of it never meet an image. The kind is told by the file's first bytes, never its name
@@ -94,21 +94,29 @@ def _as_jpeg(picture):
 def _tidy(picture):
     """-> the page cut out, straightened and turned the right way, or None when it needs none of that."""
     page = _on_white(ImageOps.exif_transpose(picture))
-    box = pagetidy.paper_box(page)
+    corners = pagetidy.paper_corners(page)
+    if corners:
+        page = pagetidy.flatten(page, corners)
+
+    def find():
+        # A flattened page is all paper: looking again could only cut into it.
+        return None if corners else pagetidy.paper_box(page)
+
+    box = find()
     # Turned before it is straightened: the lines of text can only be measured once they run across the page.
     turn = invoices.page_turn(page.crop(box) if box else page)
     if turn is not None:
         page = page.transpose(turn)
-        box = pagetidy.paper_box(page)
+        box = find()
     angle = pagetidy.skew(page.crop(box) if box else page)
     if angle:
         # The whole photo is turned, then the paper found again, so no wedge of table is left in the corners.
         page = page.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True,
                            fillcolor="black" if box else "white")
-        box = pagetidy.paper_box(page)
+        box = find()
     if box:
         page = page.crop(box)
-    return page if box or angle or turn is not None else None
+    return page if corners or box or angle or turn is not None else None
 
 
 def _on_white(picture):

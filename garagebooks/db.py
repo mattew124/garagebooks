@@ -361,6 +361,24 @@ def save_notify(conn, url, fmt, token=None):
                  (url, fmt, token))
 
 
+def get_notify_off(conn):
+    row = conn.execute("SELECT notify_off FROM garagebooks.setting WHERE id = 1").fetchone()
+    return set(row["notify_off"]) if row else set()
+
+
+def save_notify_off(conn, kinds):
+    conn.execute("UPDATE garagebooks.setting SET notify_off = %s::text[] WHERE id = 1", (sorted(kinds),))
+
+
+def recent_notices(conn, limit=20):
+    return conn.execute("SELECT title, sent_at FROM garagebooks.notification ORDER BY sent_at DESC LIMIT %s", (limit,)).fetchall()
+
+
+def record_notice(conn, key, title):
+    conn.execute("INSERT INTO garagebooks.notification (key, title) VALUES (%s, %s) "
+                 "ON CONFLICT (key) DO UPDATE SET sent_at = now()", (key[:200], title[:300]))
+
+
 def get_notify_teslamate(conn):
     """Whether to send a notice when TeslaMate is newer than the tested release (Settings). Off by default."""
     row = conn.execute("SELECT notify_teslamate FROM garagebooks.setting WHERE id = 1").fetchone()

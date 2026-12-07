@@ -1778,6 +1778,9 @@ CREATE TABLE IF NOT EXISTS garagebooks.linkt_vehicle (
     PRIMARY KEY (identifier, car_id)
 );
 
+-- The kinds of notice switched off under Settings, Notifications (notices.KINDS). TeslaMate's keeps its own column.
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_off text[] NOT NULL DEFAULT '{}';
+
 -- An estimate of the odometer at a moment, for a car TeslaMate doesn't track, from the readings near it (entered on
 -- the car or on an expense of any category). Shown beside an expense that has none, and never saved, so a guess can't
 -- feed cost per km, reminders or another guess. Between two readings it is in proportion to the time; up to 90 days

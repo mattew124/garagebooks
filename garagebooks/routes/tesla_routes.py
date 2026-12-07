@@ -72,18 +72,6 @@ def keep_invoice(ctx, car_id, when, vendor, amount, pdf):
     return store.ref_field, ref
 
 
-def match_vehicles(conn, ctx, region, token, found):
-    """Match the account's vehicles to cars by VIN -> (cars linked, notes). That is a convenience: when Tesla refuses it
-    (a 412, say) the sync still runs and the note says what was refused. A lost sign-in still stops everything."""
-    try:
-        return tesla.link_vehicles(conn, ctx.fleet, region, token, found)
-    except (tesla.SignInExpired, tesla.NotConnected):
-        raise
-    except tesla.TeslaError as exc:
-        log.warning("Tesla vehicle matching failed: %s", exc)
-        return 0, [f"couldn't match vehicles by VIN: {exc.user_message}"]
-
-
 def job(ctx, what):
     """The scheduled job that syncs `what` ("charging" or "service"), as a function of a connection."""
     def run(conn):
@@ -92,14 +80,13 @@ def job(ctx, what):
         try:
             token, region = access_token(ctx)
             found = ctx.teslamate(conn)
-            linked, notes = match_vehicles(conn, ctx, region, token, found)
+            linked, notes = tesla.store_vins(conn, ctx.fleet, region, token, found)
             if what == "charging":
                 said = tesla.sync_charging(conn, ctx.fleet, region, token, lambda *a: keep_invoice(ctx, *a),
                                            found, db.tesla_account(conn)["write_cost"], locate=ctx.stations.find_place)
             else:
                 said = tesla.sync_service(conn, ctx.fleet, region, token, found)
-            extra = ([f"{linked} cars matched by VIN"] if linked else []) + notes
-            return "; ".join([said, *extra])
+            return "; ".join([said, *([f"{linked} cars matched by VIN"] if linked else []), *notes])
         except (tesla.TeslaError, storage.StorageError) as exc:
             raise jobs.JobError(exc.user_message) from None
     return run
@@ -125,8 +112,7 @@ def render_tesla(ctx, errors=None, status=200, notice=None):
         job_rows = {j["name"]: j for j in ctx.scheduler.status(conn) if j["name"].startswith("tesla_")}
     return render_template("tesla.html", enabled=ctx.fleet is not None, account=account, connected=bool(account and account["refresh_token"]),
                            errors=errors or {}, notice=notice, counts=counts, vins=vins, cars=cars, jobs_=job_rows,
-                           regions=tesla.REGIONS, callback_url=url_for("tesla_callback", _external=True), key_path=tesla.KEY_PATH,
-                           suggested_domain=(request.host or "").split(":")[0].lower(),
+                           regions=tesla.REGIONS, callback_url=url_for("tesla_callback", _external=True),
                            msg=request.args.get("msg")), status
 
 
@@ -156,33 +142,6 @@ def tesla_credentials(ctx):
                               refresh_token=None, auth_state=None, auth_expires_at=None, signin_lost_at=None)
     ctx.kept["tesla"].clear()
     return redirect(url_for("tesla_page", msg="credentials"), 303)
-
-
-@routes.post("/tesla/register")
-def tesla_register(ctx):
-    """Step 2: register the app with Tesla in the account's region. Tesla then fetches the public key from the
-    domain, which the owner serves (docs/tesla.md); each app must do this once per region."""
-    need_tesla(ctx)
-    try:
-        domain = validation.parse_tesla_domain(request.form.get("domain"))
-    except ValueError as exc:
-        return render_tesla(ctx, {"domain": str(exc)}, 400)
-    with ctx.connect() as conn:
-        account = db.tesla_account(conn)
-    if not account or not account["client_id"] or not account["client_secret"]:
-        return redirect(url_for("tesla_page"), 303)
-    try:
-        token = ctx.fleet.partner_token(account["client_id"], ctx.fleet.decrypt(account["client_secret"]), account["region"])
-        name = ctx.fleet.register(account["region"], token, domain)
-    except tesla.TeslaError as exc:
-        ctx.log.warning("Tesla registration failed: %s", exc)
-        with ctx.connect() as conn:
-            db.save_tesla_account(conn, domain=domain, registered_at=None)
-        return render_tesla(ctx, status=400, notice=exc.user_message)
-    with ctx.connect() as conn:
-        db.save_tesla_account(conn, domain=domain, registered_at=datetime.now(timezone.utc))
-    ctx.log.info("Tesla app registered for %s as %s", domain, docinfo.quote(name))
-    return redirect(url_for("tesla_page", msg="registered"), 303)
 
 
 @routes.post("/tesla/settings")

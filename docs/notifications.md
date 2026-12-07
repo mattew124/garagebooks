@@ -16,7 +16,7 @@ GarageBooks can push a notice to your phone when something needs you. You give i
 | **OneDrive sign-in lost** | When the app finds that Microsoft no longer accepts the saved sign-in. | Once each time it is lost. |
 | **Emails waiting to import** | When the `mail` job finds emails in a car's [mailbox folder](mailbox.md) that are not yet imported or skipped. | Once for each newest email: a new one arriving is told again. |
 | **Mailbox sign-in lost** | When Microsoft no longer accepts the saved mailbox sign-in. | Once each time it is lost. |
-| **TeslaMate is newer than tested** | Only if you tick the box under Settings → Notifications (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
+| **TeslaMate is newer than tested** | Only if you tick it under Settings → Notifications (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
 | **Map downloaded** | When a [map download](reminders.md#copying-to-an-sd-card-on-the-server) finishes. With the app's address set in Settings, the notice opens the Reminders page (ntfy shows a **Copy to SD card** button; other services add the link to the message). | Once for each download. |
 
 Each notice names the car, the reminder and what it is due on. A reminder with an odometer reading that
@@ -40,6 +40,13 @@ Connecting again clears it.
     Two more notices are planned with the features they report on: **new invoices waiting for review** in a OneDrive or server folder
     (roadmap item 13, watching the invoice folder) and **a lease budget heading for a shortfall** (L3).
     They are not sent yet. See the [roadmap](roadmap.md).
+
+## Choosing what is sent
+
+**Settings → Notifications** lists every kind of notice under **What to send**: untick one to stop it. Below it are
+the reminders that will notify you and what has been sent lately. If something else on your server also alerts you,
+such as the [SD card helper](reminders.md#copying-to-an-sd-card-on-the-server) with `--hook`, untick **Map
+downloaded** so you get one alert, not two.
 
 ## Setting it up
 
