@@ -7,6 +7,72 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 <!-- towncrier release notes start -->
 
+## 0.7.0-rc1 - 2026-12-07
+
+This release brings tolls in from Linkt, with a Trips and tolls dashboard; a photo of an invoice taken on a phone
+becomes a straightened PDF; reminders are grouped by car with their history; Škoda owners can be told of new
+infotainment maps and download them; and Settings is reorganised, with a choice of which notifications are sent.
+
+**To upgrade:** pull the new image. If your Microsoft app registration only has `…/onedrive/callback`, add
+`…/microsoft/callback` first. On the restricted database role (`SKIP_MIGRATE=1`), re-run `scripts/provision-db.sh`.
+
+### Breaking changes
+
+- **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
+  registration. The old address is now gone for OneDrive too. Existing sign-ins keep working; if the
+  registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
+  sign-in.
+
+### Added
+
+- **Copy a downloaded map to an SD card in the server**, with the optional host helper `scripts/map_card.py`
+  (see the Reminders documentation). A finished download now sends a notification that opens the page.
+- **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
+- **Estimated odometer** for cars TeslaMate doesn't track: an expense with no reading shows one worked out from the readings near its date. It is never saved.
+- **Import tolls from Linkt.** **Settings → Linkt toll import** reads the CSV of a Linkt account's History: each trip is a toll in a **Tolls** category (made on import if you have none), with the road as its vendor, for the car it was (by the dates cars were bought and sold, asking once for each tag or plate when more than one car was owned), and the account's fees and credits come across too. Payments (top-ups) are left out. As with the aCar import, every toll is shown to check, correct and untick before anything is saved, and a toll that matches an expense you already have is flagged and left unticked. Tolls from before any car you have are flagged, with a card to make a car for them. The app adds its new table itself; installers on the restricted database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first. See *Importing tolls from Linkt* in the docs.
+- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
+  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
+- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
+  package, and can download the package into a maps folder (a NAS share) over many connections.
+  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
+- **Reminders are grouped by car,** and one can be added to all cars of a type, or all cars, at once. Sold cars get no new reminders.
+- **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
+- **Tolls get an odometer reading and a place.** The Linkt import takes both from TeslaMate for a car it tracks, and reuses a gantry's place for other cars. Installers on the restricted database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh`: it now grants reading `latitude` and `longitude` of TeslaMate's `positions`.
+- **Trips and tolls dashboard:** toll costs by day and road, and a map of the route with a marker at each toll.
+- A photo of an invoice taken at a slant is squared up before it is saved.
+- Add and Edit: **Take a photo** of an invoice on a phone or tablet. A photo is cropped to the paper, straightened and turned the right way up before it is saved as a PDF, and the form shows that page first.
+- Settings → Notifications lists every kind of notice with its own on/off box, the reminders that will notify you and
+  what was sent lately.
+- `map_card.py format` makes an SD card MBR with exFAT. The helper now accepts exFAT, and refuses a card that isn't
+  MBR or is under 32 GB. Reinstall the script, with `exfatprogs` for formatting.
+
+### Changed
+
+- **Settings is one page link with a sidebar.** The header's dropdown is gone; Categories moved from the header into the
+  sidebar, and the long Settings page is split into General, Invoice files, Tax, Notifications, Reading with AI and
+  Scheduled jobs, each with its own Save.
+- **Tesla: no vehicle list and no app registration.** Cars get their VIN from Tesla's own charging records, matched to
+  TeslaMate's, or from the Cars page. Tesla is never asked for its vehicle list, so its *412 Unregistered account* can't
+  stop a sync. The *Register the app* step is gone (sign-in is now step 2). Upgrade: pull the new image.
+- **ntfy: server, topic and access token.** The boxes are no longer masked while you type, an access token can be
+  sent (so a server that denies anonymous publishing works), **Save and create topic** publishes the first message,
+  notices carry a priority and tag by urgency, and a failed send is retried. An address already saved keeps working.
+  Saving a token needs `GARAGEBOOKS_ENCRYPTION_KEY`.
+- Changelog entries are now one file per change in `changelog.d/`. Nothing for installers to do.
+- Suggested reminders are at the top of the Reminders page.
+- The SD card helper deletes an earlier map from the card before copying, and takes `--hook` to run a command of
+  your own when a map arrives or a copy ends. Reinstall `scripts/map_card.py` to get it.
+- The map card's "Stop checking" button is now "Turn off weekly check".
+- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
+- The provider sign-in card notices a mailbox connected in another tab when you return to it.
+
+### Fixed
+
+- A car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
+- A map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up.
+- A reminder's earlier times include the expenses for its service item or category.
+- Adding a reminder to several cars skips those that already have it.
+
 ## 0.6.0-rc1 - 2026-12-05
 
 **Tesla invoices, receipts that read themselves, and a fuller picture of what a car costs.** GarageBooks can now
