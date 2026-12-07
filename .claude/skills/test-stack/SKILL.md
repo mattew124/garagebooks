@@ -87,7 +87,7 @@ forward-auth, a redirect to the sign-in page is the expected answer, and shows t
 
 - The URLs, as links, and the commit the stack is running.
 - What's new to test: the pull requests merged since the commit the main checkout was on before, in a few
-  plain lines grouped by area, from their titles and the top of `CHANGELOG.md`.
+  plain lines grouped by area, from their titles and the files in `changelog.d/`.
 - What isn't included, and why.
 - The state of the test data and OneDrive, whether the claims connector is real or the stand-in, and anything
   that failed or was skipped.

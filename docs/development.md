@@ -113,10 +113,10 @@ newest migration with the recorded one. Exit status 0 means tested, 1 means a fa
 2 means it passes but is newer than recorded. `--if-new` exits 0 at once when the release is already the
 recorded one. A daily *TeslaMate compatibility* workflow runs it with `--if-new` against the latest release
 (so nothing runs unless there is a new one). On a failure (exit 1) it opens an issue. When the tests pass on a
-newer release (exit 2) it has already run `--record` in that same run, which updated `compat.py`, the README line and the CHANGELOG, opens a
+newer release (exit 2) it has already run `--record` in that same run, which updated `compat.py`, the README line and added a `changelog.d/` fragment, opens a
 pull request and runs CI on it. When the next tag is clear (`scripts/auto_rc.py`: the next `-rcN` of a version that
 has only had candidates, or `-rc1` of a PATCH after a stable release when the only unreleased change is the
-compatibility entry), it then merges the pull request, renames the CHANGELOG entry, tags that candidate and
+compatibility entry), it then merges the pull request, builds the CHANGELOG entry, tags that candidate and
 starts the Release workflow, so the image is built for you to test. It never tags a stable release. If the tag
 isn't clear, the pull request is left open. It needs *Allow GitHub Actions to create pull requests* turned on in
 the repository's Actions settings.
@@ -385,5 +385,5 @@ Version numbering and the candidate-to-stable steps are in
 Three things check this, from cheapest to most thorough:
 
 - `tests/test_docs_drift.py` fails when the app reads a setting, or the Makefile has a target, that no page mentions.
-- The *Docs sync* workflow reads each pull request's code changes and, if a page has fallen behind, commits a Markdown-only fix to the branch. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`), and it skips drafts, forks and bots.
+- The *Docs sync* workflow runs weekly on `main` (and by hand), reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/weekly`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 - `/docs-sync` in Claude Code sweeps the whole repo for drift on demand.
