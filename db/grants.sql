@@ -83,3 +83,5 @@ GRANT SELECT, INSERT, UPDATE ON garagebooks.provider_sync TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_mail_folder, garagebooks.mail_import TO :"app_role";
 -- Fuel: the view that works out each fill-up's distance and L/100 km.
 GRANT SELECT ON garagebooks.fuel_fill TO :"app_role";
+-- Map packages downloaded into the maps folder.
+GRANT SELECT, INSERT, UPDATE ON garagebooks.map_download TO :"app_role";

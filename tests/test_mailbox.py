@@ -506,3 +506,4 @@ def test_mail_file_serves_only_pdf_attachments(mailbox, ms):
     ms.messages[0]["attachments"][0]["_content"] = b"<html>not a pdf</html>"
     assert mailbox.get("/mail/file/1", query_string={"id": "M1 A1"}).status_code == 404
     assert mailbox.get("/mail/file/2", query_string={"id": "M1 A1"}).status_code == 404     # no such car
+

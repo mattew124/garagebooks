@@ -34,30 +34,21 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("form:not([data-live]) [data-autosubmit]").forEach((el) =>
     el.addEventListener("change", () => el.form.submit()));
 
-  // Header: the menu button (phones) and the Settings dropdown (wide screens). Without this file the
-  // links wrap and the dropdown opens on hover, so nothing is out of reach.
+  // Header: the menu button (phones). Without this file the links wrap, so nothing is out of reach.
   const header = document.querySelector("header");
   const menuButton = header && header.querySelector(".menu-toggle");
-  const dropdown = header && header.querySelector(".dropdown");
-  const dropButton = dropdown && dropdown.querySelector(".drop-toggle");
   const setMenu = (open) => {
     header.classList.toggle("menu-open", open);
     menuButton.setAttribute("aria-expanded", String(open));
   };
-  const setDrop = (open) => {
-    dropdown.classList.toggle("open", open);
-    dropButton.setAttribute("aria-expanded", String(open));
-  };
   if (menuButton) menuButton.addEventListener("click", () => setMenu(!header.classList.contains("menu-open")));
-  if (dropButton) {
-    dropButton.addEventListener("click", () => setDrop(!dropdown.classList.contains("open")));
-    document.addEventListener("click", (ev) => { if (!dropdown.contains(ev.target)) setDrop(false); });
-  }
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || !header) return;
-    if (dropdown && dropdown.classList.contains("open")) { setDrop(false); dropButton.focus(); }
-    else if (header.classList.contains("menu-open")) { setMenu(false); menuButton.focus(); }
+    if (ev.key === "Escape" && header && header.classList.contains("menu-open")) { setMenu(false); menuButton.focus(); }
   });
+  // Settings on a narrow screen: the sidebar folds behind its button.
+  const sideButton = document.querySelector(".settings-toggle");
+  if (sideButton) sideButton.addEventListener("click", () =>
+    sideButton.setAttribute("aria-expanded", String(sideButton.parentElement.classList.toggle("open"))));
 
   document.querySelectorAll("form[data-confirm]").forEach((form) =>
     form.addEventListener("submit", (ev) => {
@@ -1461,4 +1452,22 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+});
+
+// A map download shows how far it has got, and reloads the page once it is no longer running.
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-map-progress]").forEach((line) => {
+    const ask = async () => {
+      try {
+        const res = await fetch(line.dataset.mapProgress);
+        if (res.ok) {
+          const got = await res.json();
+          if (got.state !== "running") { window.location.reload(); return; }
+          line.querySelector("span").textContent = `${got.percent}%`;
+        }
+      } catch (err) { /* offline for a moment: ask again */ }
+      window.setTimeout(ask, 3000);
+    };
+    window.setTimeout(ask, 3000);
+  });
 });

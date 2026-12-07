@@ -1,12 +1,15 @@
 """Reminders: the page, adding, editing, resolving, and the ones tied to an expense."""
 
+import os
+import time
+from contextlib import suppress
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from flask import (abort, g, redirect, render_template, request,
+from flask import (abort, g, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import db, reminders, sources, validation
+from .. import db, mapdownload, mapupdates, reminders, sources, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import or_404, today_here
@@ -59,22 +62,131 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         items = open_items(ctx, conn)
         done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
+        earlier = reminders.occurrences(items, db.resolved_reminders(conn)[0], db.previous_reminder_ids(conn))
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
+        map_cars = checkable_cars(conn)
+        downloads = db.map_downloads(conn)
     return render_template("reminders.html", items=items, suggested=suggested, resolved=done, page=page,
-                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices,
+                           pages=-(-total // reminders.RESOLVED_PAGE) or 1, resolved_total=total, choices=choices, earlier=earlier,
+                           map_cars=map_cars, downloads=downloads, maps_dir=maps_dir(),
+                           # Not looked at while a download is writing to it: a busy share can be slow to answer.
+                           maps_problem=None if any(d["state"] == "running" and not d["stalled"] for d in downloads.values())
+                           else mapdownload.folder_problem(maps_dir()),
                            errors=errors or {}, values=values or {}, today=today_here(ctx).isoformat(),
                            message=MESSAGES.get(request.args.get("msg", "")), **form), status
 
 
+def checkable_cars(conn):
+    cars = [c for c in db.map_cars(conn) if mapupdates.eligible(c["vin"])]
+    for car in cars:
+        for m in (car["map_details"] or {}).get("maps", []):
+            m["file"] = mapdownload.file_name(m["url"])
+    return cars
+
+
+@routes.post("/reminders/maps/<int:car_id>")
+def reminder_map_check(ctx, car_id):
+    """Switch a car's map check on (and check at once) or off."""
+    on = request.form.get("on") == "1"
+    with ctx.connect() as conn:
+        car = next((c for c in checkable_cars(conn) if c["id"] == car_id), None)
+        or_404(car is not None)
+        db.set_map_check(conn, car_id, on)
+    if on:
+        # A failure is swallowed after being kept as the car's result, which the page shows; the commit still happens.
+        with ctx.connect() as conn, suppress(mapupdates.MapError):
+            mapupdates.check_car(conn, car, mapupdates.http, today_here(ctx))
+    ctx.log.info("map check %s for car %s", "on" if on else "off", car_id)
+    return redirect(url_for("reminders_page") + "#map-updates", 303)
+
+
+def maps_dir():
+    return os.environ.get("MAPS_DIR", "").strip()
+
+
+def download_map(ctx, url, folder, name):
+    """The download itself, in its own thread, noting how far it has got every few seconds."""
+    last = [0.0]
+
+    def note(state, **kw):
+        with ctx.connect() as conn:
+            db.note_map_download(conn, name, state, **kw)
+
+    def progress(done, total):
+        if done == total or time.monotonic() - last[0] > 3:
+            last[0] = time.monotonic()
+            note("running", done=done, total=total)
+
+    try:
+        mapdownload.download(url, folder, mapdownload.http_range, progress)
+    except mapdownload.DownloadError as exc:
+        note("failed", message=str(exc))
+        return
+    except Exception:
+        note("failed", message="The download failed: see the log.")
+        raise
+    note("done")
+    ctx.log.info("map %s downloaded", name)
+
+
+@routes.get("/reminders/maps/progress")
+def reminder_map_progress(ctx):
+    """How far a download has got, for the page to show without reloading."""
+    with ctx.connect() as conn:
+        d = db.map_downloads(conn).get(request.args.get("file", ""))
+    or_404(d is not None)
+    return jsonify(state="stalled" if d["stalled"] else d["state"],
+                   percent=round(100 * d["done_bytes"] / d["total_bytes"]) if d["total_bytes"] else 0)
+
+
+@routes.post("/reminders/maps/<int:car_id>/download")
+def reminder_map_download(ctx, car_id):
+    """Start fetching one of the packages the portal listed for this car. The address is the one kept from
+    the portal's page, never one from the request."""
+    wanted, folder = request.form.get("file", ""), maps_dir()
+    with ctx.connect() as conn:
+        car = next((c for c in checkable_cars(conn) if c["id"] == car_id), None)
+        offered = ((car or {}).get("map_details") or {}).get("maps", [])
+        url = next((m["url"] for m in offered if mapdownload.file_name(m["url"]) == wanted), None)
+        or_404(wanted and url)
+        started = mapdownload.folder_problem(folder) is None and db.claim_map_download(conn, wanted)
+    if started:
+        mapdownload.start_thread(lambda: download_map(ctx, url, folder, wanted))
+    return redirect(url_for("reminders_page") + "#map-updates", 303)
+
+
+def chosen_intervals(suggestion, form, today):
+    """The suggestion at the intervals typed beside it (the usual ones when the form has none).
+    ValueError when they are unusable."""
+    pick = f"{suggestion['car_id']}:{suggestion['key']}"
+    typed = [form.get(f"every_{unit}:{pick}", str(suggestion[unit] or "")) for unit in ("months", "km")]
+    changed = reminders.with_intervals(suggestion, *validation.parse_intervals(*typed), today)
+    if changed["due_date"] is None and changed["due_km"] is None:
+        raise ValueError("That expense has no odometer reading to count km from: enter months.")
+    return changed
+
+
 @routes.post("/reminders/suggested")
 def reminders_add_suggested(ctx):
-    """Add the standard reminders ticked on the suggestions list. A pick that is no longer offered is skipped."""
+    """Add the standard reminders ticked on the suggestions list, at the intervals beside each. A pick that is no
+    longer offered is skipped; one unusable interval adds none."""
     wanted = set(request.form.getlist("pick"))
+    today = today_here(ctx)
+    chosen, errors = [], {}
     with ctx.connect() as conn:
-        chosen = [s for s in reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz)) if f"{s['car_id']}:{s['key']}" in wanted]
-        for s in chosen:
-            db.add_reminder(conn, reminders.suggested_reminder(s))
+        for s in reminders.suggestions(conn, today, tz=ZoneInfo(ctx.tz)):
+            pick = f"{s['car_id']}:{s['key']}"
+            if pick in wanted:
+                try:
+                    chosen.append(chosen_intervals(s, request.form, today))
+                except ValueError as exc:
+                    errors[pick] = str(exc)
+        if not errors:
+            for s in chosen:
+                db.add_reminder(conn, reminders.suggested_reminder(s))
+    if errors:
+        return render_reminders(ctx, {"suggested": errors}, {"suggested": request.form}, 400)
     ctx.log.info("%d suggested reminder(s) added", len(chosen))
     return redirect(url_for("reminders_page", msg="reminder_added"), 303)
 

@@ -124,6 +124,7 @@ fi
 # you can read the key, and you may only by a group the container wouldn't otherwise have.
 DEV_CLAIMS_KEY_GID="$(stat -c %g -- "$DEV_CLAIMS_KEY_SOURCE" 2>/dev/null || printf '%s' "$DEV_GID")"
 export DEV_UID DEV_GID DEV_INVOICES_DIR DEV_CLAIMS_KEY_GID
+[ -z "${DEV_MAPS_DIR:-}" ] || export DEV_MAPS_DIR
 # Shown on the app's Invoice storage page. The demo's screenshots are published, so it shows an
 # example path instead of this checkout's.
 export DEV_INVOICES_SHOWN="$DEV_INVOICES_DIR"
@@ -190,6 +191,8 @@ require_invoices() {
 ensure_env() {
     sync_local_notes
     mkdir -p "$SHOTS" "$INVOICES"
+    [ -n "${DEV_MAPS_DIR:-}" ] || mkdir -p .dev/maps
+    [ -d "${DEV_MAPS_DIR:-.dev/maps}" ] || { echo "dev: DEV_MAPS_DIR $DEV_MAPS_DIR isn't there (not mounted?)" >&2; exit 1; }
     if [ ! -f "$ENVF" ]; then
         ( umask 077
           printf 'DEV_ADMIN_DB_PASS=%s\nDEV_GRAFANA_PASS=%s\n' \
@@ -560,12 +563,11 @@ SQL
         printf '%s\n' "$row"
         cat <<'SQL'
 \.
--- The registration signs in at /microsoft/callback (the older /onedrive/callback isn't registered any more).
-INSERT INTO garagebooks.onedrive_account (id, client_id, client_secret, secret_expires, account, refresh_token, callback)
-    SELECT true, client_id, client_secret, secret_expires, account, refresh_token, 'microsoft' FROM incoming
+INSERT INTO garagebooks.onedrive_account (id, client_id, client_secret, secret_expires, account, refresh_token)
+    SELECT true, client_id, client_secret, secret_expires, account, refresh_token FROM incoming
     ON CONFLICT (id) DO UPDATE SET client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret,
         secret_expires = EXCLUDED.secret_expires, account = EXCLUDED.account, refresh_token = EXCLUDED.refresh_token,
-        callback = 'microsoft', auth_state = NULL, auth_expires_at = NULL, updated_at = now();
+        auth_state = NULL, auth_expires_at = NULL, updated_at = now();
 COMMIT;
 SQL
     } | dev_psql

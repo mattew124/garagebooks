@@ -38,9 +38,12 @@ or both, and nothing follows it when it is resolved.
 Where you have an expense for a service item (engine oil, oil filter, engine air filter, cabin air filter and so on)
 or for insurance or registration, the **Reminders** page offers a **Suggested reminders** card with the standard
 interval for each, counted from that expense: engine oil and oil filter every 12 months or 15,000 km, the engine air
-filter every 24 months or 30,000 km. They are ticked; untick any, then **Add ticked reminders**. Nothing is
+filter every 24 months or 30,000 km. Change the months or km beside any of them first (leave one empty to go by the
+other alone). They are ticked; untick any, then **Add ticked reminders**. Nothing is
 made without you pressing that. An item that already has an open reminder, one an electric car can't use, and a
 sold car's are not offered. Saving an expense with service items ticked goes straight to the same card.
+
+<!-- screenshot: reminders-suggested - The Suggested reminders card with its interval boxes -->
 
 | Field | What it does |
 |---|---|
@@ -53,6 +56,45 @@ sold car's are not offered. Saving an expense with service items ticked goes str
 | Notes | Anything worth remembering, such as the part number. |
 
 An error is shown beside the field it is about, and what you typed is kept.
+
+## Infotainment map updates
+
+For a Škoda with its VIN entered on the **Cars** page, the Reminders page has an **Infotainment map updates**
+card. Press **Check for map updates** and GarageBooks asks [Škoda's update portal](https://updateportal.skoda-auto.com/)
+which maps it offers for that car, then asks again each week. A release it hasn't seen on the car becomes a reminder
+due that day, so your [notifications](notifications.md) tell you about it. The first check makes one for the maps
+offered now: if the car already has them, resolve it.
+
+- Checking **sends the car's VIN to Škoda**, so it is off until you switch it on. **Turn off weekly check** switches it off.
+- The card lists what the portal says about each map: the version (compare it with the one your car shows), the
+  region, the week it is valid from, the download size, the SD card size and the package name.
+- GarageBooks can't see which maps the car has installed.
+- Some VINs have no maps on the portal; the card says so.
+- Only Škoda is supported so far. The portal has no public interface, so if its page changes the card says it
+  couldn't be read.
+
+### Downloading a map
+
+**Download to the maps folder** fetches the package over 16 connections at once, because one connection to Škoda's
+server is slow. It runs on the server, so you can close the page; while it is open, the percentage updates by itself. If it stops, press
+Download again and it carries on. A file already in the folder is never written over. Downloading accepts Škoda's
+legal terms, shown on its portal. Unzip the package onto an empty SD card as Škoda's manual describes.
+
+The maps folder is usually a NAS share. Set it up once:
+
+1. Mount the share on the Docker host, for an SMB share with a line like this in `/etc/fstab`, then
+   `sudo systemctl daemon-reload` and `sudo mount /mnt/nas/maps`:
+
+    ```
+    //nas.example/maps /mnt/nas/maps cifs credentials=/etc/samba/creds-nas,uid=10001,gid=10001,_netdev,nofail,x-systemd.automount 0 0
+    ```
+
+2. Make the marker file on the mounted share: `touch /mnt/nas/maps/.garagebooks-maps`. A folder without it is taken
+   for a share that didn't mount, and nothing is written there.
+3. Set `MAPS_HOST_DIR=/mnt/nas/maps` in `.env`.
+4. Start with the maps file added: `docker compose -f docker-compose.yml -f docker-compose.maps.yml up -d`.
+
+<!-- screenshot: reminders-map-updates - The Infotainment map updates card, with a car switched on -->
 
 ## What the statuses mean
 
@@ -74,6 +116,9 @@ and odometer reminders work the same.
 
 ## Resolving a reminder
 
+Resolving never creates an expense. For a job you did yourself for nothing, such as rotating the tyres or checking
+their pressures, resolve it with "No expense": the date and odometer are recorded and no cost is counted.
+
 Resolve a reminder by linking the expense that did the job. There are two ways:
 
 - **From the reminder**: choose **Resolve**, then pick one of the car's recent expenses. If there isn't
@@ -84,6 +129,9 @@ Resolve a reminder by linking the expense that did the job. There are two ways:
 
 A resolved reminder stays in the **Resolved** list, newest first, with the expense that did it. If you
 resolved one by mistake, **Reopen** it.
+
+An open reminder that has been done before says so: open **Done … times before** for each date, odometer reading
+and expense. That covers the ones it repeated from, and any of the same car's with the same title.
 
 ### Repeating reminders
 
@@ -127,7 +175,7 @@ reading, days and kilometres left, and the status. See [What the dashboard count
 ## Being told
 
 A reminder can be pushed to your phone when it comes due soon and again when it is overdue: set up
-[notifications](notifications.md) on the Settings page.
+[notifications](notifications.md) under Settings → Notifications.
 
 ## Upgrading
 

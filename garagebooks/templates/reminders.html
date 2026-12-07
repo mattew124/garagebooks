@@ -4,6 +4,7 @@
 {% block main_attrs %} class="narrow"{% endblock %}
 {% set icons = {'overdue': '!', 'due_soon': '…', 'unknown': '?', 'upcoming': '–', 'info': 'i', 'resolved': '✓'} %}
 {% macro badge(st) %}<span class="badge status-{{ st.code }}"><span aria-hidden="true">{{ icons[st.code] }}</span> {{ st.label }}</span>{% endmacro %}
+{% macro done_by(r) %}{% if r.resolved_expense_id %}By <a href="{{ url_for('edit', expense_id=r.resolved_expense_id) }}">{{ r.expense_at|day }} · {{ r.expense_category }}{% if r.vendor %} · {{ r.vendor }}{% endif %} · {{ r.amount|money }}</a>{% else %}Resolved without an expense.{% endif %}{% endmacro %}
 {% block content %}
 <div class="page-head"><h1>Reminders</h1></div>
 {% if errors.get('new') %}<p class="notice bad" role="alert">Some details need another look: they are marked below.</p>{% endif %}
@@ -21,6 +22,15 @@
         {% if i.odometer.source == 'teslamate' %}(from TeslaMate){% else %}(entered {{ i.odometer.at|day }}){% endif %}{% else %}not recorded{% endif %}
       {% if i.every_months or i.every_km %}· Repeats every {% if i.every_months %}{{ i.every_months }} month{{ '' if i.every_months == 1 else 's' }}{% endif %}{% if i.every_months and i.every_km %} or {% endif %}{% if i.every_km %}{{ i.every_km|km }}{% endif %}{% endif %}</small></p>
     {% if i.notes %}<p class="meta"><small>{{ i.notes }}</small></p>{% endif %}
+    {% set before = earlier.get(i.reminder_id) %}
+    {% if before %}
+    <details class="history"><summary>Done {{ before|length }} time{{ '' if before|length == 1 else 's' }} before</summary>
+      <ul>
+        {% for r in before %}<li><small>{{ r.resolved_at|day }}{% if r.resolved_km is not none %} at {{ r.resolved_km|km }}{% endif %} · {{ done_by(r) }}</small></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
     {% if i.reminder_id %}
     <div class="reminder-actions">
       <details{{ ' open' if e }}><summary>Resolve</summary>
@@ -58,6 +68,55 @@
 {% endif %}
 
 {% include "_suggested_reminders.html" %}
+{% if map_cars %}
+<section class="card stack" id="map-updates">
+  <h2 class="card-title">Infotainment map updates</h2>
+  <p><small>Checked weekly on Škoda's update portal, with a reminder for each new release. Checking sends the car's VIN to Škoda.</small></p>
+  {% for c in map_cars %}
+  <div class="map-car" data-car-id="{{ c.id }}">
+    <p><strong>{{ c.name }}</strong>{% if c.map_check and c.map_result %}
+      <br><small>{{ c.map_result }}{% if c.map_checked_at %} (checked {{ c.map_checked_at|day }}){% endif %}</small>{% endif %}</p>
+    {% if c.map_check and c.map_details %}
+    {% for m in c.map_details.maps %}{% set d = downloads.get(m.file) %}
+    <div class="map-package">
+      <p><strong>{{ c.map_details.system }} {{ m.name }}</strong><br>
+        <small>{% if m.version %}Version {{ m.version }} ({{ m.region }}), compare it with the one the car shows · {% endif %}Valid since CW {{ m.week }}{% if m.size %} · {{ m.size }}{% endif %}{% if m.sd_card %} · SD card of at least {{ m.sd_card }}{% endif %}{% if m.package %} · Package {{ m.package }}{% endif %}{% if m.countries %}<br>{{ m.countries }}{% endif %}</small></p>
+      {% if d and d.state == 'done' %}<p><small>Downloaded to the maps folder as {{ m.file }}.</small></p>
+      {% elif d and d.state == 'running' and not d.stalled %}<p role="status" data-map-progress="{{ url_for('reminder_map_progress', file=m.file) }}"><small>Downloading: <span>{{ (100 * d.done_bytes / d.total_bytes)|round|int if d.total_bytes else 0 }}%</span></small></p>
+      {% elif m.file and not maps_problem %}
+        {% if d %}<p class="error">{{ d.message or 'The download was interrupted. Press Download again to carry on.' }}</p>{% endif %}
+        <form method="post" action="{{ url_for('reminder_map_download', car_id=c.id) }}" data-confirm="Download {{ m.name }} ({{ m.size }})? Downloading accepts Škoda's legal terms, shown on its update portal.">
+          <input type="hidden" name="file" value="{{ m.file }}">
+          <button type="submit" class="secondary">Download to the maps folder</button></form>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
+    <div class="reminder-actions">
+      <form method="post" action="{{ url_for('reminder_map_check', car_id=c.id) }}">
+        <input type="hidden" name="on" value="1">
+        <button type="submit" class="secondary">{{ 'Check now' if c.map_check else 'Check for map updates' }}</button></form>
+      {% if c.map_check %}<form method="post" action="{{ url_for('reminder_map_check', car_id=c.id) }}">
+        <input type="hidden" name="on" value="0">
+        <button type="submit" class="secondary">Turn off weekly check</button></form>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if maps_problem %}
+  <details class="map-setup"><summary>Set up the maps folder to download maps here</summary>
+    <p><small>{{ maps_problem }}</small></p>
+    <ol>
+      <li>Mount the NAS share on the Docker host. For an SMB share, add one line to <code>/etc/fstab</code>
+        (your server, share and credentials file), then <code>sudo systemctl daemon-reload</code> and <code>sudo mount /mnt/nas/maps</code>:
+        <pre>//nas.example/maps /mnt/nas/maps cifs credentials=/etc/samba/creds-nas,uid=10001,gid=10001,_netdev,nofail,x-systemd.automount 0 0</pre></li>
+      <li>On the mounted share, make the marker file: <pre>touch /mnt/nas/maps/.garagebooks-maps</pre></li>
+      <li>In <code>.env</code> set <code>MAPS_HOST_DIR=/mnt/nas/maps</code>, which becomes the app's <code>MAPS_DIR</code>.</li>
+      <li>Start with the maps file added: <pre>docker compose -f docker-compose.yml -f docker-compose.maps.yml up -d</pre></li>
+    </ol>
+  </details>
+  {% else %}<p><small>Maps are saved in {{ maps_dir }}.</small></p>{% endif %}
+</section>
+{% endif %}
 <form method="post" action="{{ url_for('reminder_add') }}" class="card stack" id="add-reminder">
   <h2 class="card-title">Add a reminder</h2>
   {{ fields(values.get('new', {}), errors.get('new', {}), cars, categories, lead_days, lead_km, standard=standard, odometers=odometers, today=today_iso, items=item_choices) }}
@@ -72,8 +131,7 @@
     <li class="reminder card" data-status="resolved" data-title="{{ r.title }}">
       <div class="reminder-head"><strong>{{ r.title }}</strong> <span class="badge status-resolved"><span aria-hidden="true">✓</span> Resolved</span></div>
       <p class="meta"><small>{{ r.car_name }} · {{ r.resolved_at|day }}{% if r.resolved_km is not none %} at {{ r.resolved_km|km }}{% endif %}</small></p>
-      <p class="meta"><small>{% if r.resolved_expense_id %}By <a href="{{ url_for('edit', expense_id=r.resolved_expense_id) }}">{{ r.expense_at|day }} · {{ r.expense_category }}{% if r.vendor %} · {{ r.vendor }}{% endif %} · {{ r.amount|money }}</a>
-        {% else %}Resolved without an expense.{% endif %}</small></p>
+      <p class="meta"><small>{{ done_by(r) }}</small></p>
       <form method="post" action="{{ url_for('reminder_unresolve', reminder_id=r.id) }}" data-confirm="Reopen the reminder “{{ r.title }}”?">
         <button type="submit" class="linklike">Reopen (resolved by mistake)</button></form>
     </li>

@@ -193,3 +193,14 @@ def test_a_double_submit_makes_one_car(stocked, admin):
     confirm(stocked, admin, 0, FOLDER)
     assert len(rows(admin)) == 1
     assert len(new_cars(admin)) == 1
+
+
+@pytest.mark.parametrize("typed,year", [("MY19", 2019), ("my 19", 2019), ("MY98", 1998), ("MY2019", 2019), ("2019", 2019)],
+                         ids=["MY19", "lower case, spaced", "last century", "MY with a full year", "full year"])
+def test_a_model_year_is_taken_as_my19_and_shown_that_way(client, admin, typed, year):  # noqa: F811
+    before = car(admin)
+    data = {"kind": "BEV", "name": "Test car", "make": before["make"] or "", "model": before["model"] or "",
+            "vin": VIN, "model_year": typed}
+    assert client.post("/cars/1", data=data, headers=ORIGIN).status_code == 303
+    assert (car(admin)["model_year"], car(admin)["vin"]) == (year, VIN)
+    assert f'name="model_year" maxlength="7" value="MY{year % 100:02d}"' in client.get("/cars").data.decode()

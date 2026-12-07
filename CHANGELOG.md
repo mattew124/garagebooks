@@ -16,6 +16,32 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
   itself; installers on the restricted database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first. See
   *Importing tolls from Linkt* in the docs.
 
+- **Settings is one page link with a sidebar.** The header's dropdown is gone; Categories moved from the header into the
+  sidebar, and the long Settings page is split into General, Invoice files, Tax, Notifications, Reading with AI and
+  Scheduled jobs, each with its own Save.
+
+- **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
+- **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
+
+- **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
+
+- The provider sign-in card notices a mailbox connected in another tab when you return to it.
+
+- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
+
+- **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
+  registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
+  registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
+  sign-in.
+- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
+  package, and can download the package into a maps folder (a NAS share) over many connections.
+  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
+
+- **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
+
+- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
+  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
+
 ## 0.6.0-rc1 - 2026-12-05
 
 **Tesla invoices, receipts that read themselves, and a fuller picture of what a car costs.** GarageBooks can now
@@ -487,7 +513,6 @@ Nothing is sent until you set an address, so nothing changes if you don't.
   secret: it is never shown back, logged or put in an error. A new scheduled job, `notifications`, runs
   every 15 minutes. New invoices waiting for review and a lease budget heading for a shortfall come with
   the features they report on. See [Notifications](docs/notifications.md).
-
 
 **Scheduled jobs.** Nothing to do on upgrade: the app adds the new table itself and runs the jobs in the background.
 With the restricted role from `scripts/provision-db.sh` and `SKIP_MIGRATE=1`, run the script again so the role can

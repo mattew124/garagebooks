@@ -11,8 +11,10 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
+from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from . import validation
 
@@ -382,11 +384,16 @@ def lease_budgets_on(conn):
     return bool(get_settings(conn)["lease_budgets"])
 
 
-def save_settings(conn, app_url, grafana_url, invoice_date_format, invoice_name_format=None, multi_amount=None,
-                  lease_budgets=False):
-    conn.execute("UPDATE garagebooks.setting SET app_url = %s, grafana_url = %s, "
-                 "invoice_date_format = %s, invoice_name_format = %s, multi_amount = %s, lease_budgets = %s WHERE id = 1",
-                 (app_url, grafana_url, invoice_date_format, invoice_name_format, multi_amount, bool(lease_budgets)))
+SETTING_FIELDS = ("app_url", "grafana_url", "invoice_date_format", "invoice_name_format", "multi_amount", "lease_budgets")
+
+
+def save_settings(conn, **changes):
+    """Save the settings named, and no others: each settings page holds only some of them."""
+    unknown = set(changes) - set(SETTING_FIELDS)
+    if unknown:
+        raise ValueError(f"not a setting: {', '.join(sorted(unknown))}")
+    columns = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in changes)
+    conn.execute(sql.SQL("UPDATE garagebooks.setting SET {} WHERE id = 1").format(columns), list(changes.values()))
 
 
 def tax_brackets(conn):
@@ -1190,6 +1197,52 @@ def fbt_years_with_expenses(conn, car_id, tz):
         "FROM garagebooks.expense WHERE car_id = %(car)s ORDER BY 1", {"car": car_id, "tz": tz}).fetchall()]
 
 
+# ---- infotainment map updates ---------------------------------------------------------
+
+def map_cars(conn):
+    """The unsold cars with a VIN, and how their map check stands."""
+    return conn.execute("SELECT id, name, vin, map_check, map_checked_at, map_result, map_details FROM garagebooks.car "
+                        "WHERE vin IS NOT NULL AND sold_at IS NULL ORDER BY id").fetchall()
+
+
+def set_map_check(conn, car_id, on):
+    conn.execute("UPDATE garagebooks.car SET map_check = %s WHERE id = %s", (on, car_id))
+
+
+def map_seen(conn, car_id):
+    """The map releases already told of, with the car locked until commit."""
+    return set(conn.execute("SELECT map_seen FROM garagebooks.car WHERE id = %s FOR UPDATE", (car_id,)).fetchone()["map_seen"])
+
+
+def note_map_check(conn, car_id, result, new_releases):
+    conn.execute("UPDATE garagebooks.car SET map_checked_at = now(), map_result = %s, map_seen = map_seen || %s::text[] "
+                 "WHERE id = %s", (result, new_releases, car_id))
+
+
+def keep_map_details(conn, car_id, details):
+    conn.execute("UPDATE garagebooks.car SET map_details = %s WHERE id = %s", (Jsonb(details), car_id))
+
+
+def claim_map_download(conn, file):
+    """Mark a download as running, unless one of that file already is (and has been heard from lately)."""
+    return conn.execute(
+        "INSERT INTO garagebooks.map_download (file, state) VALUES (%s, 'running') ON CONFLICT (file) DO UPDATE "
+        "SET state = 'running', message = NULL, updated_at = now() WHERE map_download.state <> 'running' "
+        "OR map_download.updated_at < now() - interval '3 minutes' RETURNING file", (file,)).fetchone() is not None
+
+
+def note_map_download(conn, file, state, done=None, total=None, message=None):
+    conn.execute("UPDATE garagebooks.map_download SET state = %s, done_bytes = COALESCE(%s, done_bytes), "
+                 "total_bytes = COALESCE(%s, total_bytes), message = %s, updated_at = now() WHERE file = %s",
+                 (state, done, total, message, file))
+
+
+def map_downloads(conn):
+    return {r["file"]: r for r in conn.execute(
+        "SELECT *, state = 'running' AND updated_at < now() - interval '3 minutes' AS stalled "
+        "FROM garagebooks.map_download").fetchall()}
+
+
 # ---- reminders (roadmap item 4) --------------------------------------------------------
 
 REMINDER_FIELDS = ("car_id", "title", "category_id", "service_item_id", "due_date", "due_km", "lead_days", "lead_km",
@@ -1252,17 +1305,27 @@ def following_reminder(conn, reminder_id):
                         (reminder_id,)).fetchone()
 
 
-def resolved_reminders(conn, limit, offset=0):
-    """-> (rows, total): resolved reminders, newest resolution first, with the expense that did the job."""
-    rows = conn.execute(
-        "SELECT r.id, r.title, r.car_id, c.name AS car_name, r.resolved_at, r.resolved_km, r.resolved_expense_id, "
-        "       e.occurred_at AS expense_at, e.vendor, e.amount, cat.name AS expense_category "
-        "FROM garagebooks.reminder r JOIN garagebooks.car c ON c.id = r.car_id "
-        "LEFT JOIN garagebooks.expense e ON e.id = r.resolved_expense_id "
-        "LEFT JOIN garagebooks.category cat ON cat.id = e.category_id "
-        "WHERE r.resolved_at IS NOT NULL ORDER BY r.resolved_at DESC, r.id DESC LIMIT %s OFFSET %s", (limit, offset)).fetchall()
+_RESOLVED = (
+    "SELECT r.id, r.previous_id, r.title, r.car_id, c.name AS car_name, r.resolved_at, r.resolved_km, r.resolved_expense_id, "
+    "       e.occurred_at AS expense_at, e.vendor, e.amount, cat.name AS expense_category "
+    "FROM garagebooks.reminder r JOIN garagebooks.car c ON c.id = r.car_id "
+    "LEFT JOIN garagebooks.expense e ON e.id = r.resolved_expense_id "
+    "LEFT JOIN garagebooks.category cat ON cat.id = e.category_id "
+    "WHERE r.resolved_at IS NOT NULL ORDER BY r.resolved_at DESC, r.id DESC")
+
+
+def resolved_reminders(conn, limit=None, offset=0):
+    """-> (rows, total): resolved reminders, newest resolution first, with the expense that did the job.
+    With no limit, every one."""
+    rows = conn.execute(f"{_RESOLVED} LIMIT %s OFFSET %s", (limit, offset)).fetchall()
     total = conn.execute("SELECT count(*) AS n FROM garagebooks.reminder WHERE resolved_at IS NOT NULL").fetchone()["n"]
     return rows, total
+
+
+def previous_reminder_ids(conn):
+    """{reminder id: the id of the one it followed}, for every reminder that followed one."""
+    return {r["id"]: r["previous_id"] for r in conn.execute(
+        "SELECT id, previous_id FROM garagebooks.reminder WHERE previous_id IS NOT NULL").fetchall()}
 
 
 def stored_open_reminders(conn, car_id):

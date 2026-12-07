@@ -16,7 +16,12 @@ PAGES = [
     ("/history", "Demo Model 3"),
     ("/learned", "learned"),
     ("/storage", "Invoice storage"),
-    ("/settings", "Settings"),
+    ("/settings", "Grafana dashboard URL"),
+    ("/settings/invoices", "Invoice file name"),
+    ("/settings/tax", "Cost after tax"),
+    ("/settings/notifications", "Notification address"),
+    ("/settings/ai", "Reading with AI"),
+    ("/settings/jobs", "Scheduled jobs"),
     ("/tesla", "Tesla"),
     ("/cars/1/lease", "Demo Model 3"),
 ]
@@ -32,7 +37,7 @@ def test_page_opens_with_layout_and_data(page, demo, live_server, path, text):
 
 def test_the_menu_reaches_every_section(page, demo, live_server):
     page.goto(live_server + "/")
-    for link, heading in [("Categories", "Categories"), ("Cars", "Cars"), ("Reminders", "Reminders"), ("History", "Change history")]:
+    for link, heading in [("Cars", "Cars"), ("Reminders", "Reminders"), ("History", "Change history"), ("Settings", "General")]:
         page.locator("#site-menu").get_by_role("link", name=link).first.click()
         expect(page.locator("main h1").first).to_contain_text(heading)
         expect_layout(page)
@@ -55,12 +60,12 @@ def test_menu_leads_with_cars_and_keeps_it_on_a_phone(page, demo, live_server):
     """Cars comes first, and on a phone it stays in the bar (with Reminders) while the rest wait behind the menu button."""
     page.goto(live_server + "/")
     names = [a.inner_text().split("\n")[0].strip() for a in page.locator("#site-menu > a").all()]
-    assert names[:4] == ["Cars", "Expenses", "Reminders", "Categories"]
+    assert names[:4] == ["Cars", "Expenses", "Reminders", "History"]
     page.set_viewport_size({"width": 375, "height": 700})
     page.goto(live_server + "/")
     menu = page.locator("#site-menu")
     expect(menu.get_by_role("link", name="Cars")).to_be_visible()
     expect(menu.get_by_role("link", name="Reminders")).to_be_visible()
-    expect(menu.get_by_role("link", name="Categories")).to_be_hidden()
+    expect(menu.get_by_role("link", name="History")).to_be_hidden()
     page.click(".menu-toggle")
     expect(menu.get_by_role("link", name="Expenses")).to_be_visible()

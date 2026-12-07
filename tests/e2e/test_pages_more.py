@@ -126,11 +126,13 @@ def this_income_year():
 # ---- Tesla and the cars page ------------------------------------------------------------------------------------
 
 def test_tesla_page(phone, live_server):
-    """The Tesla invoices page: reachable from the Settings menu, and it says how to turn Tesla on (or asks for the app's details)."""
+    """The Tesla invoices page: reachable from the Settings sidebar, and it says how to turn Tesla on (or asks for the app's details)."""
     page = phone
     page.goto(live_server + "/")
     page.get_by_role("button", name="Menu").click()      # the page is phone-sized here
-    page.locator("header").get_by_role("link", name="Tesla invoices and service history", exact=True).first.click()
+    page.locator("header").get_by_role("link", name="Settings", exact=True).click()
+    page.get_by_role("button", name="Settings: General").click()      # the sidebar is folded on a phone
+    page.locator(".settings-nav").get_by_role("link", name="Tesla invoices and service history").click()
     page.wait_for_url(re.compile(re.escape(live_server + "/tesla") + r"(\?.*)?$"))
     assert page.locator("h1").text_content() == "Tesla invoices and service history", page.locator("h1").text_content()
     text = page.locator("main").inner_text()
@@ -520,7 +522,7 @@ def km_pace(page, base, today):
 def set_tax_year(page, base, bracket, medicare="not_exempt"):
     """Settings > Cost after tax: this income year's bracket (by its first dollar) and Medicare levy status."""
     year = this_income_year()
-    page.goto(base + "/settings")
+    page.goto(base + "/settings/tax")
     page.locator(f"select[name=tax_employee_{year}_bracket]").select_option(bracket)
     page.locator(f"select[name=tax_employee_{year}_medicare]").select_option(medicare)
     page.click("button[type=submit].button")

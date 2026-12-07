@@ -251,7 +251,7 @@ def test_the_key_is_kept_encrypted_and_never_shown_again(web, admin):
     assert row["llm_provider"] == "gemini" and row["llm_model"] is None        # the default: follows the app's
     assert row["llm_api_key"] and API_KEY not in row["llm_api_key"]
     assert Fernet(KEY.encode()).decrypt(row["llm_api_key"].encode()).decode() == API_KEY
-    page = client.get("/settings").get_data(as_text=True)
+    page = client.get("/settings/ai").get_data(as_text=True)
     assert API_KEY not in page and "A key is saved" in page and 'value="gemini-flash-latest"' in page
 
 
@@ -283,7 +283,7 @@ def test_without_the_encryption_key_the_card_says_what_is_needed(pg, monkeypatch
     app = create_app(connect=lambda: psycopg.connect(pg.app_url, row_factory=dict_row))
     app.testing = True
     client = app.test_client()
-    assert "GARAGEBOOKS_ENCRYPTION_KEY" in client.get("/settings").get_data(as_text=True)
+    assert "GARAGEBOOKS_ENCRYPTION_KEY" in client.get("/settings/ai").get_data(as_text=True)
     assert turn_on(client).status_code == 400
 
 

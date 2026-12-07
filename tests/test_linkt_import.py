@@ -39,8 +39,8 @@ def test_the_upload_page_asks_for_a_file_and_a_car(client):
     assert 'class="drop" id="linkt-drop" data-drop-ext=".csv"' in html
 
 
-def test_the_settings_menu_links_to_it_beside_the_tesla_invoices(client):
-    menu = client.get("/").data.decode().split('id="settings-menu"')[1].split("</div>")[0]
+def test_the_settings_sidebar_lists_it_beside_the_tesla_invoices(client):
+    menu = client.get("/settings").data.decode().split('class="settings-nav"')[1].split("</nav>")[0]
     assert menu.index("Tesla invoices") < menu.index('href="/import/linkt"')
 
 

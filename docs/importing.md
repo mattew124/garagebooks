@@ -26,7 +26,7 @@ named in its heading, or mentioned most). The folder you filed it in comes next 
 file name is only the fallback for what the PDF doesn't say: a leading or trailing `yymmdd` date, a category
 name, and the vendor in `Tyres - Tyre Shop`. A file name the PDF contradicts (it says Tyres, the PDF is a
 registration notice) isn't used for the vendor. Scanned PDFs with no text are read
-by OCR, which is slower and rougher. When a `Total due` line offers several amounts (a registration renewal for 6 or 12 months), **Settings →
+by OCR, which is slower and rougher. When a `Total due` line offers several amounts (a registration renewal for 6 or 12 months), **Settings → Invoice files →
 When an invoice offers several amounts** picks the largest (the default), the smallest, or leaves it blank for
 you. An amount is never guessed without a clear total, and
 rows missing a date, category or amount start unticked. The image includes `poppler-utils` and
@@ -61,7 +61,7 @@ change`), a `Refund`, or the months a registration covers (`12 months registrati
 Insurance and registration cover a stretch of time, so their rows (and the Add and Edit form, and the list) show
 a **period**: the start and end dates, read from `Period of insurance: from … to …`, `Registration period`,
 `Registration expiry date` (with the months, when the notice gives them) or `Policy start` and `Policy end`. When
-a notice offers 6 and 12 months, Settings → When an invoice offers several amounts decides which one is read, as it does for the amount.
+a notice offers 6 and 12 months, Settings → Invoice files → When an invoice offers several amounts decides which one is read, as it does for the amount.
 Which categories have a period is the **Has a period** tick on the **Categories** page (Insurance and
 Registration are ticked to begin with), so a category you add, such as roadside assistance, can have one too.
 A period can't end before it starts. Only a category with a period shows the fields: if a PDF in another category
@@ -118,7 +118,7 @@ becomes the car's invoice folder. None of this needs TeslaMate.
 ## A registration's GST and payment references
 
 GST on a registration is only on its CTP insurance part, so it isn't a tenth of the total. When a **Registration**
-notice states its GST (the `incl GST of $x` figures on the CTP breakdown's `Total CTP insurance premium` line, on the notice's last page, or else a `GST` line with a dollar figure; the larger or smaller of two on one line, as the Settings
+notice states its GST (the `incl GST of $x` figures on the CTP breakdown's `Total CTP insurance premium` line, on the notice's last page, or else a `GST` line with a dollar figure; the larger or smaller of two on one line, as the Settings → Invoice files
 choice for several amounts says), the row shows it in **GST in the amount** and the expense stores it. A stored GST
 replaces the category's GST rule in the [cost after tax](leases.md): the amount less that GST is what the after-tax cost
 is worked out on. Registration starts as **GST only partly applies** on the Categories page, so with no GST read or entered

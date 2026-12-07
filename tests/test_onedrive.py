@@ -79,7 +79,6 @@ class FakeMicrosoft:
         self.expires_in = 3600
         self.challenge = None
         self.created = []
-        self.callback = CALLBACK      # the redirect URI the sign-in must come back to
 
     def __call__(self, method, url, data=None, headers=None, raw=False):
         headers = headers or {}
@@ -92,7 +91,7 @@ class FakeMicrosoft:
             if grant == "authorization_code":
                 if form["code"] != ["AUTH-CODE"]:
                     return 400, {"error": "invalid_grant", "error_description": "bad code"}
-                assert form["redirect_uri"] == [self.callback]
+                assert form["redirect_uri"] == [CALLBACK]
                 verifier = form["code_verifier"][0].encode()
                 expected = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
                 assert expected == self.challenge, "PKCE verifier doesn't match the challenge"
@@ -233,9 +232,6 @@ def account(admin):
 
 # ---- the Microsoft account: one registration for OneDrive and the mailbox ----------
 
-OLD_CALLBACK = "http://localhost/onedrive/callback"
-
-
 def test_the_registration_is_a_microsoft_account_card(client):
     page = client.get("/storage").data.decode()
     card = page.split('id="microsoft"', 1)[1].split("</section>", 1)[0]
@@ -245,25 +241,17 @@ def test_the_registration_is_a_microsoft_account_card(client):
     assert "Connect OneDrive</button>" not in page   # nothing to connect with yet
 
 
-def test_registration_saved_before_keeps_the_onedrive_address(client, ms, admin):
-    """An installation registered before the address moved keeps working without touching Microsoft."""
+@pytest.mark.parametrize("connect", ["/onedrive/connect", "/mail/connect"], ids=["OneDrive", "mailbox"])
+def test_every_sign_in_uses_the_microsoft_address(client, admin, connect):
+    """Whatever an existing registration's row holds, a new sign-in asks for /microsoft/callback, and the
+    older address is gone."""
     save_credentials(client)
-    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
-    page = client.get("/storage").data.decode()
-    assert OLD_CALLBACK in page and CALLBACK in page        # the one in use, and the one to move to
-    ms.callback = OLD_CALLBACK
-    q = start_sign_in(client, ms)
-    assert q["redirect_uri"] == OLD_CALLBACK
-    resp = client.get(f"/onedrive/callback?code=AUTH-CODE&state={q['state']}")
-    assert resp.status_code == 303 and "msg=connected" in resp.headers["Location"]
-
-
-def test_saving_the_registration_again_moves_to_the_new_address(client, ms, admin):
-    save_credentials(client)
-    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")
-    save_credentials(client)
-    assert account(admin)["callback"] == "microsoft"
-    assert OLD_CALLBACK not in client.get("/storage").data.decode()
+    admin.execute("UPDATE garagebooks.onedrive_account SET callback = NULL")   # saved before the address moved
+    page = client.post(connect, headers=ORIGIN).data.decode()
+    href = html.unescape(re.search(r'<a id="continue-sign-in" href="([^"]+)"', page).group(1))
+    assert parse_qs(urlparse(href).query)["redirect_uri"] == [CALLBACK]
+    assert "/onedrive/callback" not in client.get("/storage").data.decode()
+    assert client.get("/onedrive/callback").status_code == 404
 
 
 # ---- not configured -------------------------------------------------------------
@@ -327,7 +315,6 @@ def test_new_credentials_drop_the_old_sign_in(client, ms, admin):
 
 def test_web_sign_in(client, ms, admin):
     save_credentials(client)
-    assert account(admin)["callback"] == "microsoft"        # a new registration uses the Microsoft address
     q = start_sign_in(client, ms)
     assert q["client_id"] == CLIENT_ID and q["redirect_uri"] == CALLBACK
     assert q["response_type"] == "code" and q["code_challenge_method"] == "S256"
@@ -1031,7 +1018,8 @@ def test_no_credit_without_the_logo(app_for, ms):
 def test_the_header_has_one_link_for_every_storage_and_old_links_still_arrive(client, ms):
     """One Invoice storage page for OneDrive and whatever else is set up, not a header link each."""
     sign_in(client, ms)
-    nav = re.search(r"<nav[^>]*>.*?</nav>", client.get("/").data.decode(), re.S).group(0)
+    page = client.get("/settings").data.decode()
+    nav = re.search(r'<nav class="settings-nav".*?</nav>', page, re.S).group(0)
     assert '<a href="/storage">Invoice storage</a>' in nav and "OneDrive" not in nav
     old = client.get("/onedrive")
     assert old.status_code == 302 and old.headers["Location"].endswith("/storage")

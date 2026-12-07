@@ -934,9 +934,8 @@ CREATE TABLE IF NOT EXISTS garagebooks.mail_import (
 CREATE INDEX IF NOT EXISTS mail_import_expense_idx ON garagebooks.mail_import (expense_id);
 
 -- The Microsoft account: the app registration OneDrive and the mailbox share.
---   onedrive_account.callback  the redirect URI its sign-ins use: 'microsoft' (/microsoft/callback) for a
---                  registration saved since that address was added; NULL for one saved before, which keeps
---                  /onedrive/callback, the address its installer registered. Saving the registration again moves it.
+--   onedrive_account.callback  no longer read or written (every sign-in uses /microsoft/callback); kept so
+--                  an older image can still run against this database.
 ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS callback text
     CHECK (callback IS NULL OR callback = 'microsoft');
 
@@ -1746,6 +1745,26 @@ ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_provider text
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_model text
     CHECK (llm_model IS NULL OR llm_model ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$');
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_api_key text;
+
+-- Infotainment map updates (mapupdates.py), off unless switched on for a car on the Reminders page.
+--   map_check       ask the maker's portal about this car's VIN each week
+--   map_seen        the releases already told of ("name|week/year"), so each makes one reminder
+--   map_checked_at  when it was last asked, and map_result what it answered
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_check boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_seen text[] NOT NULL DEFAULT '{}';
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_checked_at timestamptz;
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_result text CHECK (map_result IS NULL OR length(map_result) <= 500);
+
+-- Map packages: what the portal said about a car's maps, and the downloads into the maps folder.
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS map_details jsonb;
+CREATE TABLE IF NOT EXISTS garagebooks.map_download (
+    file        text PRIMARY KEY CHECK (file ~ '^[A-Za-z0-9_-]+\.zip$'),
+    state       text NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+    done_bytes  bigint NOT NULL DEFAULT 0,
+    total_bytes bigint,
+    message     text,
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
 
 -- Which car a Linkt tag or number plate belongs to, as confirmed on its import page ('tag:123', 'plate:ABC123'): the
 -- import uses it when more than one car was owned on a toll's day. A car can have several (a tag is replaced, a plate

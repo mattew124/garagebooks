@@ -1,0 +1,43 @@
+{% extends "settings_base.html" %}
+{% block title %}Reading with AI{% endblock %}
+{% block settings %}
+<h1>Reading with AI</h1>
+{% if not ai.available %}
+<div class="card stack"><p>An LLM can read what the built-in rules can't, but its API key is kept encrypted:
+  set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> first (see the OneDrive page of the documentation).</p></div>
+{% else %}
+<form method="post" action="{{ url_for('ai_save') }}" class="card stack">
+  <p>When the Add page can't read a document's date, amount, vendor, category or fuel figures, they can be asked of
+    an LLM. Only the text read from the document is sent, never the file, and card, terminal, approval and account
+    numbers, long numbers and email addresses are taken out first. A figure is only filled in if it is printed in
+    the document, and the box under the file says which fields the AI read.</p>
+  <label>Provider
+    <select name="llm_provider">
+      <option value="">Off</option>
+      {% for key, text in ai.providers.items() %}<option value="{{ key }}" {{ 'selected' if ai.provider == key }}>{{ text }}</option>{% endfor %}
+    </select>
+    {% if ai.errors.llm_provider %}<span class="error">{{ ai.errors.llm_provider }}</span>{% endif %}
+    <small>On Gemini's free tier, Google may use what is sent to improve its products, and people may read it.
+      A key from a project with billing turned on is not used that way.</small></label>
+  <label>API key
+    <input type="password" name="llm_api_key" maxlength="200" autocomplete="off" spellcheck="false"
+           placeholder="{{ 'A key is saved (leave blank to keep it)' if ai.has_key else 'Paste the key from Google AI Studio' }}">
+    {% if ai.errors.llm_api_key %}<span class="error">{{ ai.errors.llm_api_key }}</span>{% endif %}
+    <small>{% if ai.has_key %}A key is saved. {% endif %}It is kept encrypted, and never shown here again.</small></label>
+  {% if ai.has_key %}<label class="check" for="llm-clear"><input id="llm-clear" type="checkbox" name="llm_clear" value="1">
+    <span>Remove the saved key (turns reading with AI off)</span></label>{% endif %}
+  <label>Model
+    <input name="llm_model" value="{{ ai.model }}" maxlength="80" autocomplete="off" spellcheck="false" list="llm-models">
+    {% if ai.test and ai.test.models %}<datalist id="llm-models">{% for m in ai.test.models %}<option value="{{ m }}">{% endfor %}</datalist>{% endif %}
+    {% if ai.errors.llm_model %}<span class="error">{{ ai.errors.llm_model }}</span>{% endif %}
+    <small>{{ ai.default_model }} follows Google's latest Flash model. Press Test to see the ones your key can use.</small></label>
+  <button type="submit" class="button">Save reading with AI</button>
+</form>
+<form method="post" action="{{ url_for('ai_test') }}" class="card stack">
+  <button type="submit" class="button secondary">Test the key</button>
+  <small>Asks Google which models the saved key can use. No document is sent. Save first if you have just changed it.</small>
+  {% if ai.test %}<p class="{{ 'notice' if ai.test.ok else 'error' }}" role="status">{{ ai.test.text }}</p>
+  {% if ai.test.models %}<p><small>Models: {{ ai.test.models | join(', ') }}</small></p>{% endif %}{% endif %}
+</form>
+{% endif %}
+{% endblock %}

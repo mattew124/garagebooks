@@ -427,7 +427,8 @@ def test_a_bad_code_is_refused_before_it_reaches_the_connector(client, fake, pay
 def test_the_sign_in_status_is_cleaned_before_it_reaches_the_page(client, fake):
     fake.config["signin"] = {"state": "code_needed", "message": "Enter it", "secret": "x", "error": 7}
     assert client.get("/claims/signin/status").get_json() == {
-        "ok": True, "provider": "Example Salary Packaging", "signin": {"state": "code_needed", "message": "Enter it"}}
+        "ok": True, "provider": "Example Salary Packaging", "mail_connected": False,
+        "signin": {"state": "code_needed", "message": "Enter it"}}
     fake.config["signin"] = {"state": "bogus"}
     assert client.get("/claims/signin/status").get_json()["signin"] == {"state": "idle"}
 
