@@ -2,10 +2,12 @@
 """Unzip a Škoda map onto an SD card. Runs on the host (needs 7-Zip, `apt install 7zip`), not in the container.
 
     map_card.py copy MAP.zip /path/to/mounted/card     copy once, by hand
+    map_card.py format [/dev/sdX]                      erase a card: MBR with one exFAT partition (asks first)
     map_card.py watch /path/to/maps/folder             wait for GarageBooks' Copy to SD card button (as root,
                                                        so it can mount the card)
 
-It writes only to a removable USB drive formatted FAT and never formats anything. An earlier map on the card is
+It copies only to a removable USB drive of 32 GB or more, partitioned MBR and formatted exFAT or FAT32 (the car
+doesn't read GPT). `watch` and `copy` never format: only `format` does, when you run it and type yes. An earlier map on the card is
 deleted first; a card holding anything else is left untouched. With --hook COMMAND, `watch` runs
 `COMMAND event file message` for the events new-map, done and failed, to send a notification of your own.
 Standard library only.
@@ -28,34 +30,95 @@ NAME = re.compile(r"[A-Za-z0-9_-]+\.zip")
 MAP_FILES = {"mib1", "mib2", "metainfo2.txt"}
 SYSTEM_FILES = {"system volume information"}
 EVERY_SECONDS = 5
+FILESYSTEMS = ("exfat", "vfat")
+MIN_BYTES = 29_000_000_000      # a card sold as 32 GB holds a little less
 
 
 class CardError(Exception):
     pass
 
 
-def run(*command):
-    return subprocess.run(command, check=True, capture_output=True, text=True).stdout  # nosec B603 - fixed programs
+def run(*command, feed=None):
+    return subprocess.run(command, check=True, capture_output=True, text=True, input=feed).stdout  # nosec B603 - fixed programs
 
 
 def block_devices():
-    return json.loads(run("lsblk", "--json", "-o", "PATH,TYPE,TRAN,RM,FSTYPE"))["blockdevices"]
+    columns = "PATH,TYPE,TRAN,RM,FSTYPE,PTTYPE,SIZE,MODEL,MOUNTPOINT"
+    return json.loads(run("lsblk", "--json", "--bytes", "-o", columns))["blockdevices"]
+
+
+def removable(disks):
+    """The removable USB drives with something in them (an empty card reader has size 0)."""
+    return [d for d in disks if d.get("tran") == "usb" and d.get("rm") in (True, "1") and int(d.get("size") or 0) > 0]
+
+
+def volumes(disk):
+    return [v for v in [disk, *disk.get("children", [])] if v.get("fstype")]
+
+
+def disk_problem(disk):
+    """Why the car couldn't use this drive, or None. It reads an MBR card of 32 GB or more, not GPT."""
+    if int(disk["size"]) < MIN_BYTES:
+        return f"The card is too small ({int(disk['size']) / 1e9:.0f} GB): use one of at least 32 GB."
+    if disk.get("pttype") != "dos":
+        return "The card isn't partitioned as MBR. Format it with `map_card.py format`, then press Copy again."
+    if not [v for v in volumes(disk) if v["fstype"] in FILESYSTEMS]:
+        return "The card isn't formatted as exFAT or FAT32. Format it with `map_card.py format`, then press Copy again."
+    return None
 
 
 def cards(disks=None):
-    """The FAT volumes on removable USB drives."""
-    found = []
-    for disk in block_devices() if disks is None else disks:
-        if disk.get("tran") != "usb" or disk.get("rm") not in (True, "1"):
-            continue
-        found += [v["path"] for v in [disk, *disk.get("children", [])] if v.get("fstype") == "vfat"]
-    return found
+    """The volumes a map can be copied to."""
+    return [v["path"] for d in removable(block_devices() if disks is None else disks) if not disk_problem(d)
+            for v in volumes(d) if v["fstype"] in FILESYSTEMS]
 
 
-def other_filesystem(disks=None):
-    """Whether a removable USB drive is in that holds something other than FAT (an exFAT card, say)."""
-    return any(v.get("fstype") not in (None, "vfat") for d in (block_devices() if disks is None else disks)
-               if d.get("tran") == "usb" and d.get("rm") in (True, "1") for v in [d, *d.get("children", [])])
+def unsuitable(disks=None):
+    """Why a drive that is plugged in can't be used, or None."""
+    problems = (disk_problem(d) for d in removable(block_devices() if disks is None else disks))
+    return next((p for p in problems if p), None)
+
+
+def format_target(device, disks):
+    found = removable(disks)
+    if device:
+        found = [d for d in found if d["path"] == device]
+        if not found:
+            raise CardError(f"{device} isn't a removable USB drive.")
+    if not found:
+        raise CardError("No removable USB drive is plugged in.")
+    if len(found) > 1:
+        raise CardError("More than one removable USB drive is plugged in: name the one to format.")
+    disk = found[0]
+    if int(disk["size"]) < MIN_BYTES:
+        raise CardError(disk_problem(disk))
+    if any(v.get("mountpoint") for v in [disk, *disk.get("children", [])]):
+        raise CardError(f"{disk['path']} is mounted. Unmount it first.")
+    return disk
+
+
+def format_card(device=None, disks=block_devices, command=run, confirm=lambda text: input(text) == "yes"):
+    """Erase one removable USB drive and make it MBR with a single exFAT partition. -> whether it was done."""
+    disk = format_target(device, disks())
+    path = disk["path"]
+    if not confirm(f"EVERYTHING on {path} ({(disk.get('model') or 'unknown').strip()}, "
+                   f"{int(disk['size']) / 1e9:.1f} GB) will be erased. Type yes to format it: "):
+        return False
+    format_target(path, disks())      # still there, and still the same kind of thing, after the wait
+    for part in disk.get("children", []):
+        command("wipefs", "--all", part["path"])
+    command("wipefs", "--all", path)
+    command("sfdisk", path, feed="label: dos\ntype=7\n")
+    command("udevadm", "settle")
+    partitions = [c["path"] for d in disks() if d["path"] == path for c in d.get("children", [])]
+    if len(partitions) != 1:
+        raise CardError("The new partition didn't appear. Unplug the card, plug it in and try again.")
+    command("mkfs.exfat", "-L", "MAPS", partitions[0])
+    command("udevadm", "settle")
+    problem = next((disk_problem(d) for d in disks() if d["path"] == path), "The card went away.")
+    if problem:
+        raise CardError(f"Formatting didn't take: {problem}")
+    return True
 
 
 def clear_old_map(card):
@@ -99,7 +162,7 @@ def unzip(archive, card, progress):
 def mount(device):
     where = Path(tempfile.mkdtemp(prefix="map-card-"))
     try:
-        run("mount", "-t", "vfat", "-o", "nosuid,nodev,noexec", device, str(where))
+        run("mount", "-o", "nosuid,nodev,noexec", device, str(where))
         try:
             yield where
         finally:
@@ -131,7 +194,7 @@ def announce(folder, hook):
         os.replace(temp, record)
 
 
-def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip, hook=None, foreign=other_filesystem):
+def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip, hook=None, unsuited=unsuitable):
     """One look: copy the map that was asked for, if a card is in."""
     folder = Path(folder)
     inbox = folder / ".card"
@@ -150,8 +213,8 @@ def step(folder, find=cards, mounted=mount, size=unzipped_size, extract=unzip, h
         if not NAME.fullmatch(name) or not archive.is_file():
             raise CardError("That map isn't in the maps folder.")
         devices = find()
-        if not devices and foreign():
-            raise CardError("The card isn't formatted as FAT32. Format it yourself, then press Copy again.")
+        if not devices and (problem := unsuited()):
+            raise CardError(problem)
         if not devices:
             say(folder, name, "waiting")
             return
@@ -195,7 +258,17 @@ def main():
     watch = sub.add_parser("watch")
     watch.add_argument("folder", type=Path)
     watch.add_argument("--hook", help="run as `HOOK event file message`")
+    sub.add_parser("format", help="erase a card: MBR with one exFAT partition").add_argument("device", nargs="?")
     args = parser.parse_args()
+    if args.command == "format":
+        if not shutil.which("mkfs.exfat"):
+            sys.exit("map_card: exfatprogs isn't installed (apt install exfatprogs).")
+        try:
+            done = format_card(args.device)
+        except (CardError, subprocess.CalledProcessError) as exc:
+            sys.exit(f"map_card: {getattr(exc, 'stderr', None) or exc}")
+        print("Formatted: MBR, exFAT." if done else "Nothing was changed.")
+        return
     if not shutil.which("7z"):
         sys.exit("map_card: 7-Zip isn't installed (apt install 7zip).")
     if args.command == "copy":
