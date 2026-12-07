@@ -4,13 +4,17 @@ the request it leaves in the maps folder, what it shows, and the notification wh
 import contextlib
 import importlib.util
 import json
+from types import SimpleNamespace
 
 import pytest
+from cryptography.fernet import Fernet
 
 from garagebooks import mapcard, mapdownload, notify
+from garagebooks.routes import reminders
 from tests.test_dev_stack import ROOT
 from tests.test_mapdownload import NAME, Server, folder  # noqa: F401
 from tests.test_mapupdates import page, setup, switch  # noqa: F401
+from tests.test_notifications import Sender
 from tests.test_reminders import ORIGIN, connect
 
 spec = importlib.util.spec_from_file_location("map_card", ROOT / "scripts" / "map_card.py")
@@ -110,3 +114,18 @@ def test_a_finished_download_sends_a_notice_with_the_way_to_copy_it(setup, folde
     switch(client, car_id)
     client.post(f"/reminders/maps/{car_id}/download", data={"file": NAME}, headers=ORIGIN)
     assert [h["Click"] for h in sent] == ["https://x.example/gb/reminders#map-updates"]
+
+
+def test_the_downloaded_notice_carries_the_access_token(setup):  # noqa: F811
+    db_url = setup[1]
+    box, sender = Fernet(Fernet.generate_key()), Sender()
+    with connect(db_url) as conn:
+        conn.execute("UPDATE garagebooks.setting SET notify_url = 'https://ntfy.example/t', notify_token = %s",
+                     (box.encrypt(b"tk_invented").decode(),))
+    ctx = SimpleNamespace(connect=lambda: connect(db_url), send_notice=sender, secret_box=box)
+    try:
+        reminders.tell_downloaded(ctx, NAME)
+    finally:
+        with connect(db_url) as conn:
+            conn.execute("UPDATE garagebooks.setting SET notify_url = NULL, notify_token = NULL")
+    assert [(s["title"], s["token"], s["priority"]) for s in sender.sent] == [("Map downloaded", "tk_invented", "default")]

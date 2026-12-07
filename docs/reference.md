@@ -135,7 +135,8 @@ Date and time are entered in `APP_TZ` and stored as `timestamptz`. TeslaMate's `
 
 The address notices are sent to is set on the Settings page, not in `.env`. It is a secret, so it is never
 logged, shown back or put in an error; it is stored unencrypted in the `garagebooks` schema, so a database
-backup holds it. Sending is by the `notifications` scheduled job, every 15 minutes. See
+backup holds it. An ntfy access token, if you set one, is kept encrypted with
+`GARAGEBOOKS_ENCRYPTION_KEY`. Sending is by the `notifications` scheduled job, every 15 minutes. See
 [Notifications](notifications.md).
 
 ## CSRF protection

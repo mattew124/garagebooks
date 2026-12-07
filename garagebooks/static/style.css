@@ -611,3 +611,7 @@ a.plain-link:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { #prefill-hint.reading::before { animation: none; } }
 /* a field an AI read (Settings → Reading documents with AI), until it is edited */
 #expense-form .from-ai { outline: 2px dashed var(--warn); outline-offset: 1px; }
+
+/* Notifications: only the chosen format's boxes. */
+form:has(select[name=notify_format] option[value=ntfy]:checked) .json-only,
+form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { display: none; }

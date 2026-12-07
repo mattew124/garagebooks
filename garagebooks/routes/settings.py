@@ -1,6 +1,8 @@
 """The settings area's own pages: general, invoice files, tax, jobs, notifications and reading with AI."""
 
 
+from urllib.parse import urlsplit
+
 from flask import (redirect, render_template, request,
                    url_for)
 
@@ -122,9 +124,12 @@ def render_notifications(ctx, errors=None, fmt=None, test=None):
     with ctx.connect() as conn:
         address, saved_format = db.get_notify(conn)
         teslamate = db.get_notify_teslamate(conn)
+        has_token = bool(db.get_notify_token(conn))
     return page("settings_notifications.html", status=400 if errors else 200,
                 notify={"host": notify.host_of(address) if address else None, "errors": errors or {},
-                        "format": fmt or saved_format, "formats": notify.FORMATS, "test": test, "teslamate": teslamate})
+                        "format": fmt or saved_format, "formats": notify.FORMATS, "test": test, "teslamate": teslamate,
+                        "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
+                        "sent": request.form if errors else {}})
 
 
 @routes.get("/settings/ai")
@@ -202,47 +207,88 @@ def ai_test(ctx):
     return render_ai(ctx, test=test)
 
 
+def _field(errors, name, parse):
+    """One field of the notifications form, parsed; a refusal is noted against it."""
+    try:
+        return parse(request.form.get(name, ""))
+    except ValueError as exc:
+        errors[name] = str(exc)
+        return None
+
+
+def _notify_address(errors, fmt, saved):
+    """The address the form asks for. For ntfy it is the server and the topic, either of which may be left
+    blank to keep the saved one; for JSON (and a whole ntfy address) it is one box."""
+    server = _field(errors, "notify_server", validation.parse_notify_server) if fmt == "ntfy" else None
+    topic = _field(errors, "notify_topic", validation.parse_notify_topic) if fmt == "ntfy" else None
+    if not (server or topic or "notify_server" in errors or "notify_topic" in errors):
+        return _field(errors, "notify_url", validation.parse_notify_url) or saved
+    saved_server, _, saved_topic = (saved or "").rpartition("/")
+    server, topic = server or (saved_server if "//" in saved_server[:8] else None), topic or saved_topic
+    if not server:
+        errors.setdefault("notify_server", "Enter the server's address.")
+    elif not topic:
+        errors.setdefault("notify_topic", "Enter a topic name.")
+    else:
+        return _field(errors, "notify_url", lambda _: validation.parse_notify_url(f"{server}/{topic}"))
+    return None
+
+
+def _notify_token(ctx, errors, address, saved_address, saved_token):
+    """The token to keep (encrypted): the one typed, else the saved one, but only for the same server."""
+    typed = _field(errors, "notify_token", validation.parse_notify_token)
+    if typed:
+        if ctx.secret_box is None:
+            errors["notify_token"] = "Set GARAGEBOOKS_ENCRYPTION_KEY first: the token is kept encrypted with it."
+            return None
+        return ctx.secret_box.encrypt(typed.encode()).decode()
+    same_server = urlsplit(address or "")[:2] == urlsplit(saved_address or "")[:2]
+    return saved_token if same_server else None
+
+
+def _publish(ctx, title, message, done):
+    """Send one notice now to the saved address, and say how it went, in words that never hold the address."""
+    with ctx.connect() as conn:
+        address, fmt = db.get_notify(conn)
+        stored = db.get_notify_token(conn)
+    if not address:
+        return {"ok": False, "text": "Save an address first: there is nowhere to send it yet."}
+    try:
+        ctx.send_notice(address, fmt, title, message, tags=("white_check_mark",), priority="default",
+                        token=notify.open_token(ctx.secret_box, stored))
+    except jobs.JobError as exc:
+        return {"ok": False, "text": str(exc)}
+    return {"ok": True, "text": done.format(host=notify.host_of(address))}
+
+
 @routes.post("/settings/notifications")
 def notifications_save(ctx):
-    """Save the notification address and format. A blank address keeps the one saved (it is never shown
-    back); the Remove box clears it."""
+    """Save the notification settings. A blank box keeps what is saved (the topic and token are never shown
+    back); the Remove box clears it all. "Create the topic" also publishes the first message to it."""
     errors = {}
-    raw_format = request.form.get("notify_format", "")
-    try:
-        fmt = validation.parse_notify_format(raw_format)
-    except ValueError as exc:
-        fmt = None
-        errors["notify_format"] = str(exc)
-    try:
-        address = validation.parse_notify_url(request.form.get("notify_url", ""))
-    except ValueError as exc:
-        address = None
-        errors["notify_url"] = str(exc)
-    if errors:
-        return render_notifications(ctx, errors=errors, fmt=fmt or "ntfy")
+    fmt = _field(errors, "notify_format", validation.parse_notify_format)
     with ctx.connect() as conn:
-        if request.form.get("notify_clear"):
-            address = None
-        elif address is None:
-            address = db.get_notify(conn)[0]
-        db.save_notify(conn, address, fmt)
+        saved_address, saved_token = db.get_notify(conn)[0], db.get_notify_token(conn)
+        address = token = None
+        if not request.form.get("notify_clear"):
+            address = _notify_address(errors, fmt, saved_address)
+            if fmt == "ntfy":
+                token = _notify_token(ctx, errors, address, saved_address, saved_token)
+        if errors:
+            return render_notifications(ctx, errors=errors, fmt=fmt or "ntfy")
+        db.save_notify(conn, address, fmt, token)
         db.save_notify_teslamate(conn, request.form.get("notify_teslamate"))
     ctx.log.info("notification settings saved: %s", "on (" + notify.host_of(address) + ")" if address else "off")
+    if request.form.get("notify_create"):
+        test = _publish(ctx, "GarageBooks topic ready", "GarageBooks will send its notices to this topic.",
+                        "Saved. Topic created on {host}: subscribe to it in the ntfy app.")
+        return render_notifications(ctx, test=test)
     return redirect(url_for("settings_notifications", msg="notify_saved"), 303)
 
 
 @routes.post("/settings/notifications/test")
 def notifications_test(ctx):
-    """Send one notice now to the saved address, and say how it went, in words that never hold the address."""
-    with ctx.connect() as conn:
-        address, fmt = db.get_notify(conn)
-    if not address:
-        test = {"ok": False, "text": "Save an address first: there is nowhere to send it yet."}
-    else:
-        try:
-            ctx.send_notice(address, fmt, "GarageBooks test notice",
-                        "If you can read this, notifications are working.", tags=("white_check_mark",))
-            test = {"ok": True, "text": f"A test notice was sent to {notify.host_of(address)}. Check that it arrived."}
-        except jobs.JobError as exc:
-            test = {"ok": False, "text": str(exc)}
+    """Send one notice now to the saved address."""
+    test = _publish(ctx, "GarageBooks test notice", "If you can read this, notifications are working.",
+                    "A test notice was sent to {host}. Check that it arrived.")
     return render_notifications(ctx, test=test)

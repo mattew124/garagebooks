@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, jobs, mapupdates, notices, onedrive, outlook, places, storage, tax
+from . import ato, db, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -20,7 +20,11 @@ def sync_drive_listing(ctx, conn):
 
 
 def run_notices(ctx, conn):
-    return notices.run(conn, ctx.send_notice, ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
+    def send(url, fmt, title, message, **kw):
+        token = notify.open_token(ctx.secret_box, db.get_notify_token(conn))
+        ctx.send_notice(url, fmt, title, message, token=token, attempts=notify.ATTEMPTS, **kw)
+
+    return notices.run(conn, send, ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
                        onedrive=ctx.drive is not None, signin_check=lambda: check_signin(ctx))
 
 
