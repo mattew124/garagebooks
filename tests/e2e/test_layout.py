@@ -75,16 +75,14 @@ def header_rows(page):
 
 
 # Every page the header must reach, as (link text, path the page ends at).
-HEADER_PAGES = [("Expenses", "/"), ("Categories", "/categories"), ("Cars", "/cars"), ("Reminders", "/reminders"),
-                ("History", "/history"), ("Settings", "/settings"), ("Invoice storage", "/storage")]
+HEADER_PAGES = [("Expenses", "/"), ("Cars", "/cars"), ("Reminders", "/reminders"), ("History", "/history"),
+                ("Settings", "/settings")]
 
 
 def go_via_header(page, base, name, path, narrow):
     page.goto(base + "/")
     if narrow:
         page.get_by_role("button", name="Menu").click()
-    elif name in ("Settings", "Invoice storage"):
-        page.locator("header .drop-toggle").click()
     page.locator("header").get_by_role("link", name=name, exact=True).first.click()
     page.wait_for_url(re.compile(re.escape(base + path) + r"(\?.*)?$"))
 
@@ -103,7 +101,7 @@ def test_phone_layout_has_no_sideways_scroll(page, demo, live_server, path):
 ])
 def test_header_stays_tidy_on_a_phone(page, demo, live_server, handset, phone_font):
     """A phone shows the title, Cars, Reminders, Add and the menu button on one row; the rest opens from the
-    button, with Settings and Invoice storage in it, and every page can be reached."""
+    button, with Settings in it, and every page can be reached."""
     page.goto(live_server + "/")
     assert header_rows(page) == 1, "the closed header should be one row"
     visible = [a.inner_text().split("\n")[0].strip() for a in page.locator("header nav a:visible").all()]
@@ -114,7 +112,7 @@ def test_header_stays_tidy_on_a_phone(page, demo, live_server, handset, phone_fo
     assert fits_the_screen(page)
     button.click()
     assert button.get_attribute("aria-expanded") == "true"
-    for name in ("Expenses", "Categories", "History", "Settings", "Invoice storage"):
+    for name in ("Expenses", "History", "Settings"):
         expect(page.locator("header").get_by_role("link", name=name, exact=True)).to_be_visible()
     assert fits_the_screen(page)
     page.keyboard.press("Escape")
@@ -124,23 +122,39 @@ def test_header_stays_tidy_on_a_phone(page, demo, live_server, handset, phone_fo
 
 
 def test_header_on_a_desktop(page, demo, live_server):
-    """One row: title then links on the left, Add on the right, Settings a dropdown holding Invoice storage,
-    and every page reachable."""
+    """One row: title then links on the left, Add on the right, and every page reachable."""
     page.set_viewport_size(DESKTOP)
     page.goto(live_server + "/")
     assert header_rows(page) == 1
     expect(page.get_by_role("button", name="Menu")).to_be_hidden()
-    expect(page.locator("header").get_by_role("link", name="Invoice storage")).to_be_hidden()
-    toggle = page.locator("header .drop-toggle")
-    assert toggle.get_attribute("aria-expanded") == "false"
-    toggle.click()
-    assert toggle.get_attribute("aria-expanded") == "true"
-    expect(page.locator("header").get_by_role("link", name="Invoice storage")).to_be_visible()
-    page.keyboard.press("Escape")
-    assert toggle.get_attribute("aria-expanded") == "false"
     for name, path in HEADER_PAGES:
         go_via_header(page, live_server, name, path, narrow=False)
         assert header_rows(page) == 1, name
+
+
+def test_settings_sidebar_on_a_desktop(page, demo, live_server):
+    """The sidebar is on the left of every settings page, and leads to the others."""
+    page.set_viewport_size(DESKTOP)
+    page.goto(live_server + "/settings")
+    side = page.locator(".settings-nav")
+    expect(page.locator(".settings-toggle")).to_be_hidden()
+    for name in ("Categories", "Invoice storage", "Tax", "Scheduled jobs", "General"):
+        side.get_by_role("link", name=name, exact=True).click()
+        expect(side.locator("[aria-current=page]")).to_have_text(name)
+        assert side.bounding_box()["x"] + side.bounding_box()["width"] <= page.locator(".settings-body").bounding_box()["x"]
+        assert header_rows(page) == 1, name
+
+
+@phone
+@pytest.mark.parametrize("path", ["/settings", "/settings/tax", "/storage"])
+def test_settings_sidebar_folds_on_a_phone(page, demo, live_server, path):
+    page.goto(live_server + path)
+    side, button = page.locator(".settings-nav"), page.locator(".settings-toggle")
+    expect(side).to_be_hidden()
+    assert fits_the_screen(page), path
+    button.click()
+    expect(side.get_by_role("link", name="Categories")).to_be_visible()
+    assert button.get_attribute("aria-expanded") == "true" and fits_the_screen(page)
 
 
 def test_footer_links_to_the_docs_and_names_the_build(page, demo, live_server):

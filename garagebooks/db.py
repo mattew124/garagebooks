@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
+from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -383,11 +384,16 @@ def lease_budgets_on(conn):
     return bool(get_settings(conn)["lease_budgets"])
 
 
-def save_settings(conn, app_url, grafana_url, invoice_date_format, invoice_name_format=None, multi_amount=None,
-                  lease_budgets=False):
-    conn.execute("UPDATE garagebooks.setting SET app_url = %s, grafana_url = %s, "
-                 "invoice_date_format = %s, invoice_name_format = %s, multi_amount = %s, lease_budgets = %s WHERE id = 1",
-                 (app_url, grafana_url, invoice_date_format, invoice_name_format, multi_amount, bool(lease_budgets)))
+SETTING_FIELDS = ("app_url", "grafana_url", "invoice_date_format", "invoice_name_format", "multi_amount", "lease_budgets")
+
+
+def save_settings(conn, **changes):
+    """Save the settings named, and no others: each settings page holds only some of them."""
+    unknown = set(changes) - set(SETTING_FIELDS)
+    if unknown:
+        raise ValueError(f"not a setting: {', '.join(sorted(unknown))}")
+    columns = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in changes)
+    conn.execute(sql.SQL("UPDATE garagebooks.setting SET {} WHERE id = 1").format(columns), list(changes.values()))
 
 
 def tax_brackets(conn):
@@ -1282,17 +1288,27 @@ def following_reminder(conn, reminder_id):
                         (reminder_id,)).fetchone()
 
 
-def resolved_reminders(conn, limit, offset=0):
-    """-> (rows, total): resolved reminders, newest resolution first, with the expense that did the job."""
-    rows = conn.execute(
-        "SELECT r.id, r.title, r.car_id, c.name AS car_name, r.resolved_at, r.resolved_km, r.resolved_expense_id, "
-        "       e.occurred_at AS expense_at, e.vendor, e.amount, cat.name AS expense_category "
-        "FROM garagebooks.reminder r JOIN garagebooks.car c ON c.id = r.car_id "
-        "LEFT JOIN garagebooks.expense e ON e.id = r.resolved_expense_id "
-        "LEFT JOIN garagebooks.category cat ON cat.id = e.category_id "
-        "WHERE r.resolved_at IS NOT NULL ORDER BY r.resolved_at DESC, r.id DESC LIMIT %s OFFSET %s", (limit, offset)).fetchall()
+_RESOLVED = (
+    "SELECT r.id, r.previous_id, r.title, r.car_id, c.name AS car_name, r.resolved_at, r.resolved_km, r.resolved_expense_id, "
+    "       e.occurred_at AS expense_at, e.vendor, e.amount, cat.name AS expense_category "
+    "FROM garagebooks.reminder r JOIN garagebooks.car c ON c.id = r.car_id "
+    "LEFT JOIN garagebooks.expense e ON e.id = r.resolved_expense_id "
+    "LEFT JOIN garagebooks.category cat ON cat.id = e.category_id "
+    "WHERE r.resolved_at IS NOT NULL ORDER BY r.resolved_at DESC, r.id DESC")
+
+
+def resolved_reminders(conn, limit=None, offset=0):
+    """-> (rows, total): resolved reminders, newest resolution first, with the expense that did the job.
+    With no limit, every one."""
+    rows = conn.execute(f"{_RESOLVED} LIMIT %s OFFSET %s", (limit, offset)).fetchall()
     total = conn.execute("SELECT count(*) AS n FROM garagebooks.reminder WHERE resolved_at IS NOT NULL").fetchone()["n"]
     return rows, total
+
+
+def previous_reminder_ids(conn):
+    """{reminder id: the id of the one it followed}, for every reminder that followed one."""
+    return {r["id"]: r["previous_id"] for r in conn.execute(
+        "SELECT id, previous_id FROM garagebooks.reminder WHERE previous_id IS NOT NULL").fetchall()}
 
 
 def stored_open_reminders(conn, car_id):

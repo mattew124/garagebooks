@@ -991,6 +991,17 @@ def _km_figure(raw, message):
         raise ValueError(message) from None
 
 
+def parse_intervals(months, km):
+    """How often, as typed for a suggested reminder: months, km or both. -> (months, km); ValueError says what's wrong."""
+    every_months = _whole(months, 1, 600, "Months must be a whole number, 1 to 600.")
+    every_km = _km_figure(km, "Km must be a number, more than 0.")
+    if every_km is not None and every_km <= 0:
+        raise ValueError("Km must be a number, more than 0.")
+    if every_months is None and every_km is None:
+        raise ValueError("Enter how often: months, km or both.")
+    return every_months, every_km
+
+
 def parse_reminder_form(form, car_ids, category_ids, car_id=None, service_item_ids=frozenset(), today=None, current_km=None):
     """A reminder as typed: a title, a due date and/or odometer reading, lead times, and how often it
     repeats. A reminder that repeats is worked out from how often and when it was last done (`last_date`, `last_km`;

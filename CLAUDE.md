@@ -54,6 +54,9 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 - **Reuse the shared modules.** Look for the helper before writing one; a second copy of a route, query or form
   handler becomes one shared function. Route groups live in their own modules (not one giant `create_app`),
   and a function that trips ruff's complexity rules (C901, PLR0912, PLR0915) is split, never excused.
+- **Settings pages** are listed in `garagebooks/settings_nav.py` and extend `settings_base.html` (fill
+  `block settings`), which gives them the sidebar. A new one never edits `base.html`. Its Save writes only its own
+  fields (`db.save_settings(conn, field=value)`).
 - **No dead code.** `vulture` (config in `pyproject.toml`, exceptions in `vulture_whitelist.py` with a reason)
   and `ruff check .` must be clean before a push.
 - **Meaningful, parameterised tests.** Cases that differ only by input are one `@pytest.mark.parametrize`

@@ -38,9 +38,12 @@ or both, and nothing follows it when it is resolved.
 Where you have an expense for a service item (engine oil, oil filter, engine air filter, cabin air filter and so on)
 or for insurance or registration, the **Reminders** page offers a **Suggested reminders** card with the standard
 interval for each, counted from that expense: engine oil and oil filter every 12 months or 15,000 km, the engine air
-filter every 24 months or 30,000 km. They are ticked; untick any, then **Add ticked reminders**. Nothing is
+filter every 24 months or 30,000 km. Change the months or km beside any of them first (leave one empty to go by the
+other alone). They are ticked; untick any, then **Add ticked reminders**. Nothing is
 made without you pressing that. An item that already has an open reminder, one an electric car can't use, and a
 sold car's are not offered. Saving an expense with service items ticked goes straight to the same card.
+
+<!-- screenshot: reminders-suggested - The Suggested reminders card with its interval boxes -->
 
 | Field | What it does |
 |---|---|
@@ -113,6 +116,9 @@ and odometer reminders work the same.
 
 ## Resolving a reminder
 
+Resolving never creates an expense. For a job you did yourself for nothing, such as rotating the tyres or checking
+their pressures, resolve it with "No expense": the date and odometer are recorded and no cost is counted.
+
 Resolve a reminder by linking the expense that did the job. There are two ways:
 
 - **From the reminder**: choose **Resolve**, then pick one of the car's recent expenses. If there isn't
@@ -123,6 +129,9 @@ Resolve a reminder by linking the expense that did the job. There are two ways:
 
 A resolved reminder stays in the **Resolved** list, newest first, with the expense that did it. If you
 resolved one by mistake, **Reopen** it.
+
+An open reminder that has been done before says so: open **Done … times before** for each date, odometer reading
+and expense. That covers the ones it repeated from, and any of the same car's with the same title.
 
 ### Repeating reminders
 
@@ -166,7 +175,7 @@ reading, days and kilometres left, and the status. See [What the dashboard count
 ## Being told
 
 A reminder can be pushed to your phone when it comes due soon and again when it is overdue: set up
-[notifications](notifications.md) on the Settings page.
+[notifications](notifications.md) under Settings → Notifications.
 
 ## Upgrading
 

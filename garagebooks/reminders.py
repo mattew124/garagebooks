@@ -209,12 +209,38 @@ def suggestions(conn, today, car_id=None, tz=None):
     return out
 
 
+def with_intervals(suggestion, months, km, today):
+    """A suggestion at the owner's own intervals, with the next due counted again from the same expense."""
+    due_date, due_km = first_due(months, km, suggestion["last_date"], suggestion["last_km"], today, None)
+    return {**suggestion, "months": months, "km": km, "due_date": due_date, "due_km": due_km}
+
+
 def suggested_reminder(suggestion, lead_days=DEFAULT_LEAD_DAYS, lead_km=DEFAULT_LEAD_KM):
     """The values db.add_reminder takes for a suggestion."""
     return {"car_id": suggestion["car_id"], "title": suggestion["title"], "category_id": suggestion["category_id"],
             "service_item_id": suggestion["service_item_id"], "due_date": suggestion["due_date"],
             "due_km": suggestion["due_km"], "lead_days": lead_days, "lead_km": lead_km,
             "every_months": suggestion["months"], "every_km": suggestion["km"], "notes": None}
+
+
+# ---- done before ---------------------------------------------------------------------------
+
+def occurrences(open_ones, resolved, previous):
+    """{open reminder id: the resolved rows that were earlier times of it, in the order of `resolved`}: those it
+    followed on from (`previous`, {id: previous id}, which holds through a rename), and the same car's with the
+    same title (one that was deleted and added again)."""
+    out = {}
+    for item in open_ones:
+        if item["reminder_id"] is None:
+            continue
+        chain, at = set(), previous.get(item["reminder_id"])
+        while at is not None and at not in chain:
+            chain.add(at)
+            at = previous.get(at)
+        title = item["title"].casefold()
+        out[item["reminder_id"]] = [r for r in resolved
+                                    if r["id"] in chain or (r["car_id"] == item["car_id"] and r["title"].casefold() == title)]
+    return out
 
 
 # ---- what is due, for the pages -----------------------------------------------------------
