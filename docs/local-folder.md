@@ -47,6 +47,7 @@ then chosen inside it, in the app.
 
 5. **Choose a folder for each car** on the app's **Invoice storage** page, under **Folder per car**:
     browse into the folder, creating one with **New folder** if it doesn't exist yet, and press **Use**.
+    Once one car has a folder, choosing starts one level above it.
     The page's **Folder on this server** card shows the folder it is using, by the path you gave in
     `INVOICES_HOST_DIR`, and each car's folder is shown in full below it. Check that path is the share,
     not an empty folder on the server's own disk: see [If the share isn't mounted](#if-the-share-isnt-mounted).

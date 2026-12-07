@@ -1824,3 +1824,8 @@ BEGIN
     RETURN NULLIF(greatest(round(edge.km + (edge.km - other.km)
         * (extract(epoch FROM p_at - edge.at) / extract(epoch FROM edge.at - other.at))::numeric), 0), 0);
 END $fn$;
+
+-- The mailbox's folders, kept the same way (drivestore.MailFolderStore): same columns, cleared with its sign-in.
+CREATE TABLE IF NOT EXISTS garagebooks.mail_folder (LIKE garagebooks.drive_item INCLUDING ALL);
+CREATE TABLE IF NOT EXISTS garagebooks.mail_folder_sync (LIKE garagebooks.drive_sync INCLUDING ALL);
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_signed_in_at timestamptz;

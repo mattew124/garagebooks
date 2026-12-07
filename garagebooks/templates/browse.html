@@ -10,7 +10,7 @@
 <p class="here"><code>{{ here.path }}</code></p>
 <ul class="plain folder-list">
   {% if not is_root %}
-  <li><a href="{{ url_for(kind ~ '_browse', car_id=car.id, folder=here.parent_id) if here.parent_id else url_for(kind ~ '_browse', car_id=car.id) }}">⬑ Up</a></li>
+  <li><a href="{{ url_for(kind ~ '_browse', car_id=car.id, folder=here.parent_id or 'root') }}">⬑ Up</a></li>
   {% endif %}
   {% for f in children %}
   <li><a href="{{ url_for(kind ~ '_browse', car_id=car.id, folder=f.id) }}">📁 {{ f.name }}</a></li>

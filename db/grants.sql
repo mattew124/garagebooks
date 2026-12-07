@@ -14,7 +14,7 @@ GRANT EXECUTE ON FUNCTION garagebooks.fbt_year(date) TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_folder, garagebooks.onedrive_account TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit TO :"app_role";
 -- The app's copy of the OneDrive folder listing.
-GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.drive_item, garagebooks.drive_sync TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.drive_item, garagebooks.drive_sync, garagebooks.mail_folder, garagebooks.mail_folder_sync TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip TO :"app_role";
 -- Which car each Linkt tag or plate was confirmed to be.
 GRANT SELECT, INSERT, DELETE ON garagebooks.linkt_vehicle TO :"app_role";

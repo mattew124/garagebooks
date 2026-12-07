@@ -28,7 +28,7 @@ account (OneDrive Personal). To keep the PDFs on your own server instead, see
     for delegated `Files.ReadWrite` and `offline_access`.
 
 4. **Choose a folder for each car**, under **Folder per car** on the same page, by browsing your OneDrive, creating one with **New folder**
-    if it doesn't exist yet. Uploads go by the folder's ID, so renaming or moving it later
+    if it doesn't exist yet. Once one car has a folder, choosing starts one level above it. Uploads go by the folder's ID, so renaming or moving it later
     doesn't break them.
 
     So that browsing doesn't wait for Microsoft, the app keeps a listing of your drive in its database: the names

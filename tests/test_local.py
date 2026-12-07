@@ -635,3 +635,25 @@ def test_the_notice_after_saving_says_what_happened_to_the_pdf(client, admin):
     data = with_pdf(form(admin, invoice_url="", invoice_path=row["invoice_path"], vendor="Other Shop"), PDF + b"new")
     again = client.post(f"/{row['id']}/edit", data=data, headers=ORIGIN)
     assert "updated_replaced" in again.headers["Location"]
+
+
+@pytest.mark.parametrize("chosen_for, browsing", [(1, 0), (1, 2), (1, 1)],
+                         ids=["new-car", "another-car", "changing-its-own"])
+def test_the_chooser_starts_one_level_above_a_cars_folder(client, admin, chosen_for, browsing):
+    admin.execute("INSERT INTO garagebooks.car (id, name) VALUES (2, 'Second car') ON CONFLICT (id) DO NOTHING")
+    try:
+        assert choose(client, car_id=chosen_for).status_code == 303
+        page = client.get(f"/local/browse/{browsing}").data.decode()
+        assert "<code>/Cars</code>" in page and "📁 Test car" in page and 'name="folder_id" value="/Cars"' in page
+        assert "⬑ Up" in page                                       # the top is still reachable
+        top = client.get(f"/local/browse/{browsing}?folder=root").data.decode()
+        assert "📁 Cars" in top and "⬑ Up" not in top
+    finally:
+        admin.execute("DELETE FROM garagebooks.car WHERE id = 2")
+
+
+def test_the_chooser_starts_at_the_top_when_the_other_cars_folder_has_gone(client, root):
+    assert choose(client).status_code == 303
+    (root / "Cars" / "Test car").rmdir()
+    resp = client.get("/local/browse/0")
+    assert resp.status_code == 200 and "📁 Cars" in resp.data.decode()

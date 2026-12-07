@@ -14,7 +14,7 @@ def store_for(ctx, kind):
     if kind == "onedrive" and ctx.drive is not None:
         return storage.OneDriveStore(ctx.drive, functools.partial(access_token, ctx), ctx.drive_folders)
     if kind == "mail" and ctx.mailbox is not None:
-        return storage.MailStore(ctx.mailbox, lambda: access_token(ctx, mail=True))
+        return storage.MailStore(ctx.mailbox, lambda: access_token(ctx, mail=True), ctx.mail_folders)
     return ctx.local if kind == "local" else None
 
 

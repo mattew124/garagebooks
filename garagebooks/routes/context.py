@@ -12,7 +12,7 @@ class Context(SimpleNamespace):
       connect()               a database connection (tests hand in their own)
       teslamate(conn=None)    what is known about TeslaMate (sources.TeslaMate), looked at again now and then
       refresh_dashboard()     rewrites the Grafana dashboard
-      drive, mailbox, drive_folders, local, local_shown, invoices_required
+      drive, mailbox, drive_folders, mail_folders, local, local_shown, invoices_required
                               the places invoices live and are read from (None where not set up)
       connector               the claims connector (None when not set up)
       fleet                   Tesla's Fleet API client (None without the encryption key)
