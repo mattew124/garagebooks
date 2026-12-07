@@ -426,6 +426,10 @@ nav a .count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; bord
 .reminder-actions summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .reminder-actions details[open] { margin-top: .25rem; }
 .reminder-actions form.stack { margin-top: .5rem; }
+.reminder .history { margin-top: .5rem; }
+.reminder .history summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.reminder .history ul { margin: .25rem 0 0; padding-left: 1.25rem; }
+.suggestion { margin-bottom: .75rem; }
 .map-car .reminder-actions { align-items: center; }
 .map-car .reminder-actions button { margin: 0; }
 .badge { display: inline-flex; align-items: center; gap: .3rem; border-radius: 99px; padding: .05rem .65rem; font-size: .85rem; font-weight: 700;

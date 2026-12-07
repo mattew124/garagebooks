@@ -2,12 +2,19 @@
 {% if suggested %}
 <form method="post" action="{{ url_for('reminders_add_suggested') }}" class="card stack" id="suggested">
   <fieldset class="due-fields"><legend>Suggested reminders</legend>
-    <p><small>For what you have already spent on, at the usual intervals counted from the last time (check them against the handbook). Untick any you don't want.</small></p>
-    {% for s in suggested %}
-    <label class="check" for="s-{{ s.car_id }}-{{ s.key }}"><input id="s-{{ s.car_id }}-{{ s.key }}" type="checkbox" name="pick" value="{{ s.car_id }}:{{ s.key }}" checked>
-      {{ s.title }} <small>({{ s.car_name }}) every {% if s.months %}{{ s.months }} month{{ '' if s.months == 1 else 's' }}{% endif %}{% if s.months and s.km %} or {% endif %}{% if s.km %}{{ '{:,.0f}'.format(s.km) }} km{% endif %}:
-        last {{ s.last_date.strftime('%d %b %Y') }}{% if s.last_km is not none %} at {{ s.last_km|km }}{% endif %}, so due
-        {% if s.due_date %}{{ s.due_date.strftime('%d %b %Y') }}{% endif %}{% if s.due_date and s.due_km is not none %} or {% endif %}{% if s.due_km is not none %}at {{ s.due_km|km }}{% endif %}</small></label>
+    <p><small>For what you have already spent on, counted from the last time. The usual intervals are filled in: change any (check the handbook), leave one box empty to go by the other alone, and untick any you don't want.</small></p>
+    {% set typed = (values or {}).get('suggested') %}
+    {% for s in suggested %}{% set pick = s.car_id ~ ':' ~ s.key %}{% set id = s.car_id ~ '-' ~ s.key %}{% set error = (errors or {}).get('suggested', {}).get(pick) %}
+    <div class="suggestion">
+      <label class="check" for="s-{{ id }}"><input id="s-{{ id }}" type="checkbox" name="pick" value="{{ pick }}" {{ 'checked' if not typed or pick in typed.getlist('pick') }}>
+        <span>{{ s.title }} <small>({{ s.car_name }}) last {{ s.last_date.strftime('%d %b %Y') }}{% if s.last_km is not none %} at {{ s.last_km|km }}{% endif %}; at the usual intervals due
+          {% if s.due_date %}{{ s.due_date.strftime('%d %b %Y') }}{% endif %}{% if s.due_date and s.due_km is not none %} or {% endif %}{% if s.due_km is not none %}at {{ s.due_km|km }}{% endif %}</small></span></label>
+      <div class="row">
+        <label for="sm-{{ id }}">Every (months) <input id="sm-{{ id }}" name="every_months:{{ pick }}" inputmode="numeric" autocomplete="off" value="{{ typed.get('every_months:' ~ pick, '') if typed else (s.months or '') }}" {% if error %}aria-invalid="true" aria-describedby="e-s-{{ id }}"{% endif %}></label>
+        <label for="sk-{{ id }}">Every (km) <input id="sk-{{ id }}" name="every_km:{{ pick }}" inputmode="decimal" autocomplete="off" value="{{ typed.get('every_km:' ~ pick, '') if typed else (s.km or '') }}" {% if error %}aria-invalid="true" aria-describedby="e-s-{{ id }}"{% endif %}></label>
+      </div>
+      {% if error %}<span class="error" id="e-s-{{ id }}">{{ error }}</span>{% endif %}
+    </div>
     {% endfor %}
   </fieldset>
   <button type="submit" class="button">Add ticked reminders</button>
