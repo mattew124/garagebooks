@@ -5,42 +5,7 @@ steps are in [RELEASING.md](RELEASING.md). Newest first.
 
 Each entry says what an installer must do to upgrade. Where nothing is said, pull the new image.
 
-## Unreleased
-
-- **Import tolls from Linkt.** **Settings → Linkt toll import** reads the CSV of a Linkt account's History: each trip is a
-  toll in a **Tolls** category (made on import if you have none), with the road as its vendor, for the car it was (by
-  the dates cars were bought and sold, asking once for each tag or plate when more than one car was owned), and the account's fees
-  and credits come across too. Payments (top-ups) are left out. As with the aCar import, every toll is shown to check,
-  correct and untick before anything is saved, and a toll that matches an expense you already have is flagged and
-  left unticked. Tolls from before any car you have are flagged, with a card to make a car for them. The app adds its new table
-  itself; installers on the restricted database role (`SKIP_MIGRATE=1`) re-run `scripts/provision-db.sh` first. See
-  *Importing tolls from Linkt* in the docs.
-
-- **Settings is one page link with a sidebar.** The header's dropdown is gone; Categories moved from the header into the
-  sidebar, and the long Settings page is split into General, Invoice files, Tax, Notifications, Reading with AI and
-  Scheduled jobs, each with its own Save.
-
-- **Suggested reminders take your own intervals:** months and km are editable beside each before it is added.
-- **Each open reminder lists the times it was done before,** with the date, odometer and expense (if any).
-
-- **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
-
-- The provider sign-in card notices a mailbox connected in another tab when you return to it.
-
-- The provider sign-in card links to the mailbox setup (opens in a new tab) when no mailbox is connected.
-
-- **Every Microsoft sign-in uses `…/microsoft/callback`.** Connect mailbox asked for `…/onedrive/callback` on an older
-  registration. The old address is now gone for OneDrive too. Upgrade: existing sign-ins keep working; if the
-  registration only has `…/onedrive/callback`, add `…/microsoft/callback` as a **Web** redirect URI before the next
-  sign-in.
-- **Map updates: full details and a download button.** The map card shows the version, region, week, size and
-  package, and can download the package into a maps folder (a NAS share) over many connections.
-  **To use downloads:** set `MAPS_HOST_DIR` and add `docker-compose.maps.yml`; see the Reminders documentation.
-
-- **Fixed:** a car's model year can be entered as it is written, such as MY19, and is shown that way on the Cars page.
-
-- **Infotainment map updates (Škoda, off by default).** On the Reminders page, a Škoda with a VIN can be checked
-  weekly against Škoda's update portal; a new map release becomes a reminder. Checking sends the VIN to Škoda.
+<!-- towncrier release notes start -->
 
 ## 0.6.0-rc1 - 2026-12-05
 
