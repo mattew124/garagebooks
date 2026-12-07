@@ -69,7 +69,7 @@ A job's own changes are saved only if it finishes. If it fails, they are undone.
 
 ## Where to see them
 
-**Settings**, in the **Scheduled jobs** section, lists each job: what it does, how often, when it last
+**Settings → Scheduled jobs** lists each job: what it does, how often, when it last
 ran (in your timezone), how it went, and when it is next due. The section also says where the jobs
 run. It is read-only.
 

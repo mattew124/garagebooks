@@ -7,6 +7,10 @@ Each entry says what an installer must do to upgrade. Where nothing is said, pul
 
 ## Unreleased
 
+- **Settings is one page link with a sidebar.** The header's dropdown is gone; Categories moved from the header into the
+  sidebar, and the long Settings page is split into General, Invoice files, Tax, Notifications, Reading with AI and
+  Scheduled jobs, each with its own Save.
+
 - **Fixed:** a map download's progress updates by itself (the Update progress link did nothing), and the map card's two buttons line up, with "Stop checking" now "Turn off weekly check".
 
 - The provider sign-in card notices a mailbox connected in another tab when you return to it.

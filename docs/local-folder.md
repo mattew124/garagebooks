@@ -6,7 +6,7 @@ the Docker host, instead of in cloud storage. The app saves them there and shows
 of the app.
 
 It does what [OneDrive uploads](onedrive.md) does. The expense form takes the PDF, names it from the
-template under **Settings → Invoice file name** and saves it into the category's subfolder of the
+template under **Settings → Invoice files** and saves it into the category's subfolder of the
 folder you chose for that car. Invoices already in the folder can be
 [imported](importing.md), with the same preview and learning. Both can be on at once: each car uses
 one or the other.

@@ -1,0 +1,34 @@
+{% extends "settings_base.html" %}
+{% block title %}Invoice files{% endblock %}
+{% block settings %}
+<h1>Invoice files</h1>
+<form method="post" class="card stack">
+  <label>Invoice file name date
+    <input type="text" name="invoice_date_format" maxlength="20" value="{{ values.invoice_date_format or date_default }}"
+           placeholder="{{ date_default }}" autocomplete="off" spellcheck="false">
+    {% if errors.invoice_date_format %}<span class="error">{{ errors.invoice_date_format }}</span>{% endif %}
+    <small>The date at the start of the invoice PDFs the app saves, e.g. <code>261107</code>. Use yyyy, yy, mm and dd, with - _ . or a space between (<code>yyyy-mm-dd</code> gives <code>2026-11-07</code>). Blank uses <code>yymmdd</code>.</small></label>
+  <label>Invoice file name
+    <input type="text" name="invoice_name_format" maxlength="100" value="{{ values.invoice_name_format or name_default }}"
+           placeholder="{{ name_default }}" autocomplete="off" spellcheck="false">
+    {% if errors.invoice_name_format %}<span class="error">{{ errors.invoice_name_format }}</span>{% endif %}
+    <small>How uploaded invoices, and files you rename on import, are named. <code>.pdf</code> is added for you; clear it to go back to
+      <code>{{ name_default }}</code>. It must include <code>%date</code> and <code>%category</code> or <code>%vendor</code>.
+      Example with these settings: <code>{{ example }}</code></small></label>
+  <dl class="aliases">
+    {% for alias, text in aliases.items() %}<dt><code>%{{ alias }}</code></dt><dd>{{ text }}</dd>
+    {% endfor %}<dt><code>%%</code></dt><dd>a percent sign</dd>
+  </dl>
+  <small>A blank alias is left out together with the separator before it, so <code>%date - %category - %vendor</code>
+    without a vendor gives <code>261107 - Tyres.pdf</code>. Files already saved keep their names.</small>
+  <label>When an invoice offers several amounts
+    <select name="multi_amount">
+      {% for key, text in multi_choices.items() %}<option value="{{ key }}" {{ 'selected' if (values.multi_amount or 'max') == key }}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.multi_amount %}<span class="error">{{ errors.multi_amount }}</span>{% endif %}
+    <small>Some invoices give a choice, such as a registration renewal for 6 or 12 months. This picks which
+      figure is read from a <em>Total due</em> line that shows more than one. Choose “blank” to type it in yourself.</small></label>
+  <button type="submit" class="button">Save</button>
+</form>
+{% endblock %}

@@ -24,7 +24,7 @@ Importing from storage or Outlook doesn't use it yet.
 1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey).
 2. GarageBooks keeps the key encrypted with `GARAGEBOOKS_ENCRYPTION_KEY` (the one OneDrive and Tesla use). Without
    it the card says so and nothing is sent. See [OneDrive uploads](onedrive.md) for how to make one.
-3. On **Settings → Reading documents with AI**, choose **Google Gemini**, paste the key and save. The key is never
+3. On **Settings → Reading with AI**, choose **Google Gemini**, paste the key and save. The key is never
    shown again; leave the field blank to keep it, or tick **Remove the saved key** to turn reading with AI off.
 4. Press **Test the key**. It asks Google which models the key can use (no document is sent), and says whether the
    chosen model is one of them. The default, `gemini-flash-latest`, follows Google's latest Flash model; pick another

@@ -53,8 +53,8 @@ category. A subfolder is made when first needed, and found again whatever its ca
 
 Files are named `%date %category - %vendor` by default (date, category, vendor). An existing name gets
 a suffix; nothing is ever overwritten. The date part is `yymmdd` unless you change it under
-**Settings → Invoice file name date** (for example `yyyy-mm-dd`). The whole name is a template under
-**Settings → Invoice file name**, a single line of `%` aliases:
+**Settings → Invoice files → Invoice file name date** (for example `yyyy-mm-dd`). The whole name is a template under
+**Settings → Invoice files → Invoice file name**, a single line of `%` aliases:
 
 | Alias | Becomes |
 |---|---|

@@ -76,8 +76,8 @@ def test_off_without_invoices_dir(app_for, admin):
     assert c.get("/local/file?path=/a.pdf").status_code == 404
 
 
-def test_on_it_adds_a_page_to_the_header_and_the_upload_box_to_the_form(client):
-    assert b'href="/storage"' in client.get("/").data
+def test_on_it_adds_a_page_to_settings_and_the_upload_box_to_the_form(client):
+    assert b'href="/storage"' in client.get("/settings").data
     page = client.get("/new").data.decode()
     assert 'name="invoice_file"' in page and "Choose from the invoice folder" in page
     assert "data-local-browse-url" in page and "OneDrive" not in re.sub(r"<small>.*?</small>", "", page, flags=re.S)

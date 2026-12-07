@@ -1,0 +1,53 @@
+{% extends "settings_base.html" %}
+{% block title %}Tax{% endblock %}
+{% block settings %}
+<h1>Tax</h1>
+<form method="post" class="card stack">
+  <section class="stack" id="after-tax-settings">
+    <h2 class="card-title">Cost after tax</h2>
+    <p><small>For each income year (1 July to 30 June), the tax bracket your taxable income falls in and your Medicare levy status. An expense's date decides
+      its year, and its marginal rate is the bracket's rate plus the levy (2%, 1% when half exempt, none when exempt). It shows what an expense paid from a lease
+      package costs after tax. A year left blank uses the latest earlier year's choice (for the income its bracket stands for). Only the bracket is kept, never a
+      salary. With no year chosen, no after-tax figure is shown. This is arithmetic on what you choose, not tax advice.</small></p>
+    <div class="table-wrap"><table id="tax-years" class="compact">
+      <thead><tr><th>Income year</th>{% for person, name in tax_people.items() %}<th>{{ name }}: tax bracket</th><th>Medicare levy</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in tax_rows %}
+      <tr data-year="{{ row.year }}"><th scope="row">{{ row.label }}{% if row.table_note %}<br><small>{{ row.table_note }}</small>{% endif %}</th>
+        {% for person in tax_people %}{% set p = row.people[person] %}
+        {% set bname = tax_field(person, row.year, 'bracket') %}{% set mname = tax_field(person, row.year, 'medicare') %}
+        {% set chosen = tax_values.get(bname, p.choice.bracket_lower|string if p.choice else '') %}
+        {% set status = tax_values.get(mname, p.choice.medicare if p.choice else 'not_exempt') %}
+        <td><select name="{{ bname }}" aria-label="{{ tax_people[person] }}: tax bracket for {{ row.label }}">
+            <option value="">{{ 'Same as the year before' }}</option>
+            {% for b in row.brackets %}<option value="{{ b.lower_income }}" {{ 'selected' if chosen == b.lower_income|string }}>{{ b.label }}</option>
+            {% endfor %}</select>
+          {% if errors.get(bname) %}<span class="error">{{ errors[bname] }}</span>{% endif %}
+          {% if p.note %}<br><small class="tax-note">{{ p.note }}</small>{% endif %}</td>
+        <td><select name="{{ mname }}" aria-label="{{ tax_people[person] }}: Medicare levy for {{ row.label }}">
+            {% for key, text in medicare.items() %}<option value="{{ key }}" {{ 'selected' if status == key }}>{{ text }}</option>
+            {% endfor %}</select>
+          {% if errors.get(mname) %}<span class="error">{{ errors[mname] }}</span>{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <h3 class="card-title">ATO rate for home charging an electric car</h3>
+    <div class="table-wrap"><table id="ev-rates" class="compact">
+      <thead><tr><th>FBT year</th><th class="num">Cents per km</th><th>Source</th><th>Last checked</th></tr></thead>
+      <tbody>
+      {% for r in ev_rates %}
+      <tr><td>{{ fbt_label(r.fbt_year) }}</td><td class="num">{{ r.cents_per_km }}</td>
+        <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener noreferrer">ATO, PCG 2024/2</a>{% else %}Shipped with GarageBooks{% endif %}</td>
+        <td>{{ r.checked_at | when if r.checked_at else 'Not yet' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <small>What a provider may reimburse for charging an electric car at home on a novated or associate lease, by FBT year. A year with no row uses the latest
+      earlier year's rate, and the FBT year report says which it used. The <a href="{{ url_for('settings_jobs') }}"><strong>ato_rates</strong> job</a> reads these, and the tax brackets, from the
+      <a href="{{ ev_source }}" target="_blank" rel="noopener noreferrer">ATO's pages</a> each week, and keeps the last good set if a page can't be read.</small>
+  </section>
+  <button type="submit" class="button">Save</button>
+</form>
+{% endblock %}

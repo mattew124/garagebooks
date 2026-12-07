@@ -51,20 +51,6 @@ header .add { white-space: nowrap; }
 @media (min-width: 40.01rem) {
   header { position: sticky; top: 0; z-index: 2; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 }
-/* Settings is a small dropdown (Settings, Invoice storage). It opens on a click or Enter/Space; without
-   JavaScript it opens on hover or keyboard focus instead. */
-.dropdown { position: relative; }
-.drop-toggle { font: inherit; font-weight: 500; white-space: nowrap; color: var(--muted); background: none; border: 0;
-  padding: .4rem .5rem .4rem .75rem; border-radius: 99px; cursor: pointer; }
-nav.crowded .drop-toggle { padding-left: .5rem; }
-.drop-toggle::after { content: ""; display: inline-block; margin-left: .4rem; vertical-align: .15em;
-  border: .3em solid transparent; border-top-color: currentcolor; border-bottom-width: 0; }
-.drop-toggle:hover { background: var(--sunken); color: var(--text); }
-.drop-toggle[aria-current] { background: var(--accent-soft); color: var(--accent); }
-.drop-panel { display: none; position: absolute; right: 0; top: 100%; z-index: 3; min-width: 11rem; padding: .35rem;
-  background: var(--surface); border: 1px solid var(--line); border-radius: .6rem; box-shadow: 0 6px 18px rgb(0 0 0 / .15); }
-.drop-panel a { display: block; }
-.dropdown.open .drop-panel, html:not(.js) .dropdown:hover .drop-panel, html:not(.js) .dropdown:focus-within .drop-panel { display: block; }
 .menu-toggle { display: none; }
 /* Phones: the title, the essentials (All, Reminders), Add and a menu button share one row. The rest opens
    from the button as a panel under the header. Without JavaScript the links simply wrap underneath. */
@@ -73,22 +59,18 @@ nav.crowded .drop-toggle { padding-left: .5rem; }
   .bar { padding: .5rem .75rem; gap: .25rem; flex-wrap: nowrap; }
   .brand { margin-right: auto; font-size: 1rem; gap: .35rem; }
   .brand img { width: 24px; height: 24px; }
-  header nav, .dropdown { display: contents; }
+  header nav { display: contents; }
   header nav a, header nav.crowded a { order: 1; padding: .4rem .5rem; }
   header .add { order: 2; padding-inline: .7rem; }
   .menu-toggle { order: 3; }
   html:not(.js) .bar { flex-wrap: wrap; }
   html:not(.js) header nav { display: flex; order: 3; flex-basis: 100%; margin: 0 -.5rem; }
-  html:not(.js) .dropdown { display: contents; }
-  html.js header nav a:not(.keep), html.js .drop-panel { display: none; }
+  html.js header nav a:not(.keep) { display: none; }
   .bar { column-gap: .6rem; }
   .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* the icon is the home link on a phone: Cars and Reminders need the room */
   html.js header nav a.keep { padding: .4rem .45rem; }   /* Cars and Reminders both stay in the bar on a phone */
-  .drop-toggle { display: none; }
-  .drop-panel { display: contents; position: static; }
-  html.js header.menu-open nav a:not(.keep), html.js .menu-open .drop-panel a { display: block; order: 4; }
-  html.js .menu-open .drop-panel { display: contents; }
-  html.js header.menu-open nav a:not(.keep), html.js .menu-open .drop-panel a { flex: 1 0 100%; }
+  html.js header.menu-open nav a:not(.keep) { display: block; order: 4; }
+  html.js header.menu-open nav a:not(.keep) { flex: 1 0 100%; }
   html.js .menu-open .bar { flex-wrap: wrap; }
   html.js .menu-toggle { display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem;
     padding: 0; border: 1px solid var(--line); border-radius: .6rem; background: none; color: var(--text); cursor: pointer; }
@@ -101,6 +83,20 @@ nav.crowded .drop-toggle { padding-left: .5rem; }
 }
 main { max-width: 66rem; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; }
 main.narrow { max-width: 42rem; }
+/* The settings area: the sidebar on the left, the page beside it. On a phone the sidebar sits on top, folded
+   behind a button (without JavaScript it is simply listed). */
+main.settings { display: grid; grid-template-columns: 14rem minmax(0, 42rem); gap: 2rem; align-items: start; }
+.settings-body > .notice:first-child, .settings-body > h1:first-child { margin-top: 0; }
+.settings-nav { display: grid; gap: .1rem; margin: 0; }
+.settings-nav a { white-space: normal; border-radius: .5rem; }
+.settings-group { margin: .9rem 0 .2rem; padding: 0 .75rem; font-size: .75rem; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .04em; }
+.settings-toggle { display: none; }
+@media (max-width: 52rem) {
+  main.settings { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  html.js .settings-toggle { display: block; width: 100%; text-align: left; }
+  html.js .settings-side:not(.open) .settings-nav { display: none; }
+}
 @media (max-width: 40rem) { main { padding: 1rem 1rem 1.5rem; } }
 footer { max-width: 66rem; margin: 0 auto; padding: 1rem 1.25rem 2rem; display: flex; flex-wrap: wrap;
   gap: .3rem 1.25rem; font-size: .875rem; color: var(--muted); }

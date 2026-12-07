@@ -1,8 +1,7 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% from "_provider.html" import mark with context %}
 {% block title %}Categories{% endblock %}
-{% block main_attrs %} class="narrow"{% endblock %}
-{% block content %}
+{% block settings %}
 <h1>Categories</h1>
 <form method="post" action="{{ url_for('categories_save') }}" id="categories-form">
 <ul class="plain category-list">

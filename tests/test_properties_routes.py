@@ -296,27 +296,30 @@ settings_form = st.fixed_dictionaries({}, optional={
 
 
 @EXAMPLES
-@given(settings_form)
-def test_settings_save_only_what_validates(world, form):
+@given(st.sampled_from(["/settings", "/settings/invoices", "/settings/tax"]), settings_form)
+def test_settings_save_only_what_validates(world, path, form):
     client = world.prepare() if world.client is None else world.client
     world.reset()
-    resp = client.post("/settings", data=form, headers=ORIGIN)
+    resp = client.post(path, data=form, headers=ORIGIN)
     assert resp.status_code in OK
     row = world.db.execute("SELECT * FROM garagebooks.setting").fetchone()
     if resp.status_code == 303:
-        assert v.parse_url_setting(row["app_url"]) == row["app_url"]
-        assert v.parse_url_setting(row["grafana_url"]) == row["grafana_url"]
-        assert v.parse_date_pattern(row["invoice_date_format"]) == row["invoice_date_format"]
-        assert v.parse_name_format(row["invoice_name_format"]) == row["invoice_name_format"]
-        assert row["multi_amount"] in v.MULTI_AMOUNT_CHOICES
+        if path == "/settings":
+            assert v.parse_url_setting(row["app_url"]) == row["app_url"]
+            assert v.parse_url_setting(row["grafana_url"]) == row["grafana_url"]
+        elif path == "/settings/invoices":
+            assert v.parse_date_pattern(row["invoice_date_format"]) == row["invoice_date_format"]
+            assert v.parse_name_format(row["invoice_name_format"]) == row["invoice_name_format"]
+            assert row["multi_amount"] in v.MULTI_AMOUNT_CHOICES
         for choice in world.db.execute("SELECT * FROM garagebooks.tax_choice"):
+            assert path == "/settings/tax"
             assert choice["income_year"] == 2025 and choice["bracket_lower"] in (0, 18201, 45001, 135001, 190001)
         assert world.db.execute("SELECT cents_per_km FROM garagebooks.ev_charging_rate WHERE fbt_year = 2026").fetchone()[
             "cents_per_km"] == Decimal("5.47")                     # read-only on the page: a posted rate is ignored
     else:
         assert row["app_url"] is None and row["invoice_name_format"] is None
         assert world.db.execute("SELECT count(*) AS n FROM garagebooks.tax_choice").fetchone()["n"] == 0
-    assert client.get("/settings").status_code == 200       # whatever is saved, the page still draws
+    assert client.get(path).status_code == 200       # whatever is saved, the page still draws
 
 
 notify_form = st.fixed_dictionaries({}, optional={
@@ -340,7 +343,7 @@ def test_notification_settings_save_only_what_validates(world, form):
         assert (row["notify_url"] is None) == (not form.get("notify_url", "").strip() or bool(form.get("notify_clear")))
     else:
         assert row["notify_url"] is None and row["notify_format"] is None
-    html = client.get("/settings").data.decode()
+    html = client.get("/settings/notifications").data.decode()
     assert "zq7-secret" not in html and "http://127.0.0.1:8080/t" not in html   # never echoed back
 
 

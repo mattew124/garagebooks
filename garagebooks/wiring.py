@@ -15,7 +15,7 @@ from flask import abort, has_request_context, jsonify, render_template, request,
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from . import (claims as claim_lib, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, sources,
-               storage, tesla, updates, validation)
+               storage, tesla, updates, validation, settings_nav)
 from .routes.stores import access_token
 
 TESLAMATE_RECHECK_SECONDS = 60   # how often the app looks again at whether TeslaMate is there and readable
@@ -325,6 +325,11 @@ def add_template_context(ctx):
                 "uploads_enabled": bool(ctx.drive or ctx.local), "storage": provider, "icon_credit": icons.CREDIT,
                 # The Microsoft account's and Outlook's marks, for their cards and buttons (with OneDrive only).
                 "marks": {n: url_for("provider_icon", name=n) for n in ("microsoft", "outlook")} if ctx.drive else {}}
+
+    @app.context_processor
+    def settings_area():
+        """The settings sidebar's pages, and the one this request belongs to (None outside the settings area)."""
+        return {"settings_pages": settings_nav.PAGES, "settings_page": settings_nav.current(request.endpoint)}
 
     @app.context_processor
     def footer():
