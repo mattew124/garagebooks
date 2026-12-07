@@ -60,6 +60,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
+          git add changelog.d      # a new fragment, which commit -a would leave out
           git commit -am "Record TeslaMate $version as tested"
           git push --force-with-lease origin "$branch"
           if [ -n "$tag" ]; then

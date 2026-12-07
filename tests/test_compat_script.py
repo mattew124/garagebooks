@@ -17,13 +17,14 @@ def make_tree(tmp_path):
     tree = tmp_path / "tree"
     (tree / "scripts").mkdir(parents=True)
     (tree / "garagebooks").mkdir()
+    (tree / "changelog.d").mkdir()
     (tree / ".venv" / "bin").mkdir(parents=True)
     (tree / "garagebooks" / "__init__.py").write_text("")
     (tree / "garagebooks" / "compat.py").write_text(f'TESTED_TESLAMATE = "4.4.0"\nTESTED_MIGRATION = {RECORDED}\n')
-    for name in ("teslamate-compat.sh", "auto_rc.py"):
+    for name in ("teslamate-compat.sh", "auto_rc.py", "changelog.py"):
         shutil.copy(ROOT / "scripts" / name, tree / "scripts" / name)
     (tree / "README.md").write_text("Tested with TeslaMate 4.4.0. More text.\n")
-    (tree / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n## 0.4.0-rc3 - 2026-11-19\n\nold\n")
+    (tree / "CHANGELOG.md").write_text("# Changelog\n\n## 0.4.0-rc3 - 2026-11-19\n\nold\n")
     py = tree / ".venv" / "bin" / "python"
     py.write_text(f'#!/bin/sh\nif [ "$1" = -m ] && [ "$2" = pytest ]; then echo "pytest ran" >> "$STUB_LOG"; exit "${{FAKE_PYTEST:-0}}"; fi\nexec {sys.executable} "$@"\n')
     stubs = tmp_path / "stubs"
@@ -62,13 +63,13 @@ def test_record_keeps_exit_2_so_one_run_can_test_and_record(tmp_path):
     assert log.count("pytest ran") == 1              # the suite runs once
     assert 'TESTED_TESLAMATE = "4.5.0"' in compat(tree) and f"TESTED_MIGRATION = {NEWER}" in compat(tree)
     assert (tree / "README.md").read_text().startswith("Tested with TeslaMate 4.5.0.")
-    assert "**TeslaMate 4.5.0.**" in (tree / "CHANGELOG.md").read_text()
+    assert "**TeslaMate 4.5.0.**" in (tree / "changelog.d" / "+teslamate-4.5.0.changed.md").read_text()
 
 
 def test_a_failing_suite_exits_1_and_records_nothing(tmp_path):
     result, tree, _ = run(tmp_path, "4.5.0", "--record", pytest_status=1)
     assert result.returncode == 1
-    assert 'TESTED_TESLAMATE = "4.4.0"' in compat(tree) and "4.5.0" not in (tree / "CHANGELOG.md").read_text()
+    assert 'TESTED_TESLAMATE = "4.4.0"' in compat(tree) and not list((tree / "changelog.d").iterdir())
 
 
 def test_a_release_with_the_recorded_migration_is_recorded_and_exits_0(tmp_path):

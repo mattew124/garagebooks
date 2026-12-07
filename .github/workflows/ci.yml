@@ -15,10 +15,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0     # the changelog check compares with the base branch
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
       - run: pip install -r requirements-dev.txt
+      # A release's pull request passes because it changes CHANGELOG.md. A label added after the run needs a new push.
+      - name: A changelog fragment (changelog.d/README.md), or the skip-changelog label
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+          && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
+        env:
+          BASE: ${{ github.base_ref }}
+        run: towncrier check --compare-with "origin/$BASE"
       - name: Ruff (lint, complexity and simplification rules in pyproject.toml)
         run: ruff check .
       - name: Vulture (dead code; names called only by a framework are in vulture_whitelist.py)
