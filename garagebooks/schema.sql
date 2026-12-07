@@ -1777,3 +1777,6 @@ CREATE TABLE IF NOT EXISTS garagebooks.linkt_vehicle (
     car_id     smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
     PRIMARY KEY (identifier, car_id)
 );
+
+-- The kinds of notice switched off under Settings, Notifications (notices.KINDS). TeslaMate's keeps its own column.
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_off text[] NOT NULL DEFAULT '{}';

@@ -3,8 +3,7 @@
 {% block settings %}
 <h1>Notifications</h1>
 <form method="post" action="{{ url_for('notifications_save') }}" class="card stack">
-  <p>Push a notice to your phone when a reminder comes due, the Microsoft client secret is nearing its expiry date, or the
-    OneDrive sign-in is lost, or (if you tick the box below) TeslaMate is upgraded past what GarageBooks was tested with. Each is sent once. Leave the address empty to keep notifications off.</p>
+  <p>Push a notice to your phone when something needs you: choose what under What to send. Each is sent once. Leave the address empty to keep notifications off.</p>
   <label>Format
     <select name="notify_format">
       {% for key, text in notify.formats.items() %}<option value="{{ key }}" {{ 'selected' if notify.format == key }}>{{ text }}</option>
@@ -33,8 +32,15 @@
     {% if notify.errors.notify_url %}<span class="error">{{ notify.errors.notify_url }}</span>{% endif %}</label>
   {% if notify.host %}<label class="check" for="notify-clear"><input id="notify-clear" type="checkbox" name="notify_clear" value="1">
     <span>Remove the saved address and token (turns notifications off)</span></label>{% endif %}
-  <label class="check" for="notify-teslamate"><input id="notify-teslamate" type="checkbox" name="notify_teslamate" value="1" {{ 'checked' if notify.teslamate }}>
-    <span>Tell me when TeslaMate is newer than GarageBooks has been tested with (its figures are held back until you upgrade)</span></label>
+  <fieldset class="stack">
+    <legend>What to send</legend>
+    <input type="hidden" name="notify_kinds_shown" value="1">
+    {% for key, (label, when) in kinds.items() %}
+    <label class="check" for="kind-{{ key }}"><input id="kind-{{ key }}" type="checkbox" name="notify_kind" value="{{ key }}" {{ 'checked' if key not in off }}>
+      <span>{{ label }}<br><small>{{ when }}</small></span></label>
+    {% if key == 'map_downloaded' and card_helper %}<p class="notice"><small>The SD card helper is running on the server. If you set it to send its own alerts (its <code>--hook</code>), untick this so a new map doesn't give you two alerts.</small></p>{% endif %}
+    {% endfor %}
+  </fieldset>
   <small class="ntfy-only">ntfy makes a topic the first time something is published to it, so <strong>Save and create topic</strong>
     saves these and publishes the first message. The topic and token are not shown again.</small>
   <small class="json-only">Examples (use your own): an Apprise API <code>https://apprise.example/notify/your-key</code>; a Home
@@ -47,4 +53,19 @@
   <small>Sends one notice now to the saved address. Save first if you have just changed it.</small>
   {% if notify.test %}<p class="{{ 'notice' if notify.test.ok else 'error' }}" role="status">{{ notify.test.text }}</p>{% endif %}
 </form>
+<section class="card stack">
+  <h2 class="card-title">Reminders that will notify you</h2>
+  {% if 'reminders' in off %}<p><small>Reminder notices are switched off.</small></p>{% endif %}
+  {% if coming %}<ul>
+    {% for i in coming %}<li>{{ i.title }} <small>· {{ i.car_name }} · {{ i.status.label }}{% if i.due_date %} · {{ i.due_date.strftime('%d %b %Y') }}{% endif %}{% if i.due_km is not none %} · at {{ i.due_km|km }}{% endif %}</small></li>
+    {% endfor %}
+  </ul>{% else %}<p class="empty">No open reminders.</p>{% endif %}
+  <p><small><a href="{{ url_for('reminders_page') }}">Add or change reminders</a></small></p>
+</section>
+<section class="card stack">
+  <h2 class="card-title">Recently sent</h2>
+  {% if recent %}<ul>{% for n in recent %}<li>{{ n.title }} <small>· {{ n.sent_at|when }}</small></li>{% endfor %}</ul>
+  {% else %}<p class="empty">Nothing sent yet.</p>{% endif %}
+  <p><small>Alerts sent by anything outside GarageBooks, such as a script on your server, aren't listed here.</small></p>
+</section>
 {% endblock %}

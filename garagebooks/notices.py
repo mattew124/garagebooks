@@ -33,6 +33,15 @@ TITLE_LENGTH = 300              # the column's limit
 
 SOON, OVERDUE = "soon", "overdue"
 
+# Every kind of notice the app sends, for the Settings page: key -> (name, when it is sent).
+KINDS = {
+    "reminders": ("Reminders", "A reminder, registration or lease end is due soon, and again when overdue."),
+    "map_downloaded": ("Map downloaded", "A map download on the Reminders page finishes."),
+    "mail_waiting": ("Emails waiting to import", "A car's mailbox folder has invoices not yet imported."),
+    "microsoft": ("Microsoft sign-in and secret", "A OneDrive or mailbox sign-in is lost, or the client secret nears its expiry."),
+    "teslamate": ("TeslaMate is newer than tested", "TeslaMate is upgraded past what GarageBooks was tested with."),
+}
+
 
 @dataclass(frozen=True)
 class Notice:
@@ -166,6 +175,7 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
     url, fmt = db.get_notify(conn)
     if not url:
         return "off"
+    off = db.get_notify_off(conn)
     wanted = []
     account = None
     if onedrive:
@@ -175,14 +185,15 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
                 and (checked is None or checked < now - SIGNIN_CHECK_EVERY)):
             signin_check()      # at most once a day: asking Microsoft is the only way to know
             account = db.onedrive_account(conn)
-        wanted += signin_notices(account, now)
-        wanted += secret_notices(account, now.date())
-        wanted += mail_signin_notices(account, now)
-        wanted += mail_notices(conn)
+        if "microsoft" not in off:
+            wanted += signin_notices(account, now) + secret_notices(account, now.date()) + mail_signin_notices(account, now)
+        if "mail_waiting" not in off:
+            wanted += mail_notices(conn)
     if db.get_notify_teslamate(conn):
         wanted += teslamate_notices(teslamate)
     found, open_ids = reminder_notices(conn, teslamate, now)
-    wanted += found
+    if "reminders" not in off:
+        wanted += found
     forget_resolved(conn, open_ids)
     conn.execute(f"DELETE FROM garagebooks.notification WHERE sent_at < now() - interval '{KEEP}'")
     told = {r["key"] for r in conn.execute("SELECT key FROM garagebooks.notification").fetchall()}

@@ -671,15 +671,15 @@ def test_a_newer_teslamate_is_told_once_and_again_for_a_later_migration(world):
 def test_the_settings_checkbox_saves_and_shows_the_choice(page):
     client, url, _ = page
     html = client.get("/settings/notifications").data.decode()
-    assert 'name="notify_teslamate"' in html and "checked" not in html.split('name="notify_teslamate"', 1)[1].split(">", 1)[0]
-    client.post("/settings/notifications", data={"notify_url": URL, "notify_format": "ntfy", "notify_teslamate": "1"}, headers=ORIGIN)
+    assert 'value="teslamate"' in html and "checked" not in html.split('value="teslamate"', 1)[1].split(">", 1)[0]
+    client.post("/settings/notifications", data={"notify_url": URL, "notify_format": "ntfy", "notify_kinds_shown": "1", "notify_kind": "teslamate"}, headers=ORIGIN)
     try:
         with connect(url) as conn:
             assert conn.execute("SELECT notify_teslamate FROM garagebooks.setting").fetchone()["notify_teslamate"] is True
-        assert "checked" in client.get("/settings/notifications").data.decode().split('name="notify_teslamate"', 1)[1].split(">", 1)[0]
-        client.post("/settings/notifications", data={"notify_url": "", "notify_format": "ntfy"}, headers=ORIGIN)
+        assert "checked" in client.get("/settings/notifications").data.decode().split('value="teslamate"', 1)[1].split(">", 1)[0]
+        client.post("/settings/notifications", data={"notify_url": "", "notify_format": "ntfy", "notify_kinds_shown": "1"}, headers=ORIGIN)
         with connect(url) as conn:
             assert conn.execute("SELECT notify_teslamate FROM garagebooks.setting").fetchone()["notify_teslamate"] is False
     finally:
         with connect(url) as conn:
-            conn.execute("UPDATE garagebooks.setting SET notify_url = NULL, notify_format = NULL, notify_teslamate = false")
+            conn.execute("UPDATE garagebooks.setting SET notify_url = NULL, notify_format = NULL, notify_teslamate = false, notify_off = '{}'")
