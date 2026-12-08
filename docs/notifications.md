@@ -41,6 +41,20 @@ Connecting again clears it.
     (roadmap item 13, watching the invoice folder) and **a lease budget heading for a shortfall** (L3).
     They are not sent yet. See the [roadmap](roadmap.md).
 
+## Links in a notice
+
+Each notice links to the page where you deal with it, once the app's address is set in Settings. In ntfy,
+tap the notice or its button. Other services get the address as the last line of the message.
+
+| Notice | Opens |
+|---|---|
+| Reminders, registration and lease end | Reminders |
+| Map downloaded | Reminders, at the map updates |
+| Emails waiting to import | That car's mailbox import page |
+| Microsoft client secret and sign-ins | Invoice storage |
+| TeslaMate newer than tested | The front page |
+| Test notice and new topic | Settings → Notifications |
+
 ## Choosing what is sent
 
 **Settings → Notifications** lists every kind of notice under **What to send**: untick one to stop it. Below it are

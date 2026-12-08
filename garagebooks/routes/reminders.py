@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, g, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import db, jobs, mapcard, mapdownload, mapupdates, notify, reminders, sources, validation
+from .. import db, jobs, mapcard, mapdownload, mapupdates, notices, notify, reminders, sources, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import or_404, today_here
@@ -141,7 +141,7 @@ def tell_downloaded(ctx, name):
         off = db.get_notify_off(conn)
     if not url or "map_downloaded" in off:
         return
-    link = ("Copy to SD card", f"{app_url.rstrip('/')}/reminders#map-updates") if app_url else None
+    link = notices.link_to(app_url, ("Copy to SD card", "/reminders#map-updates"))
     with suppress(jobs.JobError):      # logged by notify; the download is done either way
         ctx.send_notice(url, fmt, "Map downloaded", f"{name} is in the maps folder.", tags=("floppy_disk",), link=link,
                         priority="default", token=notify.open_token(ctx.secret_box, stored), attempts=notify.ATTEMPTS)

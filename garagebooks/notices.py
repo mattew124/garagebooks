@@ -33,6 +33,11 @@ TITLE_LENGTH = 300              # the column's limit
 
 SOON, OVERDUE = "soon", "overdue"
 
+# Where a notice is dealt with: (the link's label, the path under the app's address).
+REMINDERS = ("Open reminders", "/reminders")
+STORAGE = ("Open invoice storage", "/storage")
+HOME = ("Open GarageBooks", "/")
+
 # Every kind of notice the app sends, for the Settings page: key -> (name, when it is sent).
 KINDS = {
     "reminders": ("Reminders", "A reminder, registration or lease end is due soon, and again when overdue."),
@@ -49,6 +54,12 @@ class Notice:
     title: str
     message: str
     level: str = "warn"          # info, warn or error (notify.LEVELS)
+    page: tuple = HOME
+
+
+def link_to(app_url, page):
+    """-> (label, address) for notify.send, or None while the app's address isn't set (Settings)."""
+    return (page[0], app_url.rstrip("/") + page[1]) if app_url else None
 
 
 def _day(d):
@@ -94,7 +105,7 @@ def reminder_notices(conn, teslamate, now):
         message = f"{item['car_name']}: " + "; ".join(parts) + "."
         label = "overdue" if when == OVERDUE else "due soon"
         wanted.append(Notice(key, f"{item['title']}: {label} ({item['car_name']})", message,
-                             "error" if when == OVERDUE else "warn"))
+                             "error" if when == OVERDUE else "warn", REMINDERS))
     return wanted, open_ids
 
 
@@ -108,14 +119,14 @@ def secret_notices(account, today):
     if left < 0:
         return [Notice(f"onedrive_secret:{expires}:expired", "Microsoft client secret has expired",
                        f"It expired on {_day(expires)}. Enter a new one on the Invoice storage page, then connect OneDrive and the mailbox again.",
-                       "error")]
+                       "error", STORAGE)]
     # The nearest lead reached: one notice, not one for each lead already passed.
     reached = [lead for lead in SECRET_LEAD_DAYS if left <= lead]
     if not reached:
         return []
     lead = min(reached)
     return [Notice(f"onedrive_secret:{expires}:{lead}d", f"Microsoft client secret expires in {_plural(left, 'day')}",
-                   f"It expires on {_day(expires)}. {where}")]
+                   f"It expires on {_day(expires)}. {where}", page=STORAGE)]
 
 
 def signin_notices(account, tz_now):
@@ -124,7 +135,7 @@ def signin_notices(account, tz_now):
         return []
     return [Notice(f"onedrive_signin:{lost.astimezone(tz_now.tzinfo).date()}", "OneDrive sign-in lost",
                    "OneDrive no longer accepts the saved sign-in, so invoices can't be uploaded. "
-                   "Connect again on the Invoice storage page.", "error")]
+                   "Connect again on the Invoice storage page.", "error", STORAGE)]
 
 
 def mail_signin_notices(account, tz_now):
@@ -133,7 +144,7 @@ def mail_signin_notices(account, tz_now):
         return []
     return [Notice(f"mail_signin:{lost.astimezone(tz_now.tzinfo).date()}", "Mailbox sign-in lost",
                    "Outlook no longer accepts the saved mailbox sign-in, so emailed invoices aren't being looked for. "
-                   "Connect the mailbox again on the Invoice storage page.", "error")]
+                   "Connect the mailbox again on the Invoice storage page.", "error", STORAGE)]
 
 
 def mail_notices(conn):
@@ -145,7 +156,8 @@ def mail_notices(conn):
         "ORDER BY f.car_id").fetchall()
     return [Notice(f"mail:{r['car_id']}:{r['newest_at']:%Y%m%dT%H%M%S}",
                    f"{_plural(r['waiting'], 'email')} waiting to import ({r['name'] or 'Car ' + str(r['car_id'])})",
-                   "Check and import them from the car's mailbox folder on the Invoice storage page.", "info")
+                   "Check and import them from the car's mailbox folder on the Invoice storage page.", "info",
+                   ("Import emails", f"/mail/import/{r['car_id']}"))
             for r in found]
 
 
@@ -168,7 +180,7 @@ def forget_resolved(conn, open_ids):
 
 
 def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
-    """One pass. `send(url, fmt, title, message, tags=..., priority=...)` is notify.send (or a stand-in), `now` is aware,
+    """One pass. `send(url, fmt, title, message, tags=..., priority=..., link=...)` is notify.send (or a stand-in), `now` is aware,
     `onedrive` says whether OneDrive is set up in this install, and `signin_check()` is how to find out
     whether the saved sign-in still works (it records a loss itself). -> a few words for the Settings page;
     raises jobs.JobError when the very first send of the pass failed."""
@@ -197,11 +209,12 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
     forget_resolved(conn, open_ids)
     conn.execute(f"DELETE FROM garagebooks.notification WHERE sent_at < now() - interval '{KEEP}'")
     told = {r["key"] for r in conn.execute("SELECT key FROM garagebooks.notification").fetchall()}
+    app_url = db.get_settings(conn)["app_url"]
     done = 0
     for notice in [n for n in wanted if n.key not in told][:MAX_PER_PASS]:
         try:
             priority, tag = notify.LEVELS[notice.level]
-            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority)
+            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority, link=link_to(app_url, notice.page))
         except jobs.JobError as exc:
             if not done:
                 raise
