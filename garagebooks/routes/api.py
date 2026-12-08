@@ -104,28 +104,16 @@ def api_prefill(ctx):
         learned = db.learned(conn, invoices.LEARN_AFTER)
         multi_amount = db.get_settings(conn)["multi_amount"]
     filename = validation.pdf_name(filename) if upload else filename
-    names = [c["name"] for c in categories]
-    fuel_category = next((c["name"] for c in categories if c["has_litres"]), None)
-
-    def read(document):
-        text = invoices.extract_text(document)
-        again = invoices.reread_fuel(document, text)
-        return text + again, invoices.propose("", filename, text, names, learned, multi_amount,
-                                              fuel_category=fuel_category, fuel_text=again)
-
-    text, guess = read(pdf)
-    # Cutting and straightening a photo can lose print: what the saved page doesn't give is sought in the photo.
-    tidied = upload and images.kind_of(data) and not request.form.get("photo_as_taken")
-    if tidied and invoices.has_gaps(guess, fuel_category):
-        as_taken = validation.parse_invoice_upload(upload.filename, data, tidy=False)
-        if as_taken != pdf:
-            more, other = read(as_taken)
-            text, guess = f"{text}\n{more}", invoices.fill_gaps(guess, other)
-    ai = ask_ai(ctx, text, guess, categories)
+    text = invoices.extract_text(pdf)
+    again = invoices.reread_fuel(pdf, text)
+    guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,
+                             fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
+                             fuel_text=again)
+    ai = ask_ai(ctx, text + again, guess, categories)
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
-        place = ctx.stations.find(invoices.station_queries(text))
+        place = ctx.stations.find(invoices.station_queries(text + again))
         if place:
             location = place["query"]
             location_note = (f"From the receipt's address{'' if place['exact'] else ' (the street, not the exact spot)'}. "

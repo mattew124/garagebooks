@@ -1013,28 +1013,6 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None, fue
     return out
 
 
-# What a second reading may fill in. Litres and price are handled together, below.
-_GAPS = ("date", "category", "vendor", "amount", "odometer_km", "fuel_grade")
-
-
-def has_gaps(guess, fuel_category):
-    """Is a proposal short of a required field, or of a fuel receipt's litres?"""
-    return bool(guess["missing"]) or (guess["category"] == fuel_category and guess["litres"] is None)
-
-
-def fill_gaps(guess, other):
-    """`guess` with what it left blank taken from `other`, a second reading of the same document. Nothing `guess`
-    has is replaced, and the pump's figures and the time come only with a total and a date that agree."""
-    out = dict(guess)
-    out.update({f: other[f] for f in _GAPS if out[f] in (None, "")})
-    if out["litres"] is None and other["amount"] == out["amount"]:
-        out.update(litres=other["litres"], unit_price=other["unit_price"])
-    if out["time"] is None and other["date"] == out["date"]:
-        out["time"] = other["time"]
-    out["missing"] = [f for f in ("date", "category", "amount") if out[f] is None]
-    return out
-
-
 # ---- refunds (an email or credit note that gives money back) ---------------------
 
 # In a subject line: the email is about money coming back. "refund policy" is about something else.

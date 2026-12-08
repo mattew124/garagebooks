@@ -150,7 +150,6 @@ with the button or dropped on the box. On a phone or tablet, **Take a photo** op
 photo upright, cuts away the table around the paper, straightens it, and makes a one-page PDF, so the invoice is saved
 in your OneDrive or invoice folder as a PDF, named like any other. The form shows that page before you save. If part
 of the invoice is missing or it is turned wrongly, tick **Keep the photo as taken**. The photo itself isn't kept.
-If the tidied page can't be read in full, the app also reads the photo as taken to fill in what is missing.
 A sheet photographed at a slant is squared up. This and the cropping need a darker background than the paper, with all
 four corners in the picture and nothing over the edges. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
 slip) are read the same way: the sale's own date, never an expiry or a next-service date, and the amount paid,

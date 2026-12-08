@@ -165,23 +165,3 @@ def test_a_shape_that_is_not_four_sided_is_not_warped():
     photo = on_table()
     ImageDraw.Draw(photo).ellipse((750, 550, 1100, 1000), fill="white")
     assert pagetidy.paper_corners(photo) is None
-
-
-WHOLE = "EXAMPLE FUEL\nDate: 05/01/2026\nPUMP 1\nUnleaded 91\n40.00 L @ $2.000/L\nTOTAL $80.00\n"
-
-
-@pytest.mark.parametrize(("cut", "as_taken", "amount", "litres", "reads"), [
-    pytest.param("EXAMPLE FUEL\nPUMP 1\nUnleaded 91\n", WHOLE, "80.00", "40.00", 2, id="gaps-filled"),
-    pytest.param("EXAMPLE FUEL\nPUMP 1\nUnleaded 91\nTOTAL $90.00\n", WHOLE, "90.00", None, 2, id="totals-disagree"),
-    pytest.param(WHOLE, "TOTAL $11.00\n", "80.00", "40.00", 1, id="nothing-missing"),
-])
-def test_prefill_reads_the_photo_as_taken_for_what_the_cut_page_lost(client, monkeypatch, cut, as_taken,
-                                                                     amount, litres, reads):
-    data = jpeg(on_table())
-    seen = []
-    monkeypatch.setattr(invoices, "extract_text", lambda pdf: seen.append(pdf) or (as_taken if data in pdf else cut))
-    monkeypatch.setattr(invoices, "reread_fuel", lambda pdf, text: "")
-    monkeypatch.setattr(invoices, "preview", lambda pdf: b"JPEG")
-    got = client.post("/api/prefill", data={"invoice_file": (io.BytesIO(data), "a.jpg")}, headers=ORIGIN).get_json()
-    assert (got["amount"], got["litres"], len(seen)) == (amount, litres, reads)
-    assert data not in seen[0]
