@@ -39,7 +39,7 @@ class Sender:
         if self.fail:
             raise self.fail
         self.sent.append({"url": url, "fmt": fmt, "title": title, "message": message, "tags": tuple(tags),
-                          "priority": priority, "token": token})
+                          "priority": priority, "token": token, "link": link})
 
     def titles(self):
         return [s["title"] for s in self.sent]

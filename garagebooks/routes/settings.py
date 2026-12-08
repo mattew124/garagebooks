@@ -259,10 +259,12 @@ def _publish(ctx, title, message, done):
     with ctx.connect() as conn:
         address, fmt = db.get_notify(conn)
         stored = db.get_notify_token(conn)
+        app_url = db.get_settings(conn)["app_url"]
     if not address:
         return {"ok": False, "text": "Save an address first: there is nowhere to send it yet."}
     try:
         ctx.send_notice(address, fmt, title, message, tags=("white_check_mark",), priority="default",
+                        link=notices.link_to(app_url, ("Open GarageBooks", "/settings/notifications")),
                         token=notify.open_token(ctx.secret_box, stored))
     except jobs.JobError as exc:
         return {"ok": False, "text": str(exc)}
