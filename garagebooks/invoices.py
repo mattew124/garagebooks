@@ -84,28 +84,32 @@ def extract_text(pdf):
                 method = "none"
                 log.warning("extract: no text layer and OCR isn't installed (pdftoppm, tesseract)")
     log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d%s", method, len(text.strip()), ocr_pages,
-              len(pdf), timer.ms, _keep_for_debug(pdf))
+              len(pdf), timer.ms, _kept(keep_for_debug(pdf, ".pdf")))
     return text
 
 
-def _keep_for_debug(pdf):
-    """At debug, keep `pdf` in DEBUG_KEEP_DIR (named by its hash, so one document is kept once) and return
-    ' kept=<path>' for the log line; '' otherwise. A failure here never breaks the read."""
+def _kept(path):
+    return f" kept={path}" if path else ""
+
+
+def keep_for_debug(data, suffix):
+    """At debug, keep `data` in DEBUG_KEEP_DIR as <hash><suffix> (so one document is kept once) and return its path;
+    None otherwise. A failure here never breaks the read."""
     if not log.isEnabledFor(logging.DEBUG):
-        return ""
+        return None
     try:
         DEBUG_KEEP_DIR.mkdir(mode=0o700, exist_ok=True)
-        kept = DEBUG_KEEP_DIR / f"{docinfo.sha12(pdf)}.pdf"
+        kept = DEBUG_KEEP_DIR / f"{docinfo.sha12(data)}{suffix}"
         if not kept.exists():
-            kept.write_bytes(pdf)
+            kept.write_bytes(data)
         now = time.time_ns()
         os.utime(kept, ns=(now, now))    # newest last, whatever the clock's granularity
-        for old in sorted(DEBUG_KEEP_DIR.glob("*.pdf"), key=lambda p: p.stat().st_mtime_ns)[:-DEBUG_KEEP_MAX]:
+        for old in sorted(DEBUG_KEEP_DIR.iterdir(), key=lambda p: p.stat().st_mtime_ns)[:-DEBUG_KEEP_MAX]:
             old.unlink()
-        return f" kept={kept}"
+        return kept
     except OSError as exc:
-        log.debug("extract: couldn't keep the document for debugging: %s", exc)
-        return ""
+        log.debug("couldn't keep a document for debugging: %s", exc)
+        return None
 
 
 def _ocr_pages(path):
