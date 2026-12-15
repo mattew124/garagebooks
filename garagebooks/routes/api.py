@@ -12,6 +12,8 @@ from .expenses import dup_view
 from .stores import store_for
 from .common import today_here
 
+PHOTO_SUFFIX = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "heic": ".heic"}   # the debug copy of a photo
+
 routes = Routes()
 
 
@@ -70,6 +72,14 @@ def api_reminder_last(ctx):
                    km=None if row["odometer_km"] is None else float(row["odometer_km"]))
 
 
+def keep_photo_as_taken(ctx, data):
+    """At debug, keep a photo as it was sent (not the PDF made from it), so a crop or straightening that went wrong
+    can be reproduced."""
+    kind = images.kind_of(data)
+    if kind and (kept := invoices.keep_for_debug(data, PHOTO_SUFFIX[kind])):
+        ctx.log.debug("prefill original kept=%s", kept)
+
+
 @routes.post("/api/prefill")
 def api_prefill(ctx):
     """Read an invoice (a PDF, or a photo of one) and propose the form's fields, for the Add page: the one just chosen
@@ -89,6 +99,7 @@ def api_prefill(ctx):
     try:
         # A chosen file may be a photo; one already in a storage is a PDF, or it wouldn't be there.
         if upload:
+            keep_photo_as_taken(ctx, data)
             pdf = validation.parse_invoice_upload(filename, data, tidy=not request.form.get("photo_as_taken"))
         else:
             pdf = validation.parse_invoice_pdf(filename, data)
