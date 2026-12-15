@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - runs poppler and tesseract, list arguments only
 import tempfile
+import time
 import calendar
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from . import docinfo
 from .docinfo import Timer
 import contextlib
 
@@ -30,6 +32,10 @@ OCR_TIMEOUT = 120
 OCR_MAX_PAGES = 3
 # Fewer characters than this per document means a scan with no text layer.
 MIN_TEXT_CHARS = 40
+# At LOG_LEVEL=debug the document each read was made from is kept here, in memory (tmpfs: gone when the container
+# restarts), newest DEBUG_KEEP_MAX only, so a read that found nothing can be reproduced.
+DEBUG_KEEP_DIR = Path("/dev/shm/garagebooks-debug")  # nosec B108 - the container's one writable in-memory place
+DEBUG_KEEP_MAX = 20
 
 # A label must be confirmed by the owner this many times before it is trusted.
 LEARN_AFTER = 2
@@ -77,9 +83,29 @@ def extract_text(pdf):
             else:
                 method = "none"
                 log.warning("extract: no text layer and OCR isn't installed (pdftoppm, tesseract)")
-    log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d", method, len(text.strip()), ocr_pages,
-              len(pdf), timer.ms)
+    log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d%s", method, len(text.strip()), ocr_pages,
+              len(pdf), timer.ms, _keep_for_debug(pdf))
     return text
+
+
+def _keep_for_debug(pdf):
+    """At debug, keep `pdf` in DEBUG_KEEP_DIR (named by its hash, so one document is kept once) and return
+    ' kept=<path>' for the log line; '' otherwise. A failure here never breaks the read."""
+    if not log.isEnabledFor(logging.DEBUG):
+        return ""
+    try:
+        DEBUG_KEEP_DIR.mkdir(mode=0o700, exist_ok=True)
+        kept = DEBUG_KEEP_DIR / f"{docinfo.sha12(pdf)}.pdf"
+        if not kept.exists():
+            kept.write_bytes(pdf)
+        now = time.time_ns()
+        os.utime(kept, ns=(now, now))    # newest last, whatever the clock's granularity
+        for old in sorted(DEBUG_KEEP_DIR.glob("*.pdf"), key=lambda p: p.stat().st_mtime_ns)[:-DEBUG_KEEP_MAX]:
+            old.unlink()
+        return f" kept={kept}"
+    except OSError as exc:
+        log.debug("extract: couldn't keep the document for debugging: %s", exc)
+        return ""
 
 
 def _ocr_pages(path):
