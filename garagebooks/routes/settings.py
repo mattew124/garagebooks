@@ -158,13 +158,21 @@ def ai_card(ctx, saved, errors=None, sent=None, test=None):
     shown = sent or saved
     return {"available": ctx.secret_box is not None, "providers": llm.PROVIDERS, "default_model": llm.DEFAULT_MODEL,
             "provider": shown.get("provider") or "", "model": shown.get("model") or llm.DEFAULT_MODEL,
+            "image": bool(shown.get("image")), "daily_limit": shown.get("daily_limit") or 20,
             "has_key": bool(saved["api_key"]), "errors": errors or {}, "test": test}
 
 
 @routes.post("/settings/ai")
 def ai_save(ctx):
     """Save the AI card. A blank API key keeps the saved one; the Remove box clears it (and turns reading off)."""
-    errors, sent = {}, {"provider": request.form.get("llm_provider", ""), "model": request.form.get("llm_model", "")}
+    errors, sent = {}, {"provider": request.form.get("llm_provider", ""), "model": request.form.get("llm_model", ""),
+                        "image": bool(request.form.get("llm_image")), "daily_limit": request.form.get("llm_daily_limit")}
+    try:
+        with ctx.connect() as conn:
+            kept = db.get_llm(conn)["daily_limit"]
+        daily_limit = kept if sent["daily_limit"] is None else llm.parse_daily_limit(sent["daily_limit"])
+    except ValueError as exc:
+        daily_limit, errors["llm_daily_limit"] = None, str(exc)
     try:
         provider = llm.parse_provider(sent["provider"])
     except ValueError as exc:
@@ -185,7 +193,7 @@ def ai_save(ctx):
             errors["llm_api_key"] = "Paste the provider's API key."
         if errors:
             return render_ai(ctx, errors=errors, sent=sent)
-        db.save_llm(conn, None if clear else provider, model, key)
+        db.save_llm(conn, None if clear else provider, model, key, sent["image"], daily_limit)
     ctx.log.info("AI reading saved: %s", f"on ({provider}, {model or llm.DEFAULT_MODEL})" if provider and not clear else "off")
     return redirect(url_for("settings_ai", msg="ai_saved"), 303)
 

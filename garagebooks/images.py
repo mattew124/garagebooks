@@ -22,6 +22,8 @@ _PILLOW_FORMAT = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "heic": "HEIF"}
 _ORIENTATION = 0x0112
 A4_LONG_SIDE_IN = 11.69
 JPEG_QUALITY = 90
+READING_SIDE = 1600         # the longest side of a photo sent to an AI to read: legible, and few tokens
+READING_QUALITY = 85
 
 
 class ImageRefused(ValueError):
@@ -68,6 +70,26 @@ def to_pdf(data, tidy=True):
         return img2pdf.convert(embedded, layout_fun=layout)
     except (img2pdf.ImageOpenError, ValueError):
         raise ImageRefused("That photo couldn't be read. Choose it again, or save it as a PDF.") from None
+
+
+def for_reading(data):
+    """-> the photo as a JPEG for an AI to read: upright as the camera says, on white, and no longer than
+    READING_SIDE on its longest side (never enlarged). Raises ImageRefused."""
+    kind = kind_of(data)
+    if kind is None:
+        raise ImageRefused("That isn't a photo.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data), formats=[_PILLOW_FORMAT[kind]]) as picture:
+                picture.load()
+                upright = _on_white(ImageOps.exif_transpose(picture))
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning, UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        raise ImageRefused("That photo couldn't be read.") from None
+    upright.thumbnail((READING_SIDE, READING_SIDE))
+    out = io.BytesIO()
+    upright.save(out, "JPEG", quality=READING_QUALITY)
+    return out.getvalue()
 
 
 def _size(picture):

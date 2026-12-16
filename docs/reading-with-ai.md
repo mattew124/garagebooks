@@ -6,7 +6,8 @@ can ask an LLM for just those fields. It is off unless you turn it on, and today
 
 ## What is sent, and what is believed
 
-- **Only the text read from the document**, never the file or the photo, and only for the fields still blank.
+- **Only the text read from the document**, and only for the fields still blank. The file or photo itself is sent only
+  if you tick the photo option (see below).
 - **Taken out first:** lines with card, terminal and approval codes (ARQC, AID, TID, MID, RRN, approval code and
   the like), masked card numbers, any run of nine or more digits (card, account, phone and ABN numbers), long codes
   and email addresses.
@@ -18,6 +19,21 @@ can ask an LLM for just those fields. It is off unless you turn it on, and today
   those fields are outlined until you edit them. Check them before saving.
 
 Importing from storage or Outlook doesn't use it yet.
+
+## A photo the text can't be read from
+
+A small or blurred photo, such as one from an older phone, can leave OCR with nothing to read. Tick **Also send a photo
+when its text can't be read** and, for a photo whose amount the rules and the text both missed, GarageBooks sends the
+photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPEG) and asks for the blank fields.
+
+- **Off by default.** A picture can't have card or account numbers taken out of it the way text can, so this is your
+  choice to make.
+- **Once per photo.** Choosing the same photo again, or switching **Use the photo as taken** on or off, reuses the
+  first answer and sends nothing.
+- **Checked as far as a photo allows.** The printed-figure check needs text, so it is skipped; the other checks
+  (litres times price must equal the amount, a date not in the future, a category of yours) still apply, and every
+  field it fills is outlined for you to check.
+- **A photo is never sent** when the rules read the amount, or for a PDF.
 
 ## Turning it on
 
@@ -32,12 +48,20 @@ Importing from storage or Outlook doesn't use it yet.
 
 <!-- screenshot: settings-ai - The Settings page's Reading documents with AI card, turned on, after a test -->
 
+## Staying inside a free tier
+
+Every request to Gemini, text or photo, counts against **Most requests a day** (20 unless you change it, 1 to 1000).
+Once it is reached nothing more is sent until the next day, and the box under the file says so. After Google answers
+that its own quota is used up, nothing is sent for about 15 minutes. Google's free limits vary by model and change,
+so set the number to fit what Google AI Studio shows for your key.
+
 ## Privacy and cost
 
 On Gemini's **free tier**, Google may use what is sent to improve its products, and people may read it
 ([Gemini API terms](https://ai.google.dev/gemini-api/terms)). A key from a Google Cloud project with billing turned on
 is not used that way. The redaction above is there for either. A receipt's text is a few hundred tokens, so paid use
-costs a fraction of a cent per document, and the free tier's few requests a minute are plenty for the Add page.
+costs a fraction of a cent per document, and the free tier's few requests a minute are plenty for the Add page. A photo costs about
+1,400 tokens.
 
 When Gemini refuses (a wrong key, the quota used up, the model unknown) or can't be reached, the form keeps what the
 rules read and the box says why. The app's log notes each request's fields and time, never the text or the key.

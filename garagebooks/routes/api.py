@@ -120,7 +120,7 @@ def api_prefill(ctx):
     guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,
                              fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
                              fuel_text=again)
-    ai = ask_ai(ctx, text + again, guess, categories)
+    ai = ask_ai(ctx, text + again, guess, categories, photo=data if upload and images.kind_of(data) else None)
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
@@ -170,29 +170,43 @@ _AI_ALWAYS = ("date", "amount", "vendor", "category")
 _AI_FUEL = ("time", "litres", "unit_price")
 
 
-def ask_ai(ctx, text, guess, categories):
+def ask_ai(ctx, text, guess, categories, photo=None):
     """Fill what the rules left blank in `guess` from the LLM set up in Settings, believing only what llm.checked
-    does. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
+    does. `photo` is the upload as taken, when it is a photo: it is sent only when Settings allows it and the text
+    couldn't give the amount, because a photo is the costly, private way to ask. Every request counts against the
+    daily limit. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
     done = {"fields": [], "by": None, "note": None}
     with ctx.connect() as conn:
-        reader = llm.reader(db.get_llm(conn), ctx.secret_box, ctx.llm_transport)
+        settings = db.get_llm(conn)
+        reader = llm.reader(settings, ctx.secret_box, ctx.llm_transport)
+    use_photo = bool(photo) and settings["image"] and guess["amount"] is None
     fuel_names = {c["name"] for c in categories if c["has_litres"]}
     wanted = [f for f in _AI_ALWAYS if guess[f] is None]
     if guess["category"] is None or guess["category"] in fuel_names:
         wanted += [f for f in _AI_FUEL if guess[f] is None]
-    if reader is None or not wanted or not text.strip():
+    if reader is None or not wanted or not (text.strip() or use_photo):
         return done
     wanted += ["odometer_km"] if guess["odometer_km"] is None else []
+    names = [c["name"] for c in categories]
+    with ctx.connect() as conn:
+        allowed = db.take_llm_request(conn, today_here(ctx), settings["daily_limit"])
+    if not allowed:
+        return {**done, "note": f"Not asked: today's limit of {settings['daily_limit']} requests to {reader.name} is used. "
+                                "Change it under Settings, Reading with AI."}
     timer = docinfo.Timer()
     try:
-        found = llm.checked(reader.read(text, wanted, [c["name"] for c in categories]), text,
-                            [c["name"] for c in categories], today_here(ctx), guess["amount"])
-    except llm.LlmError as exc:
+        if use_photo:
+            found = llm.checked(reader.read_photo(images.for_reading(photo), wanted, names), None, names,
+                                today_here(ctx), guess["amount"])
+        else:
+            found = llm.checked(reader.read(text, wanted, names), text, names, today_here(ctx), guess["amount"])
+    except (llm.LlmError, images.ImageRefused) as exc:
         ctx.log.warning("prefill ai=%s failed: %s", reader.name, exc)
         return {**done, "note": f"{reader.name} couldn't help: {exc}."}
     for field, value in found.items():
         guess[field] = str(int(value)) if field == "odometer_km" else value
-    ctx.log.info("prefill ai=%s asked=%s filled=%s ms=%d", reader.name, ",".join(wanted), ",".join(found), timer.ms)
+    ctx.log.info("prefill ai=%s photo=%d asked=%s filled=%s ms=%d", reader.name, use_photo,
+                 ",".join(wanted), ",".join(found), timer.ms)
     return {**done, "by": reader.name, "fields": ["category_id" if f == "category" else f for f in found]}
 
 

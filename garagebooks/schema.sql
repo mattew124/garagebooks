@@ -1829,3 +1829,16 @@ END $fn$;
 CREATE TABLE IF NOT EXISTS garagebooks.mail_folder (LIKE garagebooks.drive_item INCLUDING ALL);
 CREATE TABLE IF NOT EXISTS garagebooks.mail_folder_sync (LIKE garagebooks.drive_sync INCLUDING ALL);
 ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_signed_in_at timestamptz;
+
+-- Reading a photo with the LLM when the text read from it gave no amount (Settings, off unless ticked), and a limit on
+-- what is asked, because the free tiers allow few requests a day.
+--   llm_image        also send the photo itself (card numbers can't be taken out of a picture)
+--   llm_daily_limit  the most requests the app sends the provider in a day, text and photo together
+--   llm_use          how many it has sent each day
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_image boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_daily_limit integer NOT NULL DEFAULT 20
+    CHECK (llm_daily_limit BETWEEN 1 AND 1000);
+CREATE TABLE IF NOT EXISTS garagebooks.llm_use (
+    day      date PRIMARY KEY,
+    requests integer NOT NULL DEFAULT 0
+);

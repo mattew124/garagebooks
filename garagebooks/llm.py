@@ -6,9 +6,12 @@ believed where `checked` finds it plausible: a figure must be printed in the tex
 to the amount, a date can't be in the future, a category must be one the owner has.
 """
 
+import base64
 import contextlib
+import hashlib
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -35,6 +38,13 @@ FIELDS = {
     "unit_price": "the fuel's price per litre in dollars, as a number",
     "odometer_km": "the car's odometer in kilometres, as a whole number",
 }
+
+
+# Google's free tiers allow few requests, so a photo is asked about once, and after "quota used up" nothing is sent for a while.
+PAUSE_SECONDS = 900
+PAUSED = {}              # provider name -> time.monotonic() until which it isn't asked
+PHOTO_ANSWERS = {}       # (hash of the photo, fields asked) -> the answer as given, newest last
+PHOTO_ANSWERS_KEPT = 32
 
 
 class LlmError(Exception):
@@ -74,6 +84,16 @@ def question(text, wanted, categories):
             "out: give only what is printed.\n\n----- document text -----\n" + redact(text))
 
 
+def photo_question(wanted, categories):
+    """The prompt for a photo: the wanted fields and how to give them. The picture is not redacted, so only what the
+    receipt is for is asked."""
+    asked = "\n".join(f'- "{f}": ' + FIELDS[f].format(categories="; ".join(categories)) for f in wanted)
+    return ("You read Australian receipts and invoices for a car's expense log. The attached photo is of one; it may be "
+            "small, blurred or at an angle.\nAnswer with one JSON object holding only these keys:\n" + asked + "\n"
+            "Give each value as a string, or null when the photo doesn't show it. Never guess, and never work a figure "
+            "out: give only what is printed.")
+
+
 # ---- asking Gemini ---------------------------------------------------------------------------------------------
 
 def http(method, url, data=None, headers=None, timeout=TIMEOUT):
@@ -108,11 +128,16 @@ class Gemini:
         self.api_key, self.model, self.transport = api_key, model or DEFAULT_MODEL, transport or http
 
     def _call(self, method, path, body=None):
+        if PAUSED.get(self.name, 0) > time.monotonic():
+            minutes = max(1, round((PAUSED[self.name] - time.monotonic()) / 60))
+            raise LlmError(f"Gemini's quota was used up a moment ago, so nothing is sent for about {minutes} more minutes")
         headers = {"x-goog-api-key": self.api_key}        # in a header, so it is never in an address or a log line
         if body is not None:
             headers["Content-Type"] = "application/json"
         status, got = self.transport(method, API + path, json.dumps(body).encode() if body is not None else None,
                                      headers, TIMEOUT)
+        if status == 429:
+            PAUSED[self.name] = time.monotonic() + PAUSE_SECONDS
         if status != 200:
             said = got.get("error", {}).get("message", "") if isinstance(got, dict) else ""
             if status == 400 and "api key" not in said.lower():
@@ -122,7 +147,23 @@ class Gemini:
 
     def read(self, text, wanted, categories):
         """-> {field: the answer as given}, for the `wanted` fields of FIELDS. Raises LlmError."""
-        body = {"contents": [{"role": "user", "parts": [{"text": question(text, wanted, categories)}]}],
+        return self._ask([{"text": question(text, wanted, categories)}], wanted)
+
+    def read_photo(self, jpeg, wanted, categories):
+        """-> {field: the answer as given}, read from a JPEG of the document. The same photo is asked about once: a second
+        time the first answer is given. Raises LlmError."""
+        key = (hashlib.sha256(jpeg).hexdigest(), tuple(wanted))
+        if key in PHOTO_ANSWERS:
+            return PHOTO_ANSWERS[key]
+        found = self._ask([{"text": photo_question(wanted, categories)},
+                           {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}], wanted)
+        PHOTO_ANSWERS[key] = found
+        while len(PHOTO_ANSWERS) > PHOTO_ANSWERS_KEPT:
+            del PHOTO_ANSWERS[next(iter(PHOTO_ANSWERS))]
+        return found
+
+    def _ask(self, parts, wanted):
+        body = {"contents": [{"role": "user", "parts": parts}],
                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}
         got = self._call("POST", f"/models/{self.model}:generateContent", body)
         try:
@@ -203,8 +244,10 @@ def _vendor(value):
 def checked(found, text, categories, today, amount=None):
     """The answers in `found` that are plausible for this document's `text`, as the form's values: a figure only if
     it is printed in the text, litres and price only if they multiply out to the amount (the one found, else the
-    `amount` the rules read). Anything else is dropped."""
-    printed = _printed(text)
+    `amount` the rules read). Anything else is dropped. With no `text` (the answer was read from a photo, whose text
+    couldn't be) a figure can't be looked up, so those checks that need no text still apply and the form marks the
+    fields for review."""
+    printed = None if text is None else _printed(text)
     by_lower = {c.lower(): c for c in categories}
     out = {}
     for field, value in found.items():
@@ -214,7 +257,7 @@ def checked(found, text, categories, today, amount=None):
             places = {"amount": 2, "litres": 2, "unit_price": 3, "odometer_km": 0}[field]
             figure = _number(value, places)
             limit = {"amount": MAX_AMOUNT, "odometer_km": Decimal(MAX_ODOMETER)}.get(field, Decimal(1000))
-            if figure is not None and figure <= limit and figure in printed:
+            if figure is not None and figure <= limit and (printed is None or figure in printed):
                 out[field] = figure
         elif field == "date":
             out[field] = _date(value, today)
@@ -246,6 +289,20 @@ def parse_provider(raw):
     if raw and raw not in PROVIDERS:
         raise ValueError("Choose a provider from the list, or Off.")
     return raw or None
+
+
+DAILY_LIMITS = (1, 1000)
+
+
+def parse_daily_limit(value):
+    """-> the most requests a day to ask of the provider, as a whole number from 1 to 1000. Raises ValueError."""
+    try:
+        limit = int(str(value).strip())
+    except ValueError:
+        limit = 0
+    if not DAILY_LIMITS[0] <= limit <= DAILY_LIMITS[1]:
+        raise ValueError(f"The daily limit is a whole number of requests from {DAILY_LIMITS[0]} to {DAILY_LIMITS[1]}")
+    return limit
 
 
 def parse_model(raw):
