@@ -35,7 +35,7 @@ code { font-size: .9em; }
 
 /* ---- header and footer ---- */
 header { background: var(--header); border-bottom: 1px solid var(--line); }
-.bar { max-width: 66rem; margin: 0 auto; padding: .6rem 1.25rem; display: flex; align-items: center; gap: .5rem 1.25rem; flex-wrap: wrap; }
+.bar { max-width: none; margin: 0 auto; padding: .6rem 1.25rem; display: flex; align-items: center; gap: .5rem 1.25rem; flex-wrap: wrap; }
 .brand { display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.1rem;
   color: inherit; letter-spacing: -.01em; }
 .brand:hover { text-decoration: none; }
@@ -81,8 +81,9 @@ header .add { white-space: nowrap; }
   .menu-toggle span::before { top: -.35rem; }
   .menu-toggle span::after { top: .35rem; }
 }
-main { max-width: 66rem; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; }
+main { max-width: none; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; }
 main.narrow { max-width: 42rem; }
+main.settings { max-width: 66rem; }
 /* The settings area: the sidebar on the left, the page beside it. On a phone the sidebar sits on top, folded
    behind a button (without JavaScript it is simply listed). */
 main.settings { display: grid; grid-template-columns: 14rem minmax(0, 42rem); gap: 2rem; align-items: start; }
@@ -98,7 +99,7 @@ main.settings { display: grid; grid-template-columns: 14rem minmax(0, 42rem); ga
   html.js .settings-side:not(.open) .settings-nav { display: none; }
 }
 @media (max-width: 40rem) { main { padding: 1rem 1rem 1.5rem; } }
-footer { max-width: 66rem; margin: 0 auto; padding: 1rem 1.25rem 2rem; display: flex; flex-wrap: wrap;
+footer { max-width: none; margin: 0 auto; padding: 1rem 1.25rem 2rem; display: flex; flex-wrap: wrap;
   gap: .3rem 1.25rem; font-size: .875rem; color: var(--muted); }
 footer a.update { font-weight: 600; }
 
