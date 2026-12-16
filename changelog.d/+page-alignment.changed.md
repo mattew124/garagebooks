@@ -1,0 +1,1 @@
+Cars, History, Reminders, forms and the settings pages now start at the same left edge as the header and footer on a wide screen, instead of floating in the middle. Each keeps its own readable column width.

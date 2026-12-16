@@ -82,8 +82,10 @@ header .add { white-space: nowrap; }
   .menu-toggle span::after { top: .35rem; }
 }
 main { max-width: none; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; }
-main.narrow { max-width: 42rem; }
-main.settings { max-width: 66rem; }
+/* Every page starts at the header's left edge. A reading or form page is a column of its own width, kept to the
+   left rather than centred, so a heading never sits under a different part of the header from page to page. */
+main.narrow { max-width: 42rem; margin-left: 0; margin-right: auto; }
+main.settings { max-width: 66rem; margin-left: 0; margin-right: auto; }
 /* The settings area: the sidebar on the left, the page beside it. On a phone the sidebar sits on top, folded
    behind a button (without JavaScript it is simply listed). */
 main.settings { display: grid; grid-template-columns: 14rem minmax(0, 42rem); gap: 2rem; align-items: start; }
