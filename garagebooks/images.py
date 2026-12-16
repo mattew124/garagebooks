@@ -95,6 +95,8 @@ def _tidy(picture):
     """-> the page cut out, straightened and turned the right way, or None when it needs none of that."""
     page = _on_white(ImageOps.exif_transpose(picture))
     corners = pagetidy.paper_corners(page)
+    if corners and pagetidy.keystone(corners) < pagetidy.KEYSTONE:
+        corners = None      # a rectangle: cut to it and straighten by its text, don't warp its crooked edges
     if corners:
         page = pagetidy.flatten(page, corners)
 

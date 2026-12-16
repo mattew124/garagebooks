@@ -171,3 +171,9 @@ def test_saving_with_a_photo_stores_a_pdf(client, admin, root, make, name):
 def test_saving_with_a_pdf_still_works(client, admin, root):
     choose(client)
     assert upload(client, admin).status_code == 303 and len(files(root)) == 1
+
+
+def test_prefill_with_no_file_says_the_upload_didnt_arrive(client):
+    """A phone's upload that stalls reaches the app as a form with no file in it: say that, not "choose a file"."""
+    resp = client.post("/api/prefill", data={"photo_as_taken": "1"}, headers=ORIGIN)
+    assert resp.status_code == 400 and "didn't arrive" in resp.get_json()["error"]

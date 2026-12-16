@@ -1,6 +1,7 @@
 """A photo of an invoice is tidied before it becomes the saved PDF: cut to the paper, straightened and turned
 the right way up. The pictures are drawn here: invented lines of text on a white sheet on a dark table."""
 import base64
+import math
 import io
 
 import pytest
@@ -165,3 +166,43 @@ def test_a_shape_that_is_not_four_sided_is_not_warped():
     photo = on_table()
     ImageDraw.Draw(photo).ellipse((750, 550, 1100, 1000), fill="white")
     assert pagetidy.paper_corners(photo) is None
+
+
+def cut_crooked(top_slant, bottom_slant, table=(1200, 1600)):
+    """A receipt whose top and bottom edges were torn off at a slant (degrees), though its sides are square and the
+    printed lines level: thin lines, so any tilt in them shows."""
+    photo = Image.new("RGB", table, (60, 45, 35))
+    draw = ImageDraw.Draw(photo)
+    left, right, top, bottom = 300, 900, 250, 1150
+    drop = lambda degrees: round((right - left) * math.tan(math.radians(degrees)))  # noqa: E731
+    draw.polygon([(left, top), (right, top + drop(top_slant)), (right, bottom + drop(bottom_slant)), (left, bottom)], fill="white")
+    for y in range(340, 1100, 30):
+        draw.rectangle((left + 60, y, right - 60, y + 3), fill="black")
+    return photo
+
+
+def line_centres(page, across):
+    """The rows (their centres) where a printed line crosses a narrow strip `across` (0-1) of the page's width. The
+    outer 5% is left out: a crooked edge leaves a sliver of the table there, which is no line."""
+    ink = page.point(lambda p: 255 if p < 100 else 0)
+    left = int(page.width * across)
+    strip = ink.crop((left, 0, left + max(2, page.width // 20), page.height)).resize((1, page.height), Image.Resampling.BOX)
+    rows = [y for y, v in enumerate(strip.tobytes()) if v > 60]
+    groups = [[rows[0]]]
+    for y in rows[1:]:
+        groups[-1].append(y) if y - groups[-1][-1] <= 3 else groups.append([y])
+    return [c for c in (sum(g) / len(g) for g in groups) if page.height * .05 < c < page.height * .95]
+
+
+@pytest.mark.parametrize(("top", "bottom"), [
+    pytest.param(1.5, 3.0, id="both-edges-slanted-differently"),
+    pytest.param(2.0, 0.0, id="only-the-top-slanted"),
+])
+def test_a_receipt_cut_crooked_keeps_its_printed_lines_level(top, bottom):
+    """The paper's torn edges are not the camera's angle: forcing them square would tilt the text. The first and the
+    last printed line must each sit at the same height on the left of the page as on the right."""
+    page = saved(images.to_pdf(jpeg(cut_crooked(top, bottom))))
+    on_left, on_right = line_centres(page, .25), line_centres(page, .70)
+    assert len(on_left) == len(on_right) > 10
+    for line in (0, -1):
+        assert abs(on_left[line] - on_right[line]) <= 1.5
