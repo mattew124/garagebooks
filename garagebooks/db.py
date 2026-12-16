@@ -321,15 +321,25 @@ def get_settings(conn):
 
 
 def get_llm(conn):
-    """The LLM that reads what the rules can't (Settings): {provider, model, api_key (encrypted)}, provider None = off."""
-    row = conn.execute("SELECT llm_provider AS provider, llm_model AS model, llm_api_key AS api_key "
-                       "FROM garagebooks.setting WHERE id = 1").fetchone()
-    return row or {"provider": None, "model": None, "api_key": None}
+    """The LLM that reads what the rules can't (Settings): {provider, model, api_key (encrypted), image, daily_limit},
+    provider None = off. `image`: the photo itself may be sent when its text gave no amount."""
+    row = conn.execute("SELECT llm_provider AS provider, llm_model AS model, llm_api_key AS api_key, "
+                       "llm_image AS image, llm_daily_limit AS daily_limit FROM garagebooks.setting WHERE id = 1").fetchone()
+    return row or {"provider": None, "model": None, "api_key": None, "image": False, "daily_limit": 20}
 
 
-def save_llm(conn, provider, model, api_key):
-    conn.execute("UPDATE garagebooks.setting SET llm_provider = %s, llm_model = %s, llm_api_key = %s WHERE id = 1",
-                 (provider, model, api_key))
+def save_llm(conn, provider, model, api_key, image=False, daily_limit=20):
+    conn.execute("UPDATE garagebooks.setting SET llm_provider = %s, llm_model = %s, llm_api_key = %s, llm_image = %s, "
+                 "llm_daily_limit = %s WHERE id = 1", (provider, model, api_key, image, daily_limit))
+
+
+def take_llm_request(conn, day, limit):
+    """Count one request to the LLM on `day`; False (and nothing counted) once `limit` have been sent that day."""
+    conn.execute("DELETE FROM garagebooks.llm_use WHERE day < %s", (day - timedelta(days=30),))
+    row = conn.execute("INSERT INTO garagebooks.llm_use (day, requests) VALUES (%s, 1) "
+                       "ON CONFLICT (day) DO UPDATE SET requests = garagebooks.llm_use.requests + 1 "
+                       "WHERE garagebooks.llm_use.requests < %s RETURNING requests", (day, limit)).fetchone()
+    return row is not None
 
 
 def get_claims_code(conn):

@@ -83,6 +83,15 @@ def no_map_portal_network(monkeypatch):
     monkeypatch.setattr(mapupdates, "http", refuse)
 
 
+@pytest.fixture(autouse=True)
+def llm_starts_fresh():
+    """The AI reader remembers a photo it was asked about and pauses after a quota refusal, in module state: a test
+    must not inherit either from another."""
+    from garagebooks import llm
+    llm.PAUSED.clear()
+    llm.PHOTO_ANSWERS.clear()
+
+
 def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("teslamate") and not TESLAMATE:
