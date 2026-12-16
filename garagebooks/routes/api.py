@@ -108,7 +108,7 @@ def api_prefill(ctx):
         return jsonify(error=str(exc)), 400
     if pdf is None:
         ctx.log.debug("prefill refused: no file sent")
-        return jsonify(error="Choose a PDF or a photo first."), 400
+        return jsonify(error="The file didn't arrive. Check the connection and choose it again."), 400
     with ctx.connect() as conn:
         categories = db.categories(conn)
         fuel_types = db.fuel_types(conn)

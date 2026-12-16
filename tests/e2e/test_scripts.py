@@ -452,3 +452,14 @@ def test_settings_lists_the_scheduled_jobs(page, demo, live_server):
     assert set(states) <= {"never", "ok", "failed", "running"}, states
     assert "every hour" in section.locator('li[data-job="teslamate"]').inner_text()
     assert section.locator("button, input, form").count() == 0
+
+
+def test_an_upload_that_fails_on_the_way_says_so(uploads, page, demo, live_server):
+    """A photo that never reaches the app (a dropped connection) is not "couldn't read the invoice": the hint says the
+    file didn't upload, so the person knows to choose it again."""
+    page.problems.expected.append("ERR_FAILED")
+    page.route("**/api/prefill", lambda route: route.abort())
+    page.goto(live_server + "/new")
+    page.set_input_files("#invoice-file", files=[{"name": "IMG_0003.jpg", "mimeType": "image/jpeg", "buffer": photo_bytes()}])
+    expect(page.locator("#prefill-hint")).to_contain_text("didn't upload")
+    expect(page.locator("#prefill-hint")).to_have_class(re.compile(r"\bfailed\b"))

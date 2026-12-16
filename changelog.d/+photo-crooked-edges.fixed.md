@@ -1,0 +1,1 @@
+**A receipt with crooked torn edges is no longer warped when a photo of it is tidied.** The edges of a receipt are rarely parallel to its printed lines, and squaring them up tilted the text. A sheet whose opposite edges are close to parallel is now only cut out and levelled by its text; a sheet photographed at a real slant is still squared up.

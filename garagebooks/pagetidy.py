@@ -10,6 +10,7 @@ MAX_SKEW = 10              # degrees
 MIN_SKEW = 0.75
 MARGIN = 0.005
 FOUR_SIDED = 0.95          # how much of the paper's outline its four corners must cover
+KEYSTONE = 4               # degrees: opposite edges closer to parallel than this are a rectangle, not a slanted view
 
 
 def paper_box(picture):
@@ -40,6 +41,19 @@ def paper_corners(picture):
     middle_x, middle_y = sum(x for x, _ in corners) / 4, sum(y for _, y in corners) / 4
     return [((x + (1 if x < middle_x else -1)) * scale_x, (y + (1 if y < middle_y else -1)) * scale_y)
             for x, y in corners]
+
+
+def keystone(corners):
+    """-> degrees by which the sheet's opposite edges lean apart (the larger of top against bottom, left against
+    right): about 0 for a rectangle however it is turned, large for a sheet photographed at a slant. A receipt's torn
+    or cut edges are slightly off parallel too, and squaring those up would tilt the printed lines."""
+    top_left, top_right, bottom_right, bottom_left = corners
+
+    def heading(start, end):
+        return math.degrees(math.atan2(end[1] - start[1], end[0] - start[0]))
+
+    return max(abs(heading(top_left, top_right) - heading(bottom_left, bottom_right)),
+               abs(heading(top_left, bottom_left) - heading(top_right, bottom_right)))
 
 
 def flatten(picture, corners):
