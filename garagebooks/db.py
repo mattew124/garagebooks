@@ -549,10 +549,14 @@ def add_fuel_type(conn, name):
 
 
 def rename_fuel_type(conn, type_id, name):
-    """Whether it was renamed: False for a type that doesn't exist or a name another type has (ignoring case)."""
-    if conn.execute("SELECT 1 FROM garagebooks.fuel_type WHERE lower(name) = lower(%s) AND id <> %s", (name, type_id)).fetchone():
+    """Whether it was renamed: False for a type that doesn't exist or a name another type has (ignoring case).
+    The unique index on lower(name) is the check: a lookup first would let two requests with the same name both
+    pass it, and the second would fail on the index."""
+    try:
+        with conn.transaction():
+            return conn.execute("UPDATE garagebooks.fuel_type SET name = %s WHERE id = %s", (name, type_id)).rowcount == 1
+    except psycopg.errors.UniqueViolation:
         return False
-    return conn.execute("UPDATE garagebooks.fuel_type SET name = %s WHERE id = %s", (name, type_id)).rowcount == 1
 
 
 def delete_fuel_type(conn, type_id):
@@ -664,11 +668,12 @@ def add_category(conn, name):
     ).fetchone()
     if existing:
         return None
-    return conn.execute(
+    row = conn.execute(
         "INSERT INTO garagebooks.category (name, kind) VALUES (%s, 'running') "
         "ON CONFLICT (name) DO NOTHING RETURNING id",
         (name,),
-    ).fetchone()["id"]
+    ).fetchone()
+    return row["id"] if row else None      # no row: another request added the name since the check
 
 
 _SELECT = """
