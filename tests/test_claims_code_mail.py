@@ -8,11 +8,11 @@ from garagebooks import claims
 
 SINCE = "2026-12-04T01:00:00+00:00"
 # the sender of the provider's code emails: the name says it, the address is Microsoft's
-SMART_NAME = "Microsoft on behalf of Smartsalary & Smartleasing"
+SMART_NAME = "Microsoft on behalf of Smart"
 SMART_ADDRESS = "msonlineservicesteam@microsoftonline.com"
 
 
-SMART_SUBJECT = "Smartsalary & Smartleasing account email verification code"
+SMART_SUBJECT = "Smart account email verification code"
 
 
 def mail(mid, received, name="Example Provider", address="no-reply@provider.example", subject=""):
@@ -40,17 +40,17 @@ def test_matches_the_senders_name_too_and_ignores_case():
     assert claims.code_from_mail(msgs, SINCE, "example provider", reader({"m": "Code 000123"})) == ("m", "000123")
 
 
-def test_a_hint_matches_ignoring_spaces_so_smartsalary_finds_smart_salary():
+def test_a_hint_matches_ignoring_spaces_and_case():
     msgs = [mail("m", "2026-12-04T01:01:00Z", SMART_NAME, SMART_ADDRESS)]
-    assert claims.code_from_mail(msgs, SINCE, "smartsalary", reader({"m": "Code 111222"})) == ("m", "111222")
-    assert claims.code_from_mail(msgs, SINCE, "Smart Salary", reader({"m": "Code 111222"})) == ("m", "111222")
+    assert claims.code_from_mail(msgs, SINCE, "smart", reader({"m": "Code 111222"})) == ("m", "111222")
+    assert claims.code_from_mail(msgs, SINCE, "On Behalf Of SMART", reader({"m": "Code 111222"})) == ("m", "111222")
 
 
 def test_the_subject_counts_too_so_a_changed_sender_still_matches():
     msgs = [mail("m", "2026-12-04T01:01:00Z", "Some Other Sender", "noreply@elsewhere.example", SMART_SUBJECT)]
-    assert claims.code_from_mail(msgs, SINCE, "smartsalary", reader({"m": "Code 333444"})) == ("m", "333444")
+    assert claims.code_from_mail(msgs, SINCE, "smart", reader({"m": "Code 333444"})) == ("m", "333444")
     other = [mail("o", "2026-12-04T01:01:00Z", "A Friend", "f@example.com", "Lunch on Friday")]
-    assert claims.code_from_mail(other, SINCE, "smartsalary", reader({"o": "Code 333444"})) is None
+    assert claims.code_from_mail(other, SINCE, "smart", reader({"o": "Code 333444"})) is None
 
 
 def test_wants_exactly_one_six_digit_number():
@@ -136,10 +136,10 @@ def test_the_sign_in_card_offers_the_choice_and_shows_what_was_saved(app_for, ms
     assert 'name="channel"' in page and 'value="email" selected' in page and 'value="provider.example"' in page
 
 
-def test_the_word_box_starts_with_smartsalary_as_a_real_value_and_keeps_what_was_saved(app_for, ms, fake, monkeypatch):
+def test_the_word_box_starts_with_smart_as_a_real_value_and_keeps_what_was_saved(app_for, ms, fake, monkeypatch):
     client = sign_in_page(app_for, ms, fake, monkeypatch, channel="sms", mail_from="")
     page = client.get("/claims").data.decode()
-    assert 'name="mail_from"' in page and 'value="smartsalary"' in page, "a value you can edit, not a placeholder"
+    assert 'name="mail_from"' in page and 'value="smart"' in page, "a value you can edit, not a placeholder"
     client.post("/claims/signin", json={"channel": "email", "mail_from": "Example Words"}, headers=ORIGIN)
     assert 'value="Example Words"' in client.get("/claims").data.decode()
 
@@ -163,13 +163,24 @@ def test_the_status_check_reads_the_code_from_the_inbox_and_sends_it_once(app_fo
     assert sent_codes(fake) == ["123456"], "the same email's code is not sent twice"
 
 
-def test_a_blank_sender_means_smartsalary_and_only_that_email_counts(app_for, ms, fake, monkeypatch):
+def test_a_blank_sender_means_smart_and_only_that_email_counts(app_for, ms, fake, monkeypatch):
     client = sign_in_page(app_for, ms, fake, monkeypatch, mail_from="")
     ms.messages = [code_email("2026-12-04T01:00:20Z", address="no-reply@provider.example"),
                    dict(code_email("2026-12-04T01:00:30Z", text="Code 999888"), id="S1", subject=SMART_SUBJECT,
                         **{"from": {"emailAddress": {"name": SMART_NAME, "address": SMART_ADDRESS}}})]
     client.get("/claims/signin/status")
     assert sent_codes(fake) == ["999888"], "only the Smart Salary email counts, not the other sender's"
+
+
+def test_the_old_default_word_smartsalary_still_finds_the_providers_current_email(app_for, ms, fake, monkeypatch):
+    """2026-12-16: the saved word was 'smartsalary', but the email now reads 'Microsoft on behalf of Smart' /
+    'Smart account email verification code', so no code was ever found and the sign-in timed out."""
+    client = sign_in_page(app_for, ms, fake, monkeypatch, mail_from="smartsalary")
+    ms.messages = [dict(code_email("2026-12-04T01:00:30Z", text="Your code is 999888"), id="S1", subject=SMART_SUBJECT,
+                        **{"from": {"emailAddress": {"name": SMART_NAME, "address": SMART_ADDRESS}}})]
+    client.get("/claims/signin/status")
+    assert sent_codes(fake) == ["999888"]
+    assert 'value="smart"' in client.get("/claims").data.decode(), "the box shows the word that is really used"
 
 
 def test_nothing_is_read_when_the_choice_is_sms(app_for, ms, fake, monkeypatch):
