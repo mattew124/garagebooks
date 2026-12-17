@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from flask import redirect, request, url_for
 
-from .. import db, docinfo, storage, validation
+from .. import chargelink, db, docinfo, storage, validation
 from ..constants import LEARN_FIELDS
 from .expenses import category_wheels, powertrain_errors, ref_category_ids, save_services, wheels_from
 from .importing import CAR_KEYS, attach_rows, ctx_folder, import_row, keep_attachment, learn_from, new_car_spec, render_import
@@ -258,6 +258,7 @@ class Saver:
     def _insert(self, car_id, row, values, attachments):
         with self.ctx.connect() as conn:
             expense_id = db.insert_expense(conn, values)
+            chargelink.link(self.ctx, conn, expense_id)
             if self.kind == "mail":
                 db.record_mail_import(conn, car_id, row["url"], expense_id)
             save_services(conn, expense_id, values["category_id"], row["services"], row["item_wheels"])

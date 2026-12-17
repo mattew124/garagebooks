@@ -789,6 +789,12 @@ def insert_expense(conn, v):
     ).fetchone()["id"]
 
 
+def set_expense_charge(conn, expense_id, charge_id):
+    """Link an expense to TeslaMate's charge, only if it has no link yet. Nothing else about it changes."""
+    conn.execute("UPDATE garagebooks.expense SET teslamate_charge_id = %s WHERE id = %s AND teslamate_charge_id IS NULL",
+                 (charge_id, expense_id))
+
+
 def fuel_preview(conn, v, expense_id=None):
     """What a fill-up would show once saved: its row of garagebooks.fuel_fill (distance since the last fuel-up,
     L/100 km of the tank), worked out by saving it and undoing that. `v` is a parsed expense form; an

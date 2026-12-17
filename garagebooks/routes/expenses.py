@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
+from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_summary, local_day, or_404, today_here
@@ -433,6 +433,7 @@ def create(ctx):
     locate(ctx, values)
     with ctx.connect() as conn:
         expense_id = db.insert_expense(conn, values)
+        chargelink.link(ctx, conn, expense_id)
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
                       wheels_from(request.form.getlist, "service_item", request.form.getlist("service_item")))
     ctx.refresh_dashboard()
