@@ -22,7 +22,7 @@ from cryptography.fernet import InvalidToken
 from .validation import MAX_AMOUNT, MAX_ODOMETER
 
 API = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 PROVIDERS = {"gemini": "Google Gemini"}
 TIMEOUT = 30
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
@@ -309,5 +309,5 @@ def parse_model(raw):
     """A model name, or None for the default. Raises ValueError."""
     raw = (raw or "").strip()
     if raw and not MODEL_NAME.fullmatch(raw):
-        raise ValueError("A model name is letters, digits, dots, dashes and underscores, such as gemini-flash-latest.")
+        raise ValueError("A model name is letters, digits, dots, dashes and underscores, such as gemini-3.5-flash-lite.")
     return None if raw in ("", DEFAULT_MODEL) else raw
