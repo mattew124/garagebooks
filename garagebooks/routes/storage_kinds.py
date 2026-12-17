@@ -146,8 +146,15 @@ def import_start(ctx, kind, car_id):
     except storage.StorageError as exc:
         return render_storage(ctx, status=502, notice=exc.user_message)
     return render_import(ctx, store, car, rows, remaining=len(pending) - len(rows), skipped=skipped, status=200,
-                         notice=None if files else ("No emails found in that folder." if kind == "mail"
-                                                    else "No PDFs found in that folder."))
+                         notice=gone_notice(pending) or (None if files else ("No emails found in that folder." if kind == "mail"
+                                                                             else "No PDFs found in that folder.")))
+
+
+def gone_notice(pending):
+    """What the page says when it was opened for one new invoice (?found=) that is no longer waiting."""
+    if request.args.get("found", type=int) and not pending:
+        return "That invoice has already been imported or skipped, or is no longer in the folder."
+    return None
 
 
 @kinds.get("/{kind}/import/<int:car_id>/scan", endpoint="{kind}_import_scan")
@@ -171,7 +178,7 @@ def import_scan(ctx, kind, car_id):
     ctx.log.debug("import scan car=%d listed=%d already_imported=%d skipped=%d pending=%d", car_id, len(files),
               len(files) - len(pending) - skipped, skipped, len(pending))
     return jsonify(listed=len(files), already_imported=len(files) - len(pending) - skipped, skipped=skipped,
-                   remaining=0, files=[file_entry(f) for f in pending])
+                   remaining=0, files=[file_entry(f) for f in pending], notice=gone_notice(pending))
 
 
 @kinds.post("/{kind}/import/<int:car_id>/read", endpoint="{kind}_import_read")

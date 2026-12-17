@@ -5,7 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import psycopg
-from flask import (redirect, render_template, request,
+from flask import (abort, redirect, render_template, request,
                    url_for)
 
 from .. import db, docinfo, dupadvice, invoices, leaseform, onedrive, outlook, sources, storage, validation
@@ -21,6 +21,28 @@ routes = Routes()
 
 def register(app, ctx):
     routes.install(app, ctx)
+
+
+@routes.get("/new-invoices/<int:found_id>")
+def new_invoice(ctx, found_id):
+    """Accept, from a New invoice notice: the import page of the invoice's car, for that invoice alone."""
+    with ctx.connect() as conn:
+        found = db.found_invoice(conn, found_id)
+    if found is None:
+        abort(404)
+    return redirect(url_for(f"{found['kind']}_import", car_id=found["car_id"], found=found_id), 303)
+
+
+def only_found(ctx, car_id, kind):
+    """The link of the one invoice the import page was opened for (?found=, from a New invoice notice), or None."""
+    found_id = request.args.get("found", type=int)
+    if not found_id:
+        return None
+    with ctx.connect() as conn:
+        found = db.found_invoice(conn, found_id)
+    if found is None or found["car_id"] != car_id or found["kind"] != kind:
+        abort(404)
+    return found["ref"]
 
 
 NEW_CAR = {"id": 0, "name": "", "kind": "BEV", "make": None, "model": None, "teslamate_car_id": None}
@@ -151,6 +173,8 @@ def import_page(store, car, **page):
     reference (what the expense will store); `link` turns it into an address to open."""
     # For a car that doesn't exist yet, every request of the page carries the folder it was chosen for.
     link_args = {"folder": request.values.get("folder", "")} if car["id"] == 0 else {}
+    if request.args.get("found", type=int):      # opened for one new invoice: so are its scan and rows
+        link_args["found"] = request.args.get("found", type=int)
     return render_template("import.html", car=car, kind=store.kind, info=SOURCES[store.kind], link=store.link,
                            learn_after=invoices.LEARN_AFTER, link_args=link_args, kinds=db.CAR_KINDS, **page)
 
@@ -196,6 +220,9 @@ def pending_files(ctx, store, imp, car_id):
         skipped = db.skipped_import_urls(conn, car_id)
     left = [f for f in files if f["web_url"] not in known]
     pending = [f for f in left if f["web_url"] not in skipped]
+    only = only_found(ctx, car_id, store.kind)
+    if only is not None:
+        return files, [f for f in pending if f["web_url"] == only], 0
     return files, pending, len(left) - len(pending)
 
 

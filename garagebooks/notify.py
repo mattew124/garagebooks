@@ -31,6 +31,7 @@ TIMEOUT_SECONDS = 10
 READ_CAP = 1024              # of the answer: enough to finish the exchange, never kept or shown
 ATTEMPTS = 3                 # for a scheduled notice: a server restarting or a blip is tried again
 RETRY_SECONDS = 2
+MAX_ACTIONS = 3              # the most buttons ntfy shows on a notice
 # What a notice's level means to ntfy: (priority, tag).
 LEVELS = {"info": ("min", "white_check_mark"), "warn": ("default", "warning"), "error": ("high", "rotating_light")}
 
@@ -87,8 +88,13 @@ def open_token(box, stored):
     raise JobError("The saved access token can't be read: check GARAGEBOOKS_ENCRYPTION_KEY, or enter the token again.")
 
 
-def _request(url, fmt, title, message, tags, priority, token, link):
-    """-> (url, headers, body) for one notice."""
+def _action_address(address):
+    """A link fit for an ntfy action: a comma or semicolon would be read as the next part of the action."""
+    return _header_text(address).replace(",", "%2C").replace(";", "%3B")
+
+
+def _request(url, fmt, title, message, tags, priority, token, links):
+    """-> (url, headers, body) for one notice. `links` are (label, address): the first is also the tap-through."""
     try:
         parts = urlsplit(url or "")
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -101,8 +107,8 @@ def _request(url, fmt, title, message, tags, priority, token, link):
     except ValueError:
         raise JobError("The notification address is not a full http:// or https:// address.") from None
     if fmt == "json":
-        if link:
-            message = f"{message}\n{link[1]}"
+        if links:
+            message = "\n".join([message] + [address for _, address in links])
         headers["Content-Type"] = "application/json"
         return url, headers, json.dumps({"title": title, "message": message, "body": message}).encode()
     headers["Content-Type"] = "text/plain; charset=utf-8"
@@ -114,10 +120,10 @@ def _request(url, fmt, title, message, tags, priority, token, link):
     clean = [t for t in (_tag(t) for t in tags) if t]
     if clean:
         headers["Tags"] = ",".join(clean)
-    if link:       # a comma or semicolon would be read as the next part of the action
-        address = _header_text(link[1]).replace(",", "%2C").replace(";", "%3B")
-        headers["Click"] = address
-        headers["Actions"] = f"view, {link[0]}, {address}"
+    if links:
+        headers["Click"] = _action_address(links[0][1])
+        headers["Actions"] = "; ".join(f"view, {_header_text(label)}, {_action_address(address)}"
+                                       for label, address in links[:MAX_ACTIONS])
     return url, headers, message.encode()
 
 
@@ -130,13 +136,15 @@ def _failure(status):
     return f"The notification service answered HTTP {status}{hint}."
 
 
-def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None):
+def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None, more=()):
     """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests. Nothing
     answering, or a server error, is tried `attempts` times; a refusal is not.
-    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere.
+    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere. `more` are
+    further (label, address) links: more buttons in ntfy (three at most, as ntfy allows), more lines elsewhere.
     Raises jobs.JobError, in words for the owner, when it didn't arrive."""
     fetch = fetch or _post
-    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, link)
+    links = ([link] if link else []) + list(more)
+    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, links)
     host = host_of(url)
     for attempt in range(1, attempts + 1):
         try:

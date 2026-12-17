@@ -5,18 +5,23 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
+from . import ato, db, invoicewatch, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
 
 def sync_drive_listing(ctx, conn):
+    """Bring the listing up to date, then look in each car's OneDrive folder for new invoices (invoicewatch)."""
     if ctx.drive_folders is None or not ctx.drive_folders.connected(conn):
         return "no OneDrive connected"
     try:
-        return ctx.drive_folders.sync()
+        said = ctx.drive_folders.sync()
+        found = invoicewatch.look_in_onedrive(ctx, conn, store_for(ctx, "onedrive"))
     except (onedrive.OneDriveError, onedrive.NotConnected) as exc:
         raise jobs.JobError(exc.user_message) from None
+    except storage.StorageError as exc:
+        raise jobs.JobError(exc.user_message) from None
+    return f"{said}; {found} new invoice{'' if found == 1 else 's'} found" if found else said
 
 
 def run_notices(ctx, conn):
@@ -28,21 +33,20 @@ def run_notices(ctx, conn):
                        onedrive=ctx.drive is not None, signin_check=lambda: check_signin(ctx))
 
 
-def _count_waiting(ctx, conn, store, car_id, folder):
-    """-> (emails waiting in a car's mailbox folder, None) or (0, the reason it couldn't be read)."""
+def _count_waiting(ctx, conn, store, car_id, folder, budget):
+    """-> (emails waiting in a car's mailbox folder, None, how many new ones were read) or (0, the reason it couldn't
+    be read, 0). The new ones are noted for a notice (invoicewatch), `budget` of them read at most."""
     try:
         items = store.pdfs(folder["folder_id"])
     except onedrive.SignInExpired as exc:
         raise jobs.JobError(exc.user_message) from None
     except storage.StorageError as exc:
         ctx.log.warning("mail folder of car %d not looked in: %s", car_id, exc)
-        return 0, exc.user_message
-    known = db.known_invoices(conn, [f["web_url"] for f in items])
-    skipped = db.skipped_import_urls(conn, car_id)
-    waiting = [f for f in items if f["web_url"] not in known and f["web_url"] not in skipped]
+        return 0, exc.user_message, 0
+    waiting = invoicewatch.pending(conn, car_id, items)
     emails = len({outlook.split_id(f["id"])[0] for f in waiting})
     db.note_mail_waiting(conn, car_id, emails, max((f["received"] for f in waiting if f["received"]), default=None))
-    return emails, None
+    return emails, None, invoicewatch.look(ctx, conn, store, car_id, folder["folder_id"], waiting, budget)
 
 
 def check_mail(ctx, conn):
@@ -53,10 +57,11 @@ def check_mail(ctx, conn):
     account = db.onedrive_account(conn)
     if not (account and account["mail_refresh_token"]):
         return "no mailbox connected"
-    store, total, failed = store_for(ctx, "mail"), 0, []
-    for car_id, folder in db.car_mail_folders(conn).items():
-        emails, problem = _count_waiting(ctx, conn, store, car_id, folder)
+    store, total, failed, budget = store_for(ctx, "mail"), 0, [], invoicewatch.READ_PER_PASS
+    for car_id, folder in sorted(db.car_mail_folders(conn).items()):
+        emails, problem, read = _count_waiting(ctx, conn, store, car_id, folder, budget)
         total += emails
+        budget -= read
         if problem:
             failed.append(problem)
     said = f"{total} email{'' if total == 1 else 's'} waiting"
@@ -78,13 +83,15 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "can't be read or has changed, the rates already kept stay as they are.")
     scheduler.add("onedrive_folders", timedelta(hours=1), lambda conn: sync_drive_listing(ctx, conn),
                   "Keeps the app's listing of your OneDrive folders and PDFs up to date, so browsing them doesn't wait "
-                  "for Microsoft. The first listing of a large drive takes a few minutes.")
+                  "for Microsoft, and reads each new PDF in a car's folder for the New invoice notice. The first listing "
+                  "of a large drive takes a few minutes.")
     scheduler.add("notifications", timedelta(minutes=15), lambda conn: run_notices(ctx, conn),
                   "Sends the notices you have asked for (Settings, Notifications): a reminder coming due, the OneDrive "
                   "client secret nearing its expiry, the OneDrive sign-in lost. Each is sent once.")
     scheduler.add("mail", timedelta(minutes=30), lambda conn: check_mail(ctx, conn),
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
-                  "a notice. It only reads: importing is done on the import page.")
+                  "a notice, and reads each new one for the New invoice notice. It only reads: importing is done on the "
+                  "import page.")
     scheduler.add("places", timedelta(minutes=10), lambda conn: places.locate_places(conn, ctx.stations),
                   "Finds the map point of expenses saved with a Location but no point yet (an import, say), on "
                   "OpenStreetMap: a few at a time, never faster than a request a second. Does nothing if address lookup is off.")

@@ -155,3 +155,18 @@ def test_a_closed_port_is_unreachable_not_a_crash():
     with pytest.raises(jobs.JobError) as err:
         notify.send("http://127.0.0.1:9/topic", "ntfy", "t", "m")
     assert "could not be reached" in str(err.value)
+
+
+@pytest.mark.parametrize(("fmt", "expected"), [
+    ("ntfy", "view, Accept, https://x.example/new-invoices/7; view, Open invoice, https://onedrive.example/?id=F1%2C2"),
+    ("json", "Found\nhttps://x.example/new-invoices/7\nhttps://onedrive.example/?id=F1,2"),
+], ids=["ntfy-buttons", "json-lines"])
+def test_more_links_are_more_buttons_in_ntfy_and_more_lines_elsewhere(fmt, expected):
+    rec = Recorder()
+    notify.send(URL, fmt, "New invoice", "Found", link=("Accept", "https://x.example/new-invoices/7"),
+                more=(("Open invoice", "https://onedrive.example/?id=F1,2"),), fetch=rec)
+    (_, headers, body), = rec.calls
+    if fmt == "ntfy":
+        assert headers["Actions"] == expected and headers["Click"] == "https://x.example/new-invoices/7"
+    else:
+        assert json.loads(body)["message"] == expected

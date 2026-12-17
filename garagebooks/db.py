@@ -1183,6 +1183,11 @@ def note_mail_waiting(conn, car_id, waiting, newest_at):
                  "WHERE car_id = %s", (waiting, newest_at, car_id))
 
 
+def found_invoice(conn, found_id):
+    """A new invoice a scheduled scan found (invoicewatch), or None."""
+    return conn.execute("SELECT * FROM garagebooks.found_invoice WHERE id = %s", (found_id,)).fetchone()
+
+
 def record_mail_import(conn, car_id, ref, expense_id):
     conn.execute("INSERT INTO garagebooks.mail_import (ref, car_id, expense_id) VALUES (%s, %s, %s) "
                  "ON CONFLICT (ref) DO NOTHING", (ref, car_id, expense_id))

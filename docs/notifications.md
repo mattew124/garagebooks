@@ -14,7 +14,8 @@ GarageBooks can push a notice to your phone when something needs you. You give i
 | **Microsoft client secret expires** | 30 days and again 7 days before the expiry date you entered on the Invoice storage page. | No: once for each. |
 | **Microsoft client secret has expired** | Once the date has passed. | No: once. |
 | **OneDrive sign-in lost** | When the app finds that Microsoft no longer accepts the saved sign-in. | Once each time it is lost. |
-| **Emails waiting to import** | When the `mail` job finds emails in a car's [mailbox folder](mailbox.md) that are not yet imported or skipped. | Once for each newest email: a new one arriving is told again. |
+| **New invoice** | When the `mail` job finds a new email in a car's [mailbox folder](mailbox.md), or the `onedrive_folders` job a new PDF in a car's [OneDrive folder](onedrive.md). See [New invoices](#new-invoices). | No: once for each invoice. |
+| **Emails waiting to import** | Only while **New invoice found** is unticked. When the `mail` job finds emails in a car's [mailbox folder](mailbox.md) that are not yet imported or skipped. | Once for each newest email: a new one arriving is told again. |
 | **Mailbox sign-in lost** | When Microsoft no longer accepts the saved mailbox sign-in. | Once each time it is lost. |
 | **TeslaMate is newer than tested** | Only if you tick it under Settings → Notifications (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
 | **Map downloaded** | When a [map download](reminders.md#copying-to-an-sd-card-on-the-server) finishes. With the app's address set in Settings, the notice opens the Reminders page (ntfy shows a **Copy to SD card** button; other services add the link to the message). | Once for each download. |
@@ -36,10 +37,35 @@ sign-in, it notes the time. Because you may not use OneDrive for days, the job a
 day (a normal token refresh, which also keeps the sign-in from going stale) while the app is signed in.
 Connecting again clears it.
 
+## New invoices
+
+Each time the `mail` job (every 30 minutes) or the `onedrive_folders` job (every hour) finds a file or email in a car's
+folder that has no expense yet and wasn't skipped, it reads it the way the import page does, and you are told once:
+
+- the title names the vendor, the amount and the car: *New invoice: Example Tyres Pty Ltd $200.00 (Test car)*;
+- the message gives the date, category, vendor and amount read, where it came from and the file's name, and what
+  couldn't be read (you fill that in when you accept);
+- **Accept** opens the car's import page for that invoice alone, with what was read filled in. Check it and press
+  **Import ticked**: it is saved as any import is (an emailed PDF is copied into the car's invoice storage, a
+  OneDrive file renamed to your template if you tick it). Nothing is saved until you do;
+- **Open invoice** opens the file in OneDrive, or the email in Outlook.
+
+In ntfy these are two buttons, and tapping the notice is Accept. Other services get both addresses as the last
+lines of the message. Accept needs the app's address set in Settings.
+
+**What a folder already holds is not told.** The first time a car's folder is looked at, and again when you choose
+another folder, what is in it is only noted: those files wait on the import page as before. Only what arrives after
+that is told. Lease forms and agreements, and files that don't look like an invoice (a brochure), are not told.
+
+**Not a flood.** At most 10 new files are read in one run of each job; the rest are read on the next. One imported
+or skipped before the notice goes isn't told, and one not told within 14 days (notices off, say) is left to the
+import page.
+
+While **New invoice found** is ticked, **Emails waiting to import** is not sent: each new email is told itself.
+
 !!! note "Not yet"
-    Two more notices are planned with the features they report on: **new invoices waiting for review** in a OneDrive or server folder
-    (roadmap item 13, watching the invoice folder) and **a lease budget heading for a shortfall** (L3).
-    They are not sent yet. See the [roadmap](roadmap.md).
+    One more notice is planned with the feature it reports on: **a lease budget heading for a shortfall** (L3).
+    It is not sent yet. See the [roadmap](roadmap.md). A car's folder on the server is not watched yet.
 
 ## Links in a notice
 
@@ -50,6 +76,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
+| New invoice | **Accept**: that car's import page, for that invoice alone; **Open invoice**: the file or email |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |
 | TeslaMate newer than tested | The front page |
@@ -101,7 +128,7 @@ Each notice has a priority and emoji tag by how urgent it is:
 
 | Level | ntfy priority | Tag | Notices |
 |---|---|---|---|
-| Information | `min` | ✅ `white_check_mark` | Emails waiting to import |
+| Information | `min` | ✅ `white_check_mark` | New invoice, emails waiting to import |
 | Warning | `default` | ⚠️ `warning` | Due soon, client secret expiring, TeslaMate newer than tested |
 | Error | `high` | 🚨 `rotating_light` | Overdue, client secret expired, a sign-in lost |
 
@@ -147,5 +174,6 @@ With `SCHEDULER=off` no notices are sent.
 ## Upgrading
 
 The app adds the table and columns it needs itself. If you use the restricted database role
-(`scripts/provision-db.sh`), run that script again so the role can use the new `notification` table.
+(`scripts/provision-db.sh`), run that script again so the role can use the new `notification`, `invoice_watch` and
+`found_invoice` tables.
 (The `notify_token` column needs nothing more: the role already has the `setting` table.)

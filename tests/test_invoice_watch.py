@@ -1,0 +1,183 @@
+"""A new invoice found by the scheduled scans (the `mail` job in a car's mailbox folder, the `onedrive_folders` job
+in its OneDrive folder) is read once and told: what was read from it, an Accept that opens the import page for that
+one invoice, and a link to the file itself. What a folder already held when it was first watched is never told.
+
+Microsoft is the stand-in of test_mailbox and test_onedrive; PDF text is canned. Every value is invented."""
+
+from datetime import datetime, timezone
+
+import pytest
+
+from garagebooks import invoices, notices, sources
+from tests.test_app import ORIGIN
+from tests.test_mailbox import (TEXT, WEBLINK, choose_mail_folder, client, mailbox, message,  # noqa: F401 (fixtures)
+                                ms, pdf_attachment)
+from tests.test_notifications import Sender
+from tests.test_onedrive import app_for, choose_folder, sign_in  # noqa: F401 (fixtures)
+
+APP = "https://x.example/gb"
+NOTIFY = "https://ntfy.example.invalid/topic"
+WHEELS_PDF = b"%PDF-mail-wheels"
+WHEELS_TEXT = "Invoice Date: 05/11/2026\n  Example Wheels Pty Ltd\n  Tyres\n  Total   $200.00\n"
+NOW = datetime(2026, 11, 6, 9, tzinfo=timezone.utc)
+
+
+def run_job(client, admin, name):
+    app = client.application
+    with app.app_context():
+        return app.extensions["scheduler"].jobs[name].run(admin)
+
+
+def found(admin, quiet=False):
+    return admin.execute("SELECT * FROM garagebooks.found_invoice WHERE quiet = %s ORDER BY id", (quiet,)).fetchall()
+
+
+def new_email(ms, mid="M9", content=WHEELS_PDF):
+    ms.messages.append(message(mid, "Your wheel invoice", "Example Wheels", "2026-11-05T01:00:00Z",
+                               [pdf_attachment("A9", "INV67890.pdf", content)]))
+
+
+@pytest.fixture()
+def watched(mailbox, admin, monkeypatch):  # noqa: F811
+    """A car's mailbox folder the mail job has looked at once, with notices going to a stand-in."""
+    monkeypatch.setitem(TEXT, WHEELS_PDF, WHEELS_TEXT)
+    admin.execute("UPDATE garagebooks.setting SET app_url = %s, notify_url = %s", (APP, NOTIFY))
+    try:
+        run_job(mailbox, admin, "mail")
+        yield mailbox
+    finally:
+        admin.execute("UPDATE garagebooks.setting SET app_url = NULL, notify_url = NULL, notify_off = '{}'")
+        admin.execute("DELETE FROM garagebooks.notification")
+        admin.execute("DELETE FROM garagebooks.found_invoice")
+        admin.execute("DELETE FROM garagebooks.invoice_watch")
+        admin.execute("DELETE FROM garagebooks.import_skip")
+        admin.execute("DELETE FROM garagebooks.expense WHERE vendor LIKE 'Example %'")
+
+
+def tell(admin, sender=None):
+    sender = sender or Sender()
+    notices.run(admin, sender, sources.TeslaMate(sources.ABSENT), NOW, onedrive=True)
+    return sender
+
+
+def test_the_first_look_at_a_folder_only_notes_what_it_already_holds(watched, admin):
+    assert len(found(admin, quiet=True)) == 3, "the tyre PDF and the two emails without one"
+    assert found(admin) == [] and notices.invoice_notices(admin) == []
+
+
+def test_a_new_email_is_read_and_told_with_its_summary_an_accept_and_a_link(watched, ms, admin):
+    new_email(ms)
+    run_job(watched, admin, "mail")
+    (row,) = found(admin)
+    assert (row["vendor"], row["amount"], str(row["occurred_on"]), row["category"]) == \
+        ("Example Wheels Pty Ltd", 200, "2026-11-05", "Tyres")
+    sender = tell(admin)
+    (sent,) = [s for s in sender.sent if "invoice" in s["title"].lower()]
+    assert sent["title"] == "New invoice: Example Wheels Pty Ltd $200.00 (Test car)"
+    assert "5 Nov 2026" in sent["message"] and "Tyres" in sent["message"] and "INV67890.pdf" in sent["message"]
+    assert sent["link"] == ("Accept", f"{APP}/new-invoices/{row['id']}")
+    assert sent["more"] == (("Open invoice", row["ref"]),) and row["ref"].startswith(WEBLINK.format("M9"))
+    assert [s for s in tell(admin).sent if "invoice" in s["title"].lower()] == [], "told once"
+
+
+def test_a_new_invoice_is_read_once(watched, ms, admin, monkeypatch):
+    new_email(ms)
+    run_job(watched, admin, "mail")
+    reads = []
+    monkeypatch.setattr(invoices, "extract_text", lambda pdf: reads.append(pdf) or TEXT[pdf])
+    run_job(watched, admin, "mail")
+    assert reads == [] and len(found(admin)) == 1
+
+
+def test_what_couldnt_be_read_is_named_and_left_to_fill_in(watched, ms, admin, monkeypatch):
+    monkeypatch.setitem(TEXT, b"%PDF-blank", "")
+    new_email(ms, content=b"%PDF-blank")
+    run_job(watched, admin, "mail")
+    (n,) = notices.invoice_notices(admin)
+    assert n.title == "New invoice: Example Wheels (Test car)", "the sender stands in for the vendor"
+    assert "Couldn't read the category, amount: fill in when you accept." in n.message
+
+
+def test_one_with_nothing_read_is_told_by_its_file_name(watched, admin):
+    admin.execute("INSERT INTO garagebooks.found_invoice (car_id, kind, ref, name) "
+                  "VALUES (1, 'mail', 'https://outlook.example/?ItemID=M8', 'scan.pdf')")
+    (n,) = notices.invoice_notices(admin)
+    assert n.title == "New invoice: scan.pdf (Test car)" and "date, category, amount" in n.message
+
+
+def test_accept_opens_the_import_page_for_that_invoice_alone_and_importing_it_ends_the_notice(watched, ms, admin):
+    new_email(ms)
+    run_job(watched, admin, "mail")
+    (row,) = found(admin)
+    resp = watched.get(f"/new-invoices/{row['id']}")
+    assert resp.status_code == 303 and resp.headers["Location"].endswith(f"/mail/import/1?found={row['id']}")
+    page = watched.get(f"/mail/import/1?found={row['id']}").data.decode()
+    assert f"found={row['id']}" in page, "the page asks for that invoice alone"
+    listed = watched.get(f"/mail/import/1/scan?found={row['id']}").get_json()
+    assert [f["url"] for f in listed["files"]] == [row["ref"]]
+    sync = watched.get(f"/mail/import/1?found={row['id']}&sync=1").data.decode()
+    assert "INV67890.pdf" in sync and "INV12345.pdf" not in sync
+    tyres = admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Tyres'").fetchone()["id"]
+    resp = watched.post("/mail/import/1", headers=ORIGIN, data={
+        "count": 1, "include_0": "1", "date_0": "2026-11-05", "category_id_0": tyres, "vendor_0": "Example Wheels Pty Ltd",
+        "amount_0": "200.00", "url_0": row["ref"], "name_0": row["name"], "id_0": "M9 A9"})
+    assert resp.status_code == 303
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense WHERE vendor = 'Example Wheels Pty Ltd'"
+                         ).fetchone()["n"] == 1
+    assert notices.invoice_notices(admin) == [], "imported: nothing left to tell"
+
+
+def test_a_skipped_invoice_is_not_told(watched, ms, admin):
+    new_email(ms)
+    run_job(watched, admin, "mail")
+    admin.execute("INSERT INTO garagebooks.import_skip (car_id, url) SELECT car_id, ref FROM garagebooks.found_invoice "
+                  "WHERE NOT quiet")
+    assert notices.invoice_notices(admin) == []
+
+
+@pytest.mark.parametrize("path", ["/new-invoices/999999", "/new-invoices/0"], ids=["unknown", "zero"])
+def test_accept_for_an_invoice_never_found_is_not_found(watched, path):
+    assert watched.get(path).status_code == 404
+
+
+@pytest.mark.parametrize(("off", "told"), [
+    ("{}", "New invoice"),
+    ("{new_invoice}", "waiting to import"),
+], ids=["new-invoices-on", "new-invoices-off"])
+def test_the_waiting_count_gives_way_to_the_invoice_itself(watched, ms, admin, off, told):
+    new_email(ms)
+    run_job(watched, admin, "mail")
+    admin.execute("UPDATE garagebooks.setting SET notify_off = %s::text[]", (off,))
+    titles = tell(admin).titles()
+    assert len(titles) == 1 and told in titles[0]
+
+
+def test_choosing_another_folder_starts_again_without_telling_what_is_in_it(watched, ms, admin):
+    new_email(ms)
+    admin.execute("UPDATE garagebooks.invoice_watch SET folder_id = 'ANOTHER'")
+    run_job(watched, admin, "mail")
+    assert found(admin) == [] and len(found(admin, quiet=True)) == 4
+
+
+def test_a_new_pdf_in_a_cars_onedrive_folder_is_told(app_for, admin, monkeypatch):  # noqa: F811
+    from tests.test_onedrive import FakeMicrosoft, save_credentials
+    from tests.test_validation import PDF
+    microsoft = FakeMicrosoft()
+    client = app_for(microsoft)
+    monkeypatch.setattr(invoices, "extract_text", lambda pdf: WHEELS_TEXT if pdf == PDF else "")
+    save_credentials(client)
+    sign_in(client, microsoft)
+    assert choose_folder(client).status_code == 303
+    admin.execute("UPDATE garagebooks.setting SET app_url = %s", (APP,))
+    # watched before receipt.pdf arrived, so it is new
+    admin.execute("INSERT INTO garagebooks.invoice_watch (car_id, kind, folder_id) VALUES (1, 'onedrive', 'INV')")
+    try:
+        run_job(client, admin, "onedrive_folders")
+        (n,) = notices.invoice_notices(admin)
+        assert n.title == "New invoice: Example Wheels Pty Ltd $200.00 (Test car)"
+        assert n.more == (("Open invoice", "https://onedrive.live.com/?id=F1"),)
+        assert client.get(n.page[1]).headers["Location"].endswith(f"/onedrive/import/1?found={found(admin)[0]['id']}")
+    finally:
+        admin.execute("UPDATE garagebooks.setting SET app_url = NULL")
+        admin.execute("DELETE FROM garagebooks.found_invoice")
+        admin.execute("DELETE FROM garagebooks.invoice_watch")

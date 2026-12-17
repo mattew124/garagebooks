@@ -309,7 +309,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return stop("Couldn't look in the folder. Reload the page to try again.");
     }
     if (!scan.files.length) {
-      return stop(scan.listed ? "Every PDF in the folder already has an expense." : "No PDFs found in that folder.");
+      return stop(scan.notice || (scan.listed ? "Every PDF in the folder already has an expense." : "No PDFs found in that folder."));
     }
 
     const total = scan.files.length;
