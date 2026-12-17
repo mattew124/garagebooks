@@ -35,11 +35,11 @@ class Sender:
     def __init__(self):
         self.sent, self.fail = [], None
 
-    def __call__(self, url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None):
+    def __call__(self, url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None, more=()):
         if self.fail:
             raise self.fail
         self.sent.append({"url": url, "fmt": fmt, "title": title, "message": message, "tags": tuple(tags),
-                          "priority": priority, "token": token, "link": link})
+                          "priority": priority, "token": token, "link": link, "more": tuple(more)})
 
     def titles(self):
         return [s["title"] for s in self.sent]

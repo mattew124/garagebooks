@@ -61,7 +61,7 @@ Everything that was here has shipped (see Already in place). The next items are 
   *Depends on:* —
 
 - **13. Watch the invoice folder** (size L)
-  Check each car's OneDrive or server folder on a schedule. Each new PDF becomes a draft expense (read the way the import page already reads them), with its category taken from the subfolder it is in. Drafts wait in a review queue until you confirm or edit them, and a notice (item 8) says when new ones are waiting. A car's [mailbox folder](mailbox.md) is already watched this way, with the import page as its review step; this item brings the same to the invoice folders.
+  Check each car's OneDrive or server folder on a schedule. Each new PDF becomes a draft expense (read the way the import page already reads them), with its category taken from the subfolder it is in. Drafts wait in a review queue until you confirm or edit them, and a notice (item 8) says when new ones are waiting. A car's [mailbox folder](mailbox.md) and OneDrive folder are already watched this way: each new invoice is told in a [notice](notifications.md#new-invoices) with what was read and an Accept that opens the import page for it. This item adds the server folder and the subfolder category.
   *Depends on:* 7, 8
 
 - **14. Your own lists and fields** (size M)
@@ -289,7 +289,7 @@ These are in main since 2026-11-16 and not yet in a release:
 - **5. Payment calculator.** Work out a payment made of several parts on the amount field (#77).
 - **6. Stricter quality gates.** A higher coverage floor, property-based tests and an SBOM on each release (#78).
 - **7. Scheduled jobs.** A small scheduler for periodic work, run by the app or by an optional worker container from the same image (`python3 -m garagebooks worker`), with each job's last run shown on Settings (#90).
-- **8. Notifications.** Push notices through an address you set (ntfy, Apprise or a Home Assistant webhook): a reminder coming due or overdue, the OneDrive client secret nearing its expiry date, and the OneDrive sign-in lost (#89). Two notices wait for the features they report on: new invoices waiting for review (with item 13) and a lease budget heading for a shortfall (with L3).
+- **8. Notifications.** Push notices through an address you set (ntfy, Apprise or a Home Assistant webhook): a reminder coming due or overdue, the OneDrive client secret nearing its expiry date, and the OneDrive sign-in lost (#89). A new invoice in a car's mailbox or OneDrive folder is told with what was read and an Accept button. One notice waits for the feature it reports on: a lease budget heading for a shortfall (with L3).
 - **L5. Cost after tax.** What a packaged expense costs after the GST and pre-tax salary, beside its invoice amount, and the home charging reimbursement (#91).
 - **Review changes.** Lease form import and documents per lease period, several lease periods per car, associate leases, optional lease budgets, packaging per car, the purchase price on the Cars page, a list of standard service reminders, and the Sold panel only once a car is sold (#85). The manual odometer readings were removed.
 

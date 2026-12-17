@@ -79,7 +79,9 @@ Deleting the expense offers the email again. Only the 200 newest emails in the f
 
 The `mail` [scheduled job](scheduled-jobs.md) looks in each car's mailbox folder every 30 minutes and counts the
 emails not yet imported or skipped. The count shows beside the folder on the Invoice storage page, and with
-[notifications](notifications.md) set up you are told once for each new email that arrives. The job only reads:
+[notifications](notifications.md) set up you are told once for each new email that arrives, with what was read from
+it, an **Accept** button that opens the import page for it alone, and a link to the email
+([New invoices](notifications.md#new-invoices)). The job only reads:
 importing is always yours to do, on the import page. If Microsoft stops accepting the mailbox's sign-in, the job
 notes it and a notice says so; press **Connect mailbox** again.
 

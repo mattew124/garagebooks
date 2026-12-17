@@ -14,9 +14,11 @@ Told so far:
   * the OneDrive sign-in no longer working
   * TeslaMate newer than this release was tested with (opt-in on Settings), once for each new migration
   * emails waiting to be imported from a car's mailbox folder (what the `mail` job last found), once for
-    each newest email, and the mailbox sign-in no longer working
-Still to come, with the roadmap items that make them: new invoices waiting for review (item 13) and a
-lease budget heading for a shortfall (L3).
+    each newest email, and the mailbox sign-in no longer working. Only while "New invoice found" is off: that
+    tells each one itself.
+  * a new invoice found in a car's mailbox or OneDrive folder (invoicewatch), once: what was read from it, an
+    Accept that opens the import page for it alone, and a link to the file
+Still to come, with the roadmap item that makes it: a lease budget heading for a shortfall (L3).
 """
 
 import re
@@ -32,6 +34,7 @@ SECRET_LEAD_DAYS = (30, 7)      # before the client secret's expiry date
 TITLE_LENGTH = 300              # the column's limit
 
 SOON, OVERDUE = "soon", "overdue"
+FOUND_FOR = "14 days"           # a new invoice not told by then (notices off, say) is left to the import page
 
 # Where a notice is dealt with: (the link's label, the path under the app's address).
 REMINDERS = ("Open reminders", "/reminders")
@@ -42,7 +45,10 @@ HOME = ("Open GarageBooks", "/")
 KINDS = {
     "reminders": ("Reminders", "A reminder, registration or lease end is due soon, and again when overdue."),
     "map_downloaded": ("Map downloaded", "A map download on the Reminders page finishes."),
-    "mail_waiting": ("Emails waiting to import", "A car's mailbox folder has invoices not yet imported."),
+    "new_invoice": ("New invoice found", "The scheduled scan finds a new invoice in a car's mailbox or OneDrive folder: "
+                    "what was read from it, Accept to import it, and a link to the file."),
+    "mail_waiting": ("Emails waiting to import", "A car's mailbox folder has invoices not yet imported. Only while "
+                     "New invoice found is off, which tells each one itself."),
     "microsoft": ("Microsoft sign-in and secret", "A OneDrive or mailbox sign-in is lost, or the client secret nears its expiry."),
     "teslamate": ("TeslaMate is newer than tested", "TeslaMate is upgraded past what GarageBooks was tested with."),
 }
@@ -55,6 +61,7 @@ class Notice:
     message: str
     level: str = "warn"          # info, warn or error (notify.LEVELS)
     page: tuple = HOME
+    more: tuple = ()             # further (label, full address) links: the file itself, say
 
 
 def link_to(app_url, page):
@@ -161,6 +168,40 @@ def mail_notices(conn):
             for r in found]
 
 
+SOURCE_NAMES = {"mail": "the mailbox", "onedrive": "OneDrive"}
+
+
+def _money(amount):
+    return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
+
+
+def invoice_notices(conn):
+    """Each new invoice the scans found (invoicewatch) and that is still waiting: not imported, not skipped."""
+    rows = conn.execute(
+        "SELECT f.*, c.name AS car_name FROM garagebooks.found_invoice f JOIN garagebooks.car c ON c.id = f.car_id "
+        f"WHERE NOT f.quiet AND f.found_at > now() - interval '{FOUND_FOR}' ORDER BY f.id").fetchall()
+    done = db.known_invoices(conn, [r["ref"] for r in rows])
+    skipped = {car_id: db.skipped_import_urls(conn, car_id) for car_id in {r["car_id"] for r in rows}}
+    found = []
+    for r in rows:
+        if r["ref"] in done or r["ref"] in skipped[r["car_id"]]:
+            continue
+        car = r["car_name"] or f"Car {r['car_id']}"
+        what = " ".join(x for x in (r["vendor"], None if r["amount"] is None else _money(r["amount"])) if x)
+        read = [x for x in (r["occurred_on"] and _day(r["occurred_on"]), r["category"], r["vendor"],
+                            None if r["amount"] is None else _money(r["amount"])) if x]
+        missing = [k for k, v in (("date", r["occurred_on"]), ("category", r["category"]), ("amount", r["amount"]))
+                   if v is None]
+        lines = [" · ".join(read)] if read else []
+        lines.append(f"From {SOURCE_NAMES[r['kind']]}: {r['name']}.")
+        lines.append(f"Couldn't read the {', '.join(missing)}: fill in when you accept." if missing
+                     else "Accept to check it and import it.")
+        more = (("Open invoice", r["ref"]),) if r["ref"].startswith("https://") else ()
+        found.append(Notice(f"invoice:{r['id']}", f"New invoice: {what or r['name']} ({car})", "\n".join(lines),
+                            "info", ("Accept", f"/new-invoices/{r['id']}"), more))
+    return found
+
+
 def teslamate_notices(teslamate):
     """TeslaMate has moved past what this release was tested with, so its figures are held back."""
     if teslamate.state != "untested" or teslamate.migration is None:
@@ -199,7 +240,9 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
             account = db.onedrive_account(conn)
         if "microsoft" not in off:
             wanted += signin_notices(account, now) + secret_notices(account, now.date()) + mail_signin_notices(account, now)
-        if "mail_waiting" not in off:
+        if "new_invoice" not in off:
+            wanted += invoice_notices(conn)
+        elif "mail_waiting" not in off:      # each new invoice is told itself while that is on
             wanted += mail_notices(conn)
     if db.get_notify_teslamate(conn):
         wanted += teslamate_notices(teslamate)
@@ -214,7 +257,8 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
     for notice in [n for n in wanted if n.key not in told][:MAX_PER_PASS]:
         try:
             priority, tag = notify.LEVELS[notice.level]
-            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority, link=link_to(app_url, notice.page))
+            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority, link=link_to(app_url, notice.page),
+                 more=notice.more)
         except jobs.JobError as exc:
             if not done:
                 raise

@@ -1859,3 +1859,32 @@ CREATE TABLE IF NOT EXISTS garagebooks.import_read (
     email   jsonb,
     read_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- New invoices the scheduled scans find (the mail job in a car's mailbox folder, the onedrive_folders job in its
+-- OneDrive folder), read once so a notice can say what each is and offer to import it (notices.invoice_notices).
+--   invoice_watch  the folder of each car and kind that is watched, and since when: a folder looked at for the first
+--                  time (or chosen anew) only notes what it already holds, so old invoices are never a flood of notices
+--   found_invoice  each file or email found, by its link (ref). quiet: noted on a first look, or not an invoice (a
+--                  lease form, a brochure), so never told. occurred_on, category, vendor, amount: what was read from it
+--                  (blank when it couldn't be). Imported or skipped is not kept here: the expense and import_skip say.
+CREATE TABLE IF NOT EXISTS garagebooks.invoice_watch (
+    car_id     smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    kind       text NOT NULL CHECK (kind IN ('mail', 'onedrive')),
+    folder_id  text NOT NULL CHECK (folder_id <> ''),
+    started_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (car_id, kind)
+);
+CREATE TABLE IF NOT EXISTS garagebooks.found_invoice (
+    id          bigserial PRIMARY KEY,
+    car_id      smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    kind        text NOT NULL CHECK (kind IN ('mail', 'onedrive')),
+    ref         text NOT NULL CHECK (ref <> '' AND length(ref) <= 4000),
+    name        text NOT NULL CHECK (length(name) <= 400),
+    quiet       boolean NOT NULL DEFAULT false,
+    occurred_on date,
+    category    text CHECK (length(category) <= 100),
+    vendor      text CHECK (length(vendor) <= 200),
+    amount      numeric(12, 2),
+    found_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (car_id, kind, ref)
+);
