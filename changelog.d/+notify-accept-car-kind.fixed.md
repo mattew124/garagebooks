@@ -1,0 +1,1 @@
+**New invoice notices no longer offer Accept with a category that doesn't suit the car** (a charging invoice in a petrol car's folder). As on the import page, the category is left for you to choose, so the notice offers Open only.

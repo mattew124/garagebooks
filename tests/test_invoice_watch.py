@@ -269,3 +269,17 @@ def test_accept_that_cant_be_sure_opens_it_to_check_instead(watched, ms, admin, 
     assert len(wheels_expenses(admin)) == left, "nothing more saved"
     page = watched.get(f"/mail/import/1?found={row['id']}&why={why}").data.decode()
     assert "Not imported" in page
+
+
+def test_a_category_that_doesnt_suit_the_car_is_not_offered_to_accept(watched, ms, admin, monkeypatch):
+    """As on the import page: a charging invoice in a petrol car's folder has no category until the owner gives one."""
+    monkeypatch.setitem(TEXT, WHEELS_PDF, WHEELS_TEXT.replace("Tyres", "Charging"))
+    kind = admin.execute("SELECT kind FROM garagebooks.car WHERE id = 1").fetchone()["kind"]
+    admin.execute("UPDATE garagebooks.car SET kind = 'ICE' WHERE id = 1")
+    try:
+        row = wheels_found(watched, ms, admin)
+        assert row["category"] is None
+        (n,) = notices.invoice_notices(admin)
+        assert [label for label, _ in n.buttons] == ["Open"] and "category" in n.message
+    finally:
+        admin.execute("UPDATE garagebooks.car SET kind = %s WHERE id = 1", (kind,))

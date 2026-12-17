@@ -44,9 +44,10 @@ def _note(conn, car_id, kind, f, quiet=False, guess=None):
          _clip(guess.get("vendor"), 200), _amount(guess.get("amount")), None if quiet else secrets.token_urlsafe(24)))
 
 
-def propose(ctx, conn, store, f):
+def propose(ctx, conn, store, car_id, f):
     """What the import page would propose for this file: -> (guess, quiet). quiet is True for a file that isn't an
-    invoice to tell about (a lease form or agreement, a brochure). A file that can't be read is told by its name."""
+    invoice to tell about (a lease form or agreement, a brochure). A file that can't be read is told by its name.
+    As there, a category that doesn't suit the car (charging for a petrol car) isn't proposed."""
     try:
         text, _pdf, email = read_document(ctx, store, f["id"], f["web_url"], f.get("size"))
     except onedrive.SignInExpired:
@@ -56,11 +57,15 @@ def propose(ctx, conn, store, f):
         return {}, False
     if email is None and leaseform.document_kind(text):
         return {}, True
-    categories = [c["name"] for c in db.categories(conn)]
-    guess = invoices.propose(f["folder"], f["name"], text, categories, db.learned(conn, invoices.LEARN_AFTER),
-                             db.get_settings(conn)["multi_amount"])
+    categories = db.categories(conn)
+    guess = invoices.propose(f["folder"], f["name"], text, [c["name"] for c in categories],
+                             db.learned(conn, invoices.LEARN_AFTER), db.get_settings(conn)["multi_amount"])
     if email is not None:
         guess = from_email(ctx, guess, email, text)
+    kind = next((c["kind"] for c in db.cars(conn) if c["id"] == car_id), None)
+    guessed = next((c for c in categories if c["name"] == guess["category"]), None)
+    if guessed and not db.applies(guessed["applies_to"], kind):
+        guess["category"] = None
     return guess, bool(guess["suggest_skip"])
 
 
@@ -76,7 +81,7 @@ def look(ctx, conn, store, car_id, folder_id, pending, budget):
         "SELECT ref FROM garagebooks.found_invoice WHERE car_id = %s AND kind = %s", (car_id, kind))}
     fresh = [f for f in pending if f["web_url"] not in seen and len(f["web_url"]) <= db.MAX_READ_REF][:budget]
     for f in fresh:
-        guess, quiet = propose(ctx, conn, store, f)
+        guess, quiet = propose(ctx, conn, store, car_id, f)
         _note(conn, car_id, kind, f, quiet=quiet, guess=guess)
     if fresh:
         ctx.log.info("car %d: %d new %s file(s) found", car_id, len(fresh), kind)
