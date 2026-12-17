@@ -1,1 +1,1 @@
-The page now uses the full width of the screen on a desktop, so the expense table no longer scrolls sideways when there is room for it. Settings pages keep their sidebar layout.
+The header, page and footer now share one centred container up to 90rem wide, so the expense list uses the room on a wide desktop without scrolling sideways, and every page stays centred.

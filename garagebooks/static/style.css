@@ -2,6 +2,7 @@
    query. Newer colour functions are left out: a browser that does not know one drops the whole
    declaration and the page loses its colours (a test checks for them). */
 :root {
+  --page-max: 90rem;
   color-scheme: light dark;
   --bg: #f4f6f9; --surface: #fff; --sunken: #eef1f5; --line: #e2e6ec;
   --text: #15181d; --muted: #5b6472;
@@ -35,7 +36,7 @@ code { font-size: .9em; }
 
 /* ---- header and footer ---- */
 header { background: var(--header); border-bottom: 1px solid var(--line); }
-.bar { max-width: none; margin: 0 auto; padding: .6rem 1.25rem; display: flex; align-items: center; gap: .5rem 1.25rem; flex-wrap: wrap; }
+.bar { max-width: var(--page-max); margin: 0 auto; padding: .6rem 1.25rem; display: flex; align-items: center; gap: .5rem 1.25rem; flex-wrap: wrap; }
 .brand { display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.1rem;
   color: inherit; letter-spacing: -.01em; }
 .brand:hover { text-decoration: none; }
@@ -81,11 +82,11 @@ header .add { white-space: nowrap; }
   .menu-toggle span::before { top: -.35rem; }
   .menu-toggle span::after { top: .35rem; }
 }
-main { max-width: none; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; }
-/* Every page starts at the header's left edge. A reading or form page is a column of its own width, kept to the
-   left rather than centred, so a heading never sits under a different part of the header from page to page. */
-main.narrow { max-width: 42rem; margin-left: 0; margin-right: auto; }
-main.settings { max-width: 66rem; margin-left: 0; margin-right: auto; }
+main { max-width: var(--page-max); margin: 0 auto; padding: 1.5rem 1.25rem 2rem; }
+/* Header, page and footer share one centred container (--page-max), wide enough for the expense table, which is the
+   widest thing in the app. A reading or form page is a narrower column centred in the same container. */
+main.narrow { max-width: 42rem; }
+main.settings { max-width: 66rem; }
 /* The settings area: the sidebar on the left, the page beside it. On a phone the sidebar sits on top, folded
    behind a button (without JavaScript it is simply listed). */
 main.settings { display: grid; grid-template-columns: 14rem minmax(0, 42rem); gap: 2rem; align-items: start; }
@@ -101,7 +102,7 @@ main.settings { display: grid; grid-template-columns: 14rem minmax(0, 42rem); ga
   html.js .settings-side:not(.open) .settings-nav { display: none; }
 }
 @media (max-width: 40rem) { main { padding: 1rem 1rem 1.5rem; } }
-footer { max-width: none; margin: 0 auto; padding: 1rem 1.25rem 2rem; display: flex; flex-wrap: wrap;
+footer { max-width: var(--page-max); margin: 0 auto; padding: 1rem 1.25rem 2rem; display: flex; flex-wrap: wrap;
   gap: .3rem 1.25rem; font-size: .875rem; color: var(--muted); }
 footer a.update { font-weight: 600; }
 
