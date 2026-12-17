@@ -4,10 +4,11 @@ from datetime import datetime, time as dtime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+import psycopg
 from flask import (redirect, render_template, request,
                    url_for)
 
-from .. import db, docinfo, invoices, leaseform, onedrive, outlook, sources, storage, validation
+from .. import db, docinfo, dupadvice, invoices, leaseform, onedrive, outlook, sources, storage, validation
 from ..constants import LEARN_FIELDS, SOURCES
 from .registry import Routes
 from .common import car_or_404
@@ -198,10 +199,34 @@ def pending_files(ctx, store, imp, car_id):
     return files, pending, len(left) - len(pending)
 
 
-def read_document(store, item_id):
+def read_document(ctx, store, item_id, ref="", size=None):
     """-> (text, the PDF's bytes or None, the email or None) of one thing to import. From a mailbox, an
     attached PDF is read with its email (for the refund words and what to fall back on), and an email
-    with none is read from its subject and text."""
+    with none is read from its subject and text.
+
+    What was read is kept by `ref` (the file's or email's link), so the same file offered in a later session isn't
+    downloaded and read again: the bytes are then None. Only a reading that found text is kept, and it is read again
+    when the file's `size` changes or invoices.READ_VERSION is raised."""
+    # What the page sends is only a hint: a link too long for the table, or a size no file has, is read but not kept.
+    ref = ref if 0 < len(ref) <= db.MAX_READ_REF else ""
+    size = size if size is not None and 0 <= size < 2 ** 63 else None
+    if ref:
+        with ctx.connect() as conn:
+            kept = db.remembered_read(conn, ref, invoices.READ_VERSION, size)
+        if kept is not None:
+            ctx.log.debug("import file=%s read before: not read again", docinfo.quote(ref))
+            return kept["text"], None, kept["email"]
+    text, pdf, email = read_fresh(store, item_id)
+    if ref:
+        try:
+            with ctx.connect() as conn:
+                db.remember_read(conn, ref, invoices.READ_VERSION, size, text, email)
+        except psycopg.Error as exc:       # keeping a reading is an extra: never lose the read itself
+            ctx.log.warning("import reading of %s not kept: %s", docinfo.quote(ref), exc)
+    return text, pdf, email
+
+
+def read_fresh(store, item_id):
     if store.kind != "mail":
         pdf = store.download(item_id)
         return invoices.extract_text(pdf), pdf, None
@@ -263,7 +288,7 @@ def read_file(ctx, store, car, imp, n, f):
     row = import_row(n, url=f["url"], name=f["name"], folder=f["folder"], id=f["id"])
     timer = docinfo.Timer()
     try:
-        text, pdf, email = read_document(store, f["id"])
+        text, pdf, email = read_document(ctx, store, f["id"], f["url"], f.get("size"))
         lease_doc = lease_document_row(ctx, car, text) if email is None else None
         if lease_doc:
             # A lease form or agreement is kept with its lease, not imported as an expense, and the file is
@@ -280,7 +305,7 @@ def read_file(ctx, store, car, imp, n, f):
         return row
     have, missing = docinfo.found(guess)
     # The bytes actually read, not the size the page sent back: that is only what the listing said.
-    content = pdf if pdf is not None else text.encode()
+    content = pdf if pdf is not None else text.encode()     # (the text, when it was read in an earlier session)
     ctx.log.debug("import file=%s folder=%s bytes=%d sha256=%s found=%s missing=%s ms=%d", docinfo.quote(f["name"]),
               docinfo.quote(f["folder"]), len(content), docinfo.sha12(content), have, missing, timer.ms)
     guessed = next((c for c in imp["categories"] if c["name"] == guess["category"]), None)
@@ -346,13 +371,20 @@ def offer_saved_expenses(ctx, car, row, guess):
                           + (" · has an invoice" if m["invoice_url"] or m["invoice_path"] else "")}
                          for m, d in zip(similar, dup_view(ctx, similar), strict=True)]
     if same:
-        row["duplicates"] = dup_view(ctx, same)
+        found = {"date": guess["date"], "amount": guess["amount"], "category": guess["category"],
+                 "vendor": guess["vendor"], "odometer_km": float(row["odometer_km"]) if row["odometer_km"] != "" else None}
+        row["duplicates"] = [{**d, **dupadvice.advise(found, m, ctx.tz)} for m, d in zip(same, dup_view(ctx, same), strict=True)]
         row["include"] = False          # the owner decides, not the default
-        # An expense with no invoice yet (one imported from aCar, say) takes this file instead of a second
-        # expense being made: the closest such one is chosen, unless the file is missing something.
-        bare = [m for m in same if not (m["invoice_url"] or m["invoice_path"])]
-        if bare and not guess["missing"]:
-            row["attach"], row["include"] = f"e{bare[0]['id']}", True
+        # What the closest match calls for is chosen, unless the file is missing something: a file that adds
+        # nothing to an expense that has its invoice is skipped (never offered again); one an expense takes
+        # (it has no invoice yet, an aCar import say, or the file fills a blank) is attached instead of making a second.
+        best = row["duplicates"][0]
+        if guess["missing"]:
+            return
+        if best["verdict"] == dupadvice.SKIP:
+            row["skip"] = True
+        elif best["verdict"] in (dupadvice.ATTACH, dupadvice.MERGE):
+            row["attach"], row["include"] = f"e{best['id']}", True
 
 
 def charging_location(name, text):
@@ -380,7 +412,7 @@ def learn_from(ctx, store, imported):
                 changed = [f for f in invoices.LEARNABLE if typed[f] is not None and not same_value(f, typed[f], guess.get(f))]
                 if not changed or not row["id"]:
                     continue
-                text = read_document(store, row["id"])[0]
+                text = read_document(ctx, store, row["id"], row["url"])[0]
                 for field in changed:
                     for label in invoices.find_labels(text, field, typed[field]):
                         db.record_label(conn, field, label)

@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -1047,6 +1047,35 @@ def skip_imports(conn, car_id, urls):
     for url in urls:
         conn.execute("INSERT INTO garagebooks.import_skip (car_id, url) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                      (car_id, url))
+
+
+MAX_READ_REF = 4000       # what garagebooks.import_read.ref allows
+MAX_READ_TEXT = 1_000_000
+
+
+def remembered_read(conn, ref, version, size):
+    """What the import read of this file or email before: {text, email}, or None when it never has, read it with an
+    older method (`version`), or the file's size has changed since (an unknown size, None, matches any). An email's `received` is a datetime again."""
+    row = conn.execute("SELECT text, email FROM garagebooks.import_read WHERE ref = %s AND version = %s "
+                       "AND (%s::bigint IS NULL OR size IS NULL OR size = %s)", (ref, version, size, size)).fetchone()
+    if row is None:
+        return None
+    email = row["email"]
+    if email is not None and email.get("received"):
+        email = {**email, "received": datetime.fromisoformat(email["received"])}
+    return {"text": row["text"], "email": email}
+
+
+def remember_read(conn, ref, version, size, text, email=None):
+    """Keep what was read of a file or email, replacing an older reading of it. Nothing is kept when no text was read
+    (OCR may not be installed yet), or the file is too big a text for the table."""
+    if not text.strip() or len(text) > MAX_READ_TEXT or "\x00" in text or "\x00" in str(email):
+        return
+    kept = None if email is None else {**email, "received": email["received"].isoformat() if email.get("received") else None}
+    conn.execute("INSERT INTO garagebooks.import_read (ref, version, size, text, email) VALUES (%s, %s, %s, %s, %s) "
+                 "ON CONFLICT (ref) DO UPDATE SET version = EXCLUDED.version, size = EXCLUDED.size, "
+                 "text = EXCLUDED.text, email = EXCLUDED.email, read_at = now()",
+                 (ref, version, size, text, None if kept is None else Jsonb(kept)))
 
 
 def clear_skipped_imports(conn, car_id):
