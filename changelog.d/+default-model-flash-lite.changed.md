@@ -1,0 +1,1 @@
+The default Gemini model for reading with AI is now `gemini-3.5-flash-lite`: it suits a free tier and answers a photo in seconds, where `gemini-flash-latest` timed out. A model you chose yourself is unchanged.

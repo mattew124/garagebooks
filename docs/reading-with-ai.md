@@ -43,8 +43,8 @@ photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPE
 3. On **Settings → Reading with AI**, choose **Google Gemini**, paste the key and save. The key is never
    shown again; leave the field blank to keep it, or tick **Remove the saved key** to turn reading with AI off.
 4. Press **Test the key**. It asks Google which models the key can use (no document is sent), and says whether the
-   chosen model is one of them. The default, `gemini-flash-latest`, follows Google's latest Flash model; pick another
-   from the list if you prefer.
+   chosen model is one of them. The default, `gemini-3.5-flash-lite`, is a small, fast model that suits the free tier and reads a photo in a
+   couple of seconds; pick another from the list if you prefer. The `-latest` models can be slow or busy.
 
 <!-- screenshot: settings-ai - The Settings page's Reading documents with AI card, turned on, after a test -->
 
