@@ -56,6 +56,14 @@ CODE_IN_TEXT = re.compile(r"(?<!\d)\d{6}(?!\d)")
 MAIL_CLOCK_SLACK = timedelta(seconds=5)   # the mailbox's clock and the connector's are not the same clock
 
 
+def mail_from_sender(message, sender_hint):
+    """True when the hint (spaces and case ignored) appears in the email's sender name, sender address or subject."""
+    hint = "".join((sender_hint or "").lower().split())      # spaces and case don't matter: "smartsalary" finds "Smart Salary"
+    address = ((message.get("from") or {}).get("emailAddress") or {})
+    who = "".join(f"{address.get('name', '')} {address.get('address', '')} {message.get('subject', '')}".lower().split())
+    return bool(hint) and hint in who
+
+
 def code_from_mail(messages, since, sender_hint, read):
     """The provider's sign-in code from the connected mailbox, or None: -> (message id, digits).
 
@@ -68,17 +76,14 @@ def code_from_mail(messages, since, sender_hint, read):
         floor = datetime.fromisoformat(str(since)) - MAIL_CLOCK_SLACK
     except ValueError:
         return None
-    hint = "".join((sender_hint or "").lower().split())      # spaces and case don't matter: "smartsalary" finds "Smart Salary"
-    if not hint or floor.tzinfo is None:
+    if not (sender_hint or "").strip() or floor.tzinfo is None:
         return None
     for message in messages:
         try:
             when = datetime.fromisoformat(str(message.get("receivedDateTime", "")).replace("Z", "+00:00"))
         except ValueError:
             continue
-        address = ((message.get("from") or {}).get("emailAddress") or {})
-        who = "".join(f"{address.get('name', '')} {address.get('address', '')} {message.get('subject', '')}".lower().split())
-        if when.tzinfo is None or when < floor or hint not in who or not message.get("id"):
+        if when.tzinfo is None or when < floor or not mail_from_sender(message, sender_hint) or not message.get("id"):
             continue
         codes = CODE_IN_TEXT.findall(str(read(message["id"]) or ""))
         if len(codes) == 1:

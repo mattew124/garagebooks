@@ -180,6 +180,23 @@ def test_nothing_is_read_when_the_choice_is_sms(app_for, ms, fake, monkeypatch):
     assert sent_codes(fake) == [] and [c for c in ms.calls if "/messages" in c[1]] == []
 
 
+def test_a_poll_that_finds_no_code_says_why_once_without_the_email_or_code(app_for, ms, fake, monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO, logger="garagebooks")
+    client = sign_in_page(app_for, ms, fake, monkeypatch)
+    ms.messages = [code_email("2026-12-04T01:00:20Z", address="friend@example.com"),
+                   code_email("2026-12-04T01:00:25Z", text="Codes 123456 and 654321")]
+    for _ in range(3):
+        client.get("/claims/signin/status")
+    said = [m for m in caplog.messages if "sign-in code" in m]
+    assert len(said) == 1, "the same finding is not logged on every poll"
+    assert "2 emails" in said[0] and "1 from the expected sender" in said[0]
+    assert "123456" not in said[0] and "friend@example.com" not in said[0]
+    ms.messages = []
+    client.get("/claims/signin/status")
+    assert any("no emails" in m for m in caplog.messages if "sign-in code" in m)
+
+
 # ---- as soon as it arrives -----------------------------------------------------------------------------------
 
 def mail_calls(ms):

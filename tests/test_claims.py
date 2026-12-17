@@ -575,6 +575,17 @@ def test_the_claims_page_lists_claims_and_the_unclaimed_expenses_to_do(client, a
     assert f"/{other}/claim" not in page                     # already claimed
 
 
+def test_every_button_at_the_top_of_the_claims_page_says_what_it_does(client):
+    import re
+    page = client.get("/claims").data.decode()
+    head = page.split('<div class="row">', 1)[1].split("</div>", 1)[0]
+    buttons = re.findall(r"<button[^>]*>([^<]+)</button>", head)
+    assert buttons == ["Sync provider history", "Full resync", "Refresh claim statuses"]
+    for tag in re.findall(r"<button[^>]*>", head):
+        title = re.search(r'title="([^"]{30,})"', tag)
+        assert title, f"no tooltip on {tag}"
+
+
 # ---- deleting -------------------------------------------------------------------------------------------
 
 def test_a_claimed_expense_cannot_be_deleted_by_accident(client, admin, tyres):
