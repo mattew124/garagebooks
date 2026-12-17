@@ -413,7 +413,7 @@ def claims_code_choice(ctx):
     with ctx.connect() as conn:
         channel, mail_from = db.get_claims_code(conn)
         connected = bool(ctx.mailbox and (db.onedrive_account(conn) or {}).get("mail_refresh_token"))
-    return {"channel": channel, "mail_from": mail_from, "mail_connected": connected,
+    return {"channel": channel, "mail_from": claim_lib.mail_word(mail_from), "mail_connected": connected,
             "mail_available": ctx.mailbox is not None}
 
 
@@ -433,7 +433,7 @@ def note_no_code(ctx, since, recent, hint):
 
 def code_from_mailbox(ctx, signin):
     """When the sign-in card chose email and the mailbox is connected, look in its Inbox for the provider's code
-    (an email after the connector's `since` whose sender or subject mentions the chosen word, default smartsalary)
+    (an email after the connector's `since` whose sender or subject mentions the chosen word, default smart)
     and send it on. True when one was sent. A mailbox that can't be read is logged and left alone: the page still
     asks for the code."""
     since = signin.get("since") if isinstance(signin, dict) else None
@@ -442,7 +442,7 @@ def code_from_mailbox(ctx, signin):
     try:
         with ctx.connect() as conn:
             channel, hint = db.get_claims_code(conn)
-            hint = hint or "smartsalary"      # the provider's emails say so in the sender's name or the subject
+            hint = claim_lib.mail_word(hint)
             if channel != "email" or not (db.onedrive_account(conn) or {}).get("mail_refresh_token"):
                 return False
         token = access_token(ctx, mail=True)

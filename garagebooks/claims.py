@@ -56,6 +56,16 @@ CODE_IN_TEXT = re.compile(r"(?<!\d)\d{6}(?!\d)")
 MAIL_CLOCK_SLACK = timedelta(seconds=5)   # the mailbox's clock and the connector's are not the same clock
 
 
+DEFAULT_MAIL_WORD = "smart"   # the provider's code emails come from "Microsoft on behalf of Smart", subject "Smart account email verification code"
+
+
+def mail_word(saved):
+    """The word to look for in the sender or subject: the saved one, or the default when it is blank or still the
+    old default 'smartsalary', which the provider's emails no longer contain."""
+    word = (saved or "").strip()
+    return DEFAULT_MAIL_WORD if word.lower() in ("", "smartsalary") else word
+
+
 def mail_from_sender(message, sender_hint):
     """True when the hint (spaces and case ignored) appears in the email's sender name, sender address or subject."""
     hint = "".join((sender_hint or "").lower().split())      # spaces and case don't matter: "smartsalary" finds "Smart Salary"
@@ -68,7 +78,7 @@ def code_from_mail(messages, since, sender_hint, read):
     """The provider's sign-in code from the connected mailbox, or None: -> (message id, digits).
 
     `messages` are Graph emails, newest first; `since` is when the connector asked for the code (its sign-in
-    state's `since`); `sender_hint` is a word (the app uses 'smartsalary' when none is given) that must appear
+    state's `since`); `sender_hint` is a word (the app uses 'smart' when none is given) that must appear
     in the sender's name or address or in the subject, ignoring spaces and case. The match is loose on purpose,
     so a provider changing its sender or wording doesn't stop it; the real test is the body, which must hold
     exactly one six-digit number. Only emails received after `since` are opened (`read(id)` gives the text)."""
