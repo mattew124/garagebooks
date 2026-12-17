@@ -93,8 +93,9 @@ def _action_address(address):
     return _header_text(address).replace(",", "%2C").replace(";", "%3B")
 
 
-def _request(url, fmt, title, message, tags, priority, token, links):
-    """-> (url, headers, body) for one notice. `links` are (label, address): the first is also the tap-through."""
+def _request(url, fmt, title, message, tags, priority, token, links, click):
+    """-> (url, headers, body) for one notice. `links` are (label, address): buttons in ntfy. `click` is where
+    tapping the notice goes (the first link when None)."""
     try:
         parts = urlsplit(url or "")
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -120,8 +121,9 @@ def _request(url, fmt, title, message, tags, priority, token, links):
     clean = [t for t in (_tag(t) for t in tags) if t]
     if clean:
         headers["Tags"] = ",".join(clean)
+    if click or links:
+        headers["Click"] = _action_address(click or links[0][1])
     if links:
-        headers["Click"] = _action_address(links[0][1])
         headers["Actions"] = "; ".join(f"view, {_header_text(label)}, {_action_address(address)}"
                                        for label, address in links[:MAX_ACTIONS])
     return url, headers, message.encode()
@@ -136,15 +138,16 @@ def _failure(status):
     return f"The notification service answered HTTP {status}{hint}."
 
 
-def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None, more=()):
+def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None, more=(), click=None):
     """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests. Nothing
     answering, or a server error, is tried `attempts` times; a refusal is not.
     `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere. `more` are
     further (label, address) links: more buttons in ntfy (three at most, as ntfy allows), more lines elsewhere.
+    `click` is where tapping the notice in ntfy goes, when that isn't the first link.
     Raises jobs.JobError, in words for the owner, when it didn't arrive."""
     fetch = fetch or _post
     links = ([link] if link else []) + list(more)
-    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, links)
+    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, links, click)
     host = host_of(url)
     for attempt in range(1, attempts + 1):
         try:

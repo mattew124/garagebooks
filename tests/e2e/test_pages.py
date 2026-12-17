@@ -78,6 +78,7 @@ def test_new_invoice_notices_can_be_chosen_and_start_on(page, demo, live_server)
     expect(page.locator("#kind-new_invoice")).to_be_checked()
 
 
-def test_accept_on_a_notice_for_an_invoice_never_found_is_a_404(page, live_server):
+@pytest.mark.parametrize("path", ["/new-invoices/999999", "/new-invoices/999999/accept?token=x"], ids=["open", "accept"])
+def test_a_notice_button_for_an_invoice_never_found_is_a_404(page, live_server, path):
     page.problems.expected.append("404")      # the browser logs a failed load as a console error
-    assert page.goto(live_server + "/new-invoices/999999").status == 404
+    assert page.goto(live_server + path).status == 404

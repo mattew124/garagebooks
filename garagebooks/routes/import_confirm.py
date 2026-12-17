@@ -65,7 +65,7 @@ def _attachment(row, look):
     return row, target, validation.parse_odometer(row["odometer_km"])
 
 
-def _new_expense(ctx, row, n, car, car_id, ref_field, look):
+def new_expense(ctx, row, n, car, car_id, ref_field, look):
     """-> (values, None) for a row that makes a new expense, or (None, the sentence for what is wrong with it)."""
     # A hidden period (the category has none) isn't saved, or checked.
     dated = any(str(c["id"]) == row["category_id"] and c["has_period"] for c in look.cat_rows)
@@ -107,7 +107,7 @@ def _sort_row(ctx, sub, row, car, car_id, look):
         except ValueError as exc:
             sub.errors[n] = str(exc)
     elif row["include"]:
-        values, problem = _new_expense(ctx, row, n, car, car_id, sub.ref_field, look)
+        values, problem = new_expense(ctx, row, n, car, car_id, sub.ref_field, look)
         if problem:
             sub.errors[n] = problem
         else:

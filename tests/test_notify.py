@@ -170,3 +170,11 @@ def test_more_links_are_more_buttons_in_ntfy_and_more_lines_elsewhere(fmt, expec
         assert headers["Actions"] == expected and headers["Click"] == "https://x.example/new-invoices/7"
     else:
         assert json.loads(body)["message"] == expected
+
+
+def test_tapping_the_notice_can_open_another_address_than_its_first_button():
+    rec = Recorder()
+    notify.send(URL, "ntfy", "New invoice", "Found", link=("Accept", "https://x.example/a"),
+                more=(("Open", "https://x.example/o"),), click="https://x.example/o", fetch=rec)
+    headers = rec.calls[0][1]
+    assert headers["Click"] == "https://x.example/o" and headers["Actions"].startswith("view, Accept, https://x.example/a")

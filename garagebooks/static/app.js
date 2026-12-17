@@ -33,6 +33,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   document.querySelectorAll("form:not([data-live]) [data-autosubmit]").forEach((el) =>
     el.addEventListener("change", () => el.form.submit()));
+  // Accept on a New invoice notice: the owner's tap was the go, so the page sends itself (a second send imports nothing).
+  const acceptForm = document.querySelector("form[data-send-now]");
+  if (acceptForm) acceptForm.requestSubmit();
 
   // Header: the menu button (phones). Without this file the links wrap, so nothing is out of reach.
   const header = document.querySelector("header");

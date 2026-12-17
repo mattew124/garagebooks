@@ -1888,3 +1888,5 @@ CREATE TABLE IF NOT EXISTS garagebooks.found_invoice (
     found_at    timestamptz NOT NULL DEFAULT now(),
     UNIQUE (car_id, kind, ref)
 );
+--   found_invoice.token  the secret in a New invoice notice's Accept link, so only the notice can import it at a tap
+ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS token text CHECK (token IS NULL OR length(token) <= 100);
