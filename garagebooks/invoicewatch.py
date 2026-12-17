@@ -1,11 +1,13 @@
 """New invoices in a car's mailbox or OneDrive folder, found by the scheduled scans (the `mail` and `onedrive_folders`
 jobs), read once, and kept in garagebooks.found_invoice for a notice to tell (notices.invoice_notices): what was read,
-an Accept that opens the import page for that one invoice, and a link to the file.
+an Accept that imports it as it is, and an Open that shows the import page for it alone (routes.new_invoices).
 
 Nothing is imported or changed here: the owner accepts on the import page, which saves as any import does. The first
 look at a folder (or at a folder chosen anew) only notes what it holds, so a folder of old invoices isn't a flood of
 notices. A file is read the way the import page reads it (routes.importing.read_document, which keeps the reading,
 so the import page doesn't download it again)."""
+
+import secrets
 
 from . import db, docinfo, invoices, leaseform, onedrive, storage
 from .routes.importing import from_email, read_document
@@ -36,10 +38,10 @@ def _amount(value):
 def _note(conn, car_id, kind, f, quiet=False, guess=None):
     guess = guess or {}
     conn.execute(
-        "INSERT INTO garagebooks.found_invoice (car_id, kind, ref, name, quiet, occurred_on, category, vendor, amount) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (car_id, kind, ref) DO NOTHING",
+        "INSERT INTO garagebooks.found_invoice (car_id, kind, ref, name, quiet, occurred_on, category, vendor, amount, "
+        "token) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (car_id, kind, ref) DO NOTHING",
         (car_id, kind, f["web_url"], f["name"][:400], quiet, guess.get("date"), _clip(guess.get("category"), 100),
-         _clip(guess.get("vendor"), 200), _amount(guess.get("amount"))))
+         _clip(guess.get("vendor"), 200), _amount(guess.get("amount")), None if quiet else secrets.token_urlsafe(24)))
 
 
 def propose(ctx, conn, store, f):

@@ -17,7 +17,7 @@ Told so far:
     each newest email, and the mailbox sign-in no longer working. Only while "New invoice found" is off: that
     tells each one itself.
   * a new invoice found in a car's mailbox or OneDrive folder (invoicewatch), once: what was read from it, an
-    Accept that opens the import page for it alone, and a link to the file
+    Accept that imports it as it is, and an Open (also the tap) that shows the import page for it alone to check
 Still to come, with the roadmap item that makes it: a lease budget heading for a shortfall (L3).
 """
 
@@ -46,7 +46,7 @@ KINDS = {
     "reminders": ("Reminders", "A reminder, registration or lease end is due soon, and again when overdue."),
     "map_downloaded": ("Map downloaded", "A map download on the Reminders page finishes."),
     "new_invoice": ("New invoice found", "The scheduled scan finds a new invoice in a car's mailbox or OneDrive folder: "
-                    "what was read from it, Accept to import it, and a link to the file."),
+                    "what was read from it, Accept to import it as it is, and Open to check it first."),
     "mail_waiting": ("Emails waiting to import", "A car's mailbox folder has invoices not yet imported. Only while "
                      "New invoice found is off, which tells each one itself."),
     "microsoft": ("Microsoft sign-in and secret", "A OneDrive or mailbox sign-in is lost, or the client secret nears its expiry."),
@@ -61,7 +61,7 @@ class Notice:
     message: str
     level: str = "warn"          # info, warn or error (notify.LEVELS)
     page: tuple = HOME
-    more: tuple = ()             # further (label, full address) links: the file itself, say
+    buttons: tuple = ()          # (label, path) buttons, when they are not just `page` (which tapping the notice opens)
 
 
 def link_to(app_url, page):
@@ -194,11 +194,13 @@ def invoice_notices(conn):
                    if v is None]
         lines = [" · ".join(read)] if read else []
         lines.append(f"From {SOURCE_NAMES[r['kind']]}: {r['name']}.")
-        lines.append(f"Couldn't read the {', '.join(missing)}: fill in when you accept." if missing
-                     else "Accept to check it and import it.")
-        more = (("Open invoice", r["ref"]),) if r["ref"].startswith("https://") else ()
+        lines.append(f"Couldn't read the {', '.join(missing)}: open it to fill them in." if missing
+                     else "Accept imports it as it is; Open shows it with the invoice to check first.")
+        page = ("Open", f"/new-invoices/{r['id']}")
+        sure = not missing and r["token"]
+        buttons = ((("Accept", f"/new-invoices/{r['id']}/accept?token={r['token']}"),) if sure else ()) + (page,)
         found.append(Notice(f"invoice:{r['id']}", f"New invoice: {what or r['name']} ({car})", "\n".join(lines),
-                            "info", ("Accept", f"/new-invoices/{r['id']}"), more))
+                            "info", page, buttons))
     return found
 
 
@@ -257,8 +259,10 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
     for notice in [n for n in wanted if n.key not in told][:MAX_PER_PASS]:
         try:
             priority, tag = notify.LEVELS[notice.level]
-            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority, link=link_to(app_url, notice.page),
-                 more=notice.more)
+            click = link_to(app_url, notice.page)
+            buttons = [b for b in (link_to(app_url, p) for p in notice.buttons or (notice.page,)) if b]
+            send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority,
+                 link=buttons[0] if buttons else None, more=tuple(buttons[1:]), click=click and click[1])
         except jobs.JobError as exc:
             if not done:
                 raise

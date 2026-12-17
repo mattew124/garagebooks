@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Accept new invoice{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<h1>Accept new invoice</h1>
+<p>Importing for {{ car.name or ('Car ' ~ car.id) }}, as the notice said:</p>
+<ul>
+  <li>{{ found.occurred_on|day }}</li>
+  <li>{{ found.category }}</li>
+  {% if found.vendor %}<li>{{ found.vendor }}</li>{% endif %}
+  <li>{{ found.amount|money }}</li>
+  <li><small>{{ found.name }}</small></li>
+</ul>
+{# app.js sends this form as soon as the page opens: the notice's Accept is the owner's go. #}
+<form method="post" action="{{ url_for('accept_invoice', found_id=found.id) }}" data-send-now>
+  <input type="hidden" name="token" value="{{ found.token }}">
+  <button type="submit" class="button">Import it</button>
+  <a href="{{ url_for('new_invoice', found_id=found.id) }}">Check it first</a>
+</form>
+{% endblock %}

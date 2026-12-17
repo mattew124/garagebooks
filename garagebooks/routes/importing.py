@@ -23,14 +23,17 @@ def register(app, ctx):
     routes.install(app, ctx)
 
 
-@routes.get("/new-invoices/<int:found_id>")
-def new_invoice(ctx, found_id):
-    """Accept, from a New invoice notice: the import page of the invoice's car, for that invoice alone."""
-    with ctx.connect() as conn:
-        found = db.found_invoice(conn, found_id)
-    if found is None:
-        abort(404)
-    return redirect(url_for(f"{found['kind']}_import", car_id=found["car_id"], found=found_id), 303)
+# Why Accept on a New invoice notice opened the invoice to check instead of importing it (?why=).
+NOT_ACCEPTED = {
+    "missing": "Not imported: something couldn't be read from it. Fill it in below, then import it.",
+    "duplicate": "Not imported: it looks like an expense already saved. Check it below.",
+    "not_invoice": "Not imported: it doesn't look like an invoice. Check it below.",
+    "invalid": "Not imported: what was read isn't a whole expense. Correct it below, then import it.",
+}
+
+
+def not_accepted_notice():
+    return NOT_ACCEPTED.get(request.args.get("why", ""))
 
 
 def only_found(ctx, car_id, kind):

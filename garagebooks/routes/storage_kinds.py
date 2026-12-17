@@ -12,7 +12,8 @@ from ..constants import SOURCES
 from .registry import KindRoutes
 from .common import car_or_404, or_404
 from .import_confirm import confirm_import
-from .importing import car_or_new, file_entry, import_context, import_page, import_row, pending_files, read_file, render_browse, render_import
+from .importing import (car_or_new, file_entry, import_context, import_page, import_row, not_accepted_notice, pending_files,
+                        read_file, render_browse, render_import)
 from .onedrive_routes import render_storage
 from .stores import car_folder, connected, store_for
 
@@ -128,7 +129,7 @@ def import_start(ctx, kind, car_id):
         with ctx.connect() as conn:
             skipped = len(db.skipped_import_urls(conn, car_id))
         return import_page(store, car, rows=[], remaining=0, errors={}, scanning=True, skipped=skipped,
-                           categories=imp["categories"], notice=None)
+                           categories=imp["categories"], notice=not_accepted_notice())
     try:
         files, pending, skipped = pending_files(ctx, store, imp, car_id)
         ctx.log.debug("import scan car=%d listed=%d already_imported=%d pending=%d batch=%d", car_id, len(files),
@@ -146,7 +147,7 @@ def import_start(ctx, kind, car_id):
     except storage.StorageError as exc:
         return render_storage(ctx, status=502, notice=exc.user_message)
     return render_import(ctx, store, car, rows, remaining=len(pending) - len(rows), skipped=skipped, status=200,
-                         notice=gone_notice(pending) or (None if files else ("No emails found in that folder." if kind == "mail"
+                         notice=gone_notice(pending) or not_accepted_notice() or (None if files else ("No emails found in that folder." if kind == "mail"
                                                                              else "No PDFs found in that folder.")))
 
 

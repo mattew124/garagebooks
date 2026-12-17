@@ -44,14 +44,19 @@ folder that has no expense yet and wasn't skipped, it reads it the way the impor
 
 - the title names the vendor, the amount and the car: *New invoice: Example Tyres Pty Ltd $200.00 (Test car)*;
 - the message gives the date, category, vendor and amount read, where it came from and the file's name, and what
-  couldn't be read (you fill that in when you accept);
-- **Accept** opens the car's import page for that invoice alone, with what was read filled in. Check it and press
-  **Import ticked**: it is saved as any import is (an emailed PDF is copied into the car's invoice storage, a
-  OneDrive file renamed to your template if you tick it). Nothing is saved until you do;
-- **Open invoice** opens the file in OneDrive, or the email in Outlook.
+  couldn't be read;
+- **Accept** imports it as the notice says, at once: you have read the details and they are right. It is saved as
+  any import is (an emailed PDF is copied into the car's invoice storage), and the expense list opens saying
+  *Imported 1 invoice*. Accept is only offered when the date, category and amount were all read;
+- **Open**, and tapping the notice itself, opens the car's import page with that invoice alone, filled in as read,
+  with a link to the PDF or email: check it, correct it, and press **Import ticked**.
 
-In ntfy these are two buttons, and tapping the notice is Accept. Other services get both addresses as the last
-lines of the message. Accept needs the app's address set in Settings.
+Accept never imports anything it can't be sure of. If the invoice looks like an expense already saved, doesn't look
+like an invoice, or has been imported or skipped since, it opens the invoice to check instead, saying why, and saves
+nothing. Pressing it twice imports once. Its link holds a secret that only the notice has, so a link from anywhere
+else can't import anything, and opening it shows a page that sends itself: a link preview imports nothing. In ntfy
+these are two buttons; other services get both addresses as the last lines of the message. Both need the app's
+address set in Settings.
 
 **What a folder already holds is not told.** The first time a car's folder is looked at, and again when you choose
 another folder, what is in it is only noted: those files wait on the import page as before. Only what arrives after
@@ -76,7 +81,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
-| New invoice | **Accept**: that car's import page, for that invoice alone; **Open invoice**: the file or email |
+| New invoice | **Accept**: imports it, then the expense list; **Open** (and the tap): that car's import page, for that invoice alone |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |
 | TeslaMate newer than tested | The front page |
