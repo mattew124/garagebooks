@@ -25,6 +25,7 @@ def register(app, ctx):
     routes.install(app, ctx)
     app.jinja_env.globals["claims_code_choice"] = lambda: claims_code_choice(ctx)
     ctx.mail_code_tried = set()   # (since, email id) already sent to the connector: a wrong code is not sent again
+    ctx.mail_code_noted = set()   # (since, emails, from the expected sender) already logged as "no code found"
 
 
 def need_connector(ctx):
@@ -416,6 +417,20 @@ def claims_code_choice(ctx):
             "mail_available": ctx.mailbox is not None}
 
 
+def note_no_code(ctx, since, recent, hint):
+    """Log, once for each change, why the Inbox gave no code: how many emails came since the code was asked for
+    and how many of them were from the expected sender. Counts only: never an address, subject or text."""
+    seen = (since, len(recent), sum(claim_lib.mail_from_sender(m, hint) for m in recent))
+    if seen in ctx.mail_code_noted:
+        return
+    ctx.mail_code_noted.add(seen)
+    if not recent:
+        ctx.log.info("sign-in code: no emails in the Inbox since the code was asked for")
+    else:
+        ctx.log.info("sign-in code: %d emails in the Inbox since the code was asked for, %d from the expected sender, "
+                     "none with exactly one six-digit number", seen[1], seen[2])
+
+
 def code_from_mailbox(ctx, signin):
     """When the sign-in card chose email and the mailbox is connected, look in its Inbox for the provider's code
     (an email after the connector's `since` whose sender or subject mentions the chosen word, default smartsalary)
@@ -438,7 +453,10 @@ def code_from_mailbox(ctx, signin):
         found = claim_lib.code_from_mail(
             recent, since, hint, lambda mid: previews[mid] if claim_lib.CODE_IN_TEXT.search(previews[mid])
             else ctx.mailbox.message(token, mid)["text"])
-        if not found or (since, found[0]) in ctx.mail_code_tried:
+        if not found:
+            note_no_code(ctx, since, recent, hint)
+            return False
+        if (since, found[0]) in ctx.mail_code_tried:
             return False
         ctx.mail_code_tried.add((since, found[0]))
         reply = ctx.connector.signin_code(found[1])

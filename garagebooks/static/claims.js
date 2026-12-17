@@ -87,7 +87,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const watch = () => {
     clearInterval(timer);
-    giveUp = Date.now() + 4 * 60 * 1000;
+    giveUp = Date.now() + 10 * 60 * 1000;   // the connector itself waits for the code that long
     timer = setInterval(poll, 2000);
   };
   start.addEventListener("click", async () => {
