@@ -186,6 +186,17 @@ category and vendor; a blank vendor matches any):
 | **Attach this file as an extra document** | Everything matches and the expense has an invoice, but the file also fills a blank odometer or vendor | **Attach to** that expense, ticked |
 | **Open it to compare** | Something differs (the row says what), or the file's date, amount or category couldn't be read, so it can't be called exact | Unticked, for you to decide: attach if it is the same bill, or import it on its own |
 
+## Charging receipts and TeslaMate's charge
+
+A charging receipt that isn't Tesla's (AmpCharge, a home charger, say) is linked to TeslaMate's charge when it is
+saved, so its row shows a **Charge ↗** link to that charge in Grafana, as a Tesla invoice's does. A receipt gives a
+day, not a minute, so the link is made when TeslaMate has **exactly one** charge for that car on that day (in your
+time zone) that no other expense is linked to. With none, or several, no link is made and the expense is saved as
+usual: a wrong link is worse than none. The same applies to an expense added by hand in an electric-charging
+category. Only the link is made: the amount stays as you saved it, and TeslaMate's own cost for the charge is never
+changed (only the [Tesla invoice sync](tesla.md) does that, for Tesla's own invoices). The link needs TeslaMate and
+the Grafana address in Settings.
+
 ## Files you have seen before
 
 What the import reads of a file or email (its text, after OCR if it was a scan, and an email's sender, date and body) is
