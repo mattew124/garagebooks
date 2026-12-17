@@ -146,3 +146,21 @@ def test_a_match_without_an_invoice_is_chosen_to_attach_to(stocked, admin):
     eid = saved(admin, vendor="Example Garage Pty Ltd", day="2026-10-24", amount="300.00")
     row = read_invoice_row(stocked)
     assert "Attach this file" in row and f'value="e{eid}" selected' in row
+
+
+@pytest.mark.parametrize(("over", "why"), [
+    pytest.param({"size": "9223372036854775808"}, "size-beyond-bigint", id="huge-size"),
+    pytest.param({"size": "-5"}, "negative-size", id="negative-size"),
+    pytest.param({"url": "/" + "a" * 5000}, "link-too-long-to-keep", id="long-link"),
+])
+def test_a_reading_that_cannot_be_kept_still_reads(stocked, over, why):
+    """Remembering is only an optimisation: whatever the page sends, the file is read and the row comes back."""
+    data = {"n": "0", "id": path("invoice.pdf"), "url": path("invoice.pdf"), "name": "invoice.pdf", "folder": "", **over}
+    resp = stocked.post("/local/import/1/read", headers=ORIGIN, data=data)
+    assert resp.status_code == 200 and 'value="300.00"' in resp.data.decode(), why
+
+
+def test_text_a_table_cannot_hold_is_not_kept_but_is_read(stocked, monkeypatch, admin):
+    monkeypatch.setattr(invoices, "extract_text", lambda pdf: INVOICE + "\x00")
+    assert 'value="300.00"' in read(stocked, size=12)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.import_read").fetchone()["n"] == 0

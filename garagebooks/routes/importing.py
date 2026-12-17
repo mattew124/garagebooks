@@ -4,6 +4,7 @@ from datetime import datetime, time as dtime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+import psycopg
 from flask import (redirect, render_template, request,
                    url_for)
 
@@ -206,6 +207,9 @@ def read_document(ctx, store, item_id, ref="", size=None):
     What was read is kept by `ref` (the file's or email's link), so the same file offered in a later session isn't
     downloaded and read again: the bytes are then None. Only a reading that found text is kept, and it is read again
     when the file's `size` changes or invoices.READ_VERSION is raised."""
+    # What the page sends is only a hint: a link too long for the table, or a size no file has, is read but not kept.
+    ref = ref if 0 < len(ref) <= db.MAX_READ_REF else ""
+    size = size if size is not None and 0 <= size < 2 ** 63 else None
     if ref:
         with ctx.connect() as conn:
             kept = db.remembered_read(conn, ref, invoices.READ_VERSION, size)
@@ -214,8 +218,11 @@ def read_document(ctx, store, item_id, ref="", size=None):
             return kept["text"], None, kept["email"]
     text, pdf, email = read_fresh(store, item_id)
     if ref:
-        with ctx.connect() as conn:
-            db.remember_read(conn, ref, invoices.READ_VERSION, size, text, email)
+        try:
+            with ctx.connect() as conn:
+                db.remember_read(conn, ref, invoices.READ_VERSION, size, text, email)
+        except psycopg.Error as exc:       # keeping a reading is an extra: never lose the read itself
+            ctx.log.warning("import reading of %s not kept: %s", docinfo.quote(ref), exc)
     return text, pdf, email
 
 
