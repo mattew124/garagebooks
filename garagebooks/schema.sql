@@ -1842,3 +1842,20 @@ CREATE TABLE IF NOT EXISTS garagebooks.llm_use (
     day      date PRIMARY KEY,
     requests integer NOT NULL DEFAULT 0
 );
+
+-- What the import page read of each file or email (the slow part: a download, then OCR for a scan), so a later session
+-- that is offered the same file again doesn't read it again. Only the reading is kept, never the proposal: what to
+-- propose is worked out again from it every time, so a change to those rules shows at once.
+--   ref      the file's link or path, or the email's link (with its attachment)
+--   version  invoices.READ_VERSION when it was read: a newer reading method (OCR, say) reads again
+--   size     the size the listing gave, so a file replaced by another is read again
+--   text     the text read (the subject and body, for an email with no PDF)
+--   email    for an email: {subject, sender, received, text, web_url}
+CREATE TABLE IF NOT EXISTS garagebooks.import_read (
+    ref     text PRIMARY KEY CHECK (ref <> '' AND length(ref) <= 4000),
+    version integer NOT NULL,
+    size    bigint,
+    text    text NOT NULL CHECK (length(text) <= 1000000),
+    email   jsonb,
+    read_at timestamptz NOT NULL DEFAULT now()
+);

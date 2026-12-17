@@ -20,7 +20,8 @@
           <select name="attach_{{ n }}" data-attach data-selected="{{ r.attach }}"><option value="">Its own expense</option>
             {% for c in r.candidates %}<option value="e{{ c.id }}" {{ 'selected' if r.attach == 'e%d' % c.id }}>{{ c.text }}</option>{% endfor %}
           </select></label>{% endif %}
-        {% for d in r.duplicates %}<br><small class="dup">Possible duplicate: <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">{{ d.date }} · {{ d.category }}{% if d.vendor %} · {{ d.vendor }}{% endif %} · {{ d.amount_text }}</a></small>{% endfor %}
+        {% for d in r.duplicates %}<br><small class="dup dup-{{ d.verdict }}">Possible duplicate: <a href="{{ d.edit_url }}" target="_blank" rel="noopener noreferrer">{{ d.date }} · {{ d.category }}{% if d.vendor %} · {{ d.vendor }}{% endif %} · {{ d.amount_text }}</a>
+          <br><strong>{{ d.action }}</strong>{% if d.detail %} {{ d.detail }}{% endif %}</small>{% endfor %}
         {% if errors.get(n) %}<br><span class="error">{{ errors[n] }}</span><br>{{ row_links(n, errors) }}{% elif r.note %}<br><small>{{ r.note }}</small>{% endif %}
         <input type="hidden" name="url_{{ n }}" value="{{ r.url }}">
         <input type="hidden" name="name_{{ n }}" value="{{ r.name }}">

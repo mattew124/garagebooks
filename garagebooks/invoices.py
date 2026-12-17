@@ -39,6 +39,9 @@ DEBUG_KEEP_MAX = 20
 
 # A label must be confirmed by the owner this many times before it is trusted.
 LEARN_AFTER = 2
+# How the text of a PDF is read (extract_text: pdftotext, OCR, the photo reading). The import remembers each reading
+# with this number; raise it when a change would read a file better, and every file is read again once.
+READ_VERSION = 1
 LEARNABLE = ("amount", "date", "odometer_km")
 _LABEL_OK = re.compile(r"[a-z][a-z &/'()-]{1,38}[a-z)]")
 _DATE_FORMATS = ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%d %b %Y", "%d %B %Y")

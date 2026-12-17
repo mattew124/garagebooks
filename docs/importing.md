@@ -176,6 +176,26 @@ are blank, and changes nothing else (category, amount and date stay, and an invo
 replaced). The **Rename** option still renames the file from the expense's own values. Choose **Its own expense** to
 keep both. When the match already has an invoice, the row is flagged and left unticked.
 
+Each possible duplicate also says **what to do with it**, by comparing the file with the saved expense (date, amount,
+category and vendor; a blank vendor matches any):
+
+| It says | When | What the row starts as |
+|---|---|---|
+| **Exact match, so safe to skip** | Everything matches, the expense already has an invoice, and the file adds nothing | **Skip** ticked, so the file isn't offered again (untick it to import anyway) |
+| **Attach this file to it** | The expense has no invoice yet | **Attach to** that expense, ticked (any difference is listed) |
+| **Attach this file as an extra document** | Everything matches and the expense has an invoice, but the file also fills a blank odometer or vendor | **Attach to** that expense, ticked |
+| **Open it to compare** | Something differs (the row says what), or the file's date, amount or category couldn't be read, so it can't be called exact | Unticked, for you to decide: attach if it is the same bill, or import it on its own |
+
+## Files you have seen before
+
+What the import reads of a file or email (its text, after OCR if it was a scan, and an email's sender, date and body) is
+kept in the database. A file offered again in a later session (one you un-skipped, or one that wasn't imported) isn't
+downloaded and read again. Only the reading is kept, never the proposal: the date, category, vendor and duplicates are
+worked out again each time, from what you have learned and what is saved now, so a change to how the import understands
+a document shows at once. A file is read again when its size changes, when it was read with an older reading method
+(after an update that improves OCR or photo reading), or when nothing could be read from it last time. The kept text is
+in your own database only.
+
 <!-- screenshot: duplicate-warning - The question asked before saving a possible duplicate -->
 
 ## The vendor

@@ -299,6 +299,16 @@ def test_attachment_row_reads_the_pdf(mailbox, admin):
     assert 'name="rename_0"' not in row, "an email's attachment isn't renamed in place"
 
 
+def test_an_emailed_pdf_and_its_email_are_read_once(mailbox, monkeypatch):
+    seen = []
+    real = invoices.extract_text
+    monkeypatch.setattr(invoices, "extract_text", lambda pdf: seen.append(1) or real(pdf))
+    f = scan(mailbox)["files"][0]
+    first = read_row(mailbox, 0, f)
+    assert read_row(mailbox, 0, f) == first
+    assert len(seen) == 1
+
+
 def test_refund_email_without_attachment_is_a_negative_amount(mailbox, admin):
     f = scan(mailbox)["files"][1]
     row = read_row(mailbox, 1, f)
