@@ -127,7 +127,7 @@ def render_notifications(ctx, errors=None, fmt=None, test=None):
         address, saved_format = db.get_notify(conn)
         teslamate = db.get_notify_teslamate(conn)
         has_token = bool(db.get_notify_token(conn))
-        reply_topic = db.get_notify_reply_topic(conn)
+        accept = db.get_notify_accept(conn)
         off = db.get_notify_off(conn) | (set() if teslamate else {"teslamate"})
         recent = db.recent_notices(conn)
         coming = open_items(ctx, conn)
@@ -135,7 +135,7 @@ def render_notifications(ctx, errors=None, fmt=None, test=None):
     return page("settings_notifications.html", status=400 if errors else 200,
                 notify={"host": notify.host_of(address) if address else None, "errors": errors or {},
                         "format": fmt or saved_format, "formats": notify.FORMATS, "test": test, "teslamate": teslamate,
-                        "reply_topic": reply_topic, "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
+                        "accept": accept, "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
                         "sent": request.form if errors else {}},
                 kinds=notices.KINDS, off=off, recent=recent, coming=coming,
                 card_helper=bool(folder) and mapcard.helper_running(folder))
@@ -251,12 +251,20 @@ def _notify_address(errors, fmt, saved):
     return None
 
 
-def _notify_reply_topic(errors, address):
-    """The replies topic as typed (blank: off). Not the notices' own topic: what is posted to it would come as notices."""
-    topic = _field(errors, "notify_reply_topic", validation.parse_notify_topic)
-    if topic and topic == (address or "").rpartition("/")[2]:
-        errors["notify_reply_topic"] = "Use another topic than the one the notices go to."
-    return topic
+def _notify_accept(ctx, errors, address, token, unchanged):
+    """Whether Accept on a notice is to be heard through ntfy. Turning it on (or changing where it goes) reads the topic
+    once: were that refused, a tap would go nowhere."""
+    if not request.form.get("notify_accept") or not address or errors:
+        return False
+    if urlsplit(address).username is not None:
+        errors["notify_accept"] = "This needs an access token, not a login in the server's address: a button never holds a password."
+    elif not unchanged:
+        try:
+            for _ in notify.events(address, notify.open_token(ctx.secret_box, token), poll=True):
+                break
+        except jobs.JobError as exc:
+            errors["notify_accept"] = f"{exc} Nothing was saved: see How to set this up."
+    return "notify_accept" not in errors
 
 
 def _notify_token(ctx, errors, address, saved_address, saved_token):
@@ -296,16 +304,18 @@ def notifications_save(ctx):
     fmt = _field(errors, "notify_format", validation.parse_notify_format)
     with ctx.connect() as conn:
         saved_address, saved_token = db.get_notify(conn)[0], db.get_notify_token(conn)
-        address = token = reply_topic = None
+        address = token = None
+        accept = False
         if not request.form.get("notify_clear"):
             address = _notify_address(errors, fmt, saved_address)
             if fmt == "ntfy":
                 token = _notify_token(ctx, errors, address, saved_address, saved_token)
-                reply_topic = _notify_reply_topic(errors, address)
+                accept = _notify_accept(ctx, errors, address, token, unchanged=db.get_notify_accept(conn)
+                                        and (address, token) == (saved_address, saved_token))
         if errors:
             return render_notifications(ctx, errors=errors, fmt=fmt or "ntfy")
         db.save_notify(conn, address, fmt, token)
-        db.save_notify_reply_topic(conn, reply_topic)
+        db.save_notify_accept(conn, accept)
         if request.form.get("notify_kinds_shown"):
             on = set(request.form.getlist("notify_kind"))
             db.save_notify_off(conn, set(notices.KINDS) - on - {"teslamate"})

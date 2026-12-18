@@ -12,7 +12,7 @@ from . import (
     invoicewatch,
     jobs,
     mapupdates,
-    noticereplies,
+    noticeaccept,
     notices,
     notify,
     onedrive,
@@ -92,7 +92,8 @@ def check_mail(ctx, conn):
 
 
 def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
-    """Make the scheduler with every job, and start its thread where this process is the one to run them."""
+    """Make the scheduler with every job and the listener for Accept on a notice, and start their threads where this
+    process is the one to run them."""
     log = ctx.log
     scheduler = ctx.scheduler = jobs.Scheduler(ctx.connect, log)
     scheduler.add("teslamate", timedelta(hours=1), lambda conn: f"TeslaMate: {ctx.teslamate(conn, fresh=True).state}",
@@ -109,10 +110,6 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
     scheduler.add("notifications", timedelta(minutes=15), lambda conn: run_notices(ctx, conn),
                   "Sends the notices you have asked for (Settings, Notifications): a reminder coming due, the OneDrive "
                   "client secret nearing its expiry, the OneDrive sign-in lost. Each is sent once.")
-    scheduler.add("notice_replies", timedelta(minutes=1),
-                  lambda conn: noticereplies.run(ctx, conn, _sender(ctx, conn), lambda: _notify_token(ctx, conn)),
-                  "Reads the replies topic (Settings, Notifications) for an Accept tapped on a New invoice notice, imports "
-                  "that invoice and sends back how it went. Asks only while there is one to accept.", quiet=True)
     scheduler.add("mail", timedelta(minutes=30), lambda conn: check_mail(ctx, conn),
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice, and reads each new one for the New invoice notice. It only reads: importing is done on the "
@@ -133,6 +130,8 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "Asks Škoda's update portal for new infotainment maps for the cars switched on at the Reminders page, "
                   "and adds a reminder for a new release. This sends the car's VIN to Škoda.")
     ctx.app.extensions["scheduler"] = scheduler
+    listener = ctx.app.extensions["accept_listener"] = noticeaccept.Listener(
+        ctx, lambda conn: _sender(ctx, conn), lambda conn: _notify_token(ctx, conn))
     try:
         ctx.jobs_mode = jobs.mode(os.environ)
     except ValueError as exc:
@@ -140,7 +139,7 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
         ctx.jobs_mode = "app"
     ctx.app.extensions["scheduler_mode"] = ctx.jobs_mode
     if real_start and background_jobs and ctx.jobs_mode == "app":
-        scheduler.start_thread()
+        listener.start_thread(scheduler.start_thread())
     log.info("scheduled jobs: %s", {"app": "run by this process", "off": "switched off (SCHEDULER=off)",
                                     "worker": "left to a worker (SCHEDULER=worker)"}[ctx.jobs_mode]
              if background_jobs else "this is the worker")

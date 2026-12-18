@@ -25,13 +25,23 @@
            placeholder="{{ 'Saved: ••••••' if notify.has_token else 'tk_…' }}">
     {% if notify.errors.notify_token %}<span class="error">{{ notify.errors.notify_token }}</span>{% endif %}
     {% if not notify.can_encrypt %}<small>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to save a token: it is kept encrypted.</small>{% endif %}</label>
-  <label class="ntfy-only">Replies topic (optional)
-    <input type="text" name="notify_reply_topic" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none"
-           value="{{ notify.sent.get('notify_reply_topic', notify.reply_topic or '') }}" placeholder="garagebooks-replies">
-    {% if notify.errors.notify_reply_topic %}<span class="error">{{ notify.errors.notify_reply_topic }}</span>{% endif %}
-    <small>With one, <strong>Accept</strong> on a New invoice notice imports it without opening the browser or signing in: ntfy
-      posts the tap to this topic and the app reads it there. Your server must let anyone write to it and the token's user
-      read it. Empty: Accept opens the app instead.</small></label>
+  <label class="check ntfy-only" for="notify-accept"><input id="notify-accept" type="checkbox" name="notify_accept" value="1" {{ 'checked' if (notify.sent.get('notify_accept') if notify.errors else notify.accept) }}>
+    <span>Accept a new invoice straight from its notice<br><small>Pressing <strong>Accept</strong> imports it on the server, and the
+      notice changes to say so: no browser and no sign-in. Off: Accept opens the app.</small>
+      {% if notify.errors.notify_accept %}<br><span class="error">{{ notify.errors.notify_accept }}</span>{% endif %}</span></label>
+  <details class="ntfy-only" {{ 'open' if notify.errors.notify_accept }}>
+    <summary>How to set this up</summary>
+    <ol>
+      <li>The app must be able to read the topic as well as write to it. On your own ntfy server, give the user of the access
+        token both, with your own names in place of USER and TOPIC:<br><code>ntfy access USER TOPIC read-write</code><br>
+        With ntfy in Docker, put <code>docker exec CONTAINER</code> in front of it. On a server open to everyone, such as
+        ntfy.sh without an account, there is nothing to do.</li>
+      <li>Tick the box above and save. The app reads the topic once to check, and says so if it can't.</li>
+      <li>Keep the ntfy app up to date: it needs Android app 1.22.2 and server 2.16 or later.</li>
+    </ol>
+    <p><small>The notice's button holds your access token, so use one made for GarageBooks that reaches only this topic. Anyone who
+      can read the topic can accept an invoice: on an open server that is anyone who knows its name.</small></p>
+  </details>
   <label class="json-only">Notification address
     <input type="text" inputmode="url" name="notify_url" maxlength="500" autocomplete="off" spellcheck="false" autocapitalize="none"
            value="{{ notify.sent.get('notify_url', '') }}"

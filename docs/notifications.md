@@ -63,34 +63,37 @@ address set in Settings.
 
 ### Accept without opening the browser
 
-By default Accept opens the app, so you may have to sign in first. With ntfy you can instead have the tap itself do it:
-set a **Replies topic** under Settings → Notifications, such as `garagebooks-replies`.
+By default Accept opens the app, so you may have to sign in first. With ntfy the tap itself can do it: tick **Accept a new
+invoice straight from its notice** under Settings → Notifications.
 
-1. Tapping **Accept** makes the ntfy app post a short command to that topic, and clears the notice.
-2. The `notice_replies` job reads the topic each minute (later if another job is busy), checks the command and imports
-   the invoice on the server.
-3. A notice comes back: *Imported: …* with a link to the expense, or *Not imported: …* with the reason and a link to
+1. Pressing **Accept** makes the ntfy app post to the topic the notice came from. Nothing opens.
+2. GarageBooks keeps a connection open to that topic, so it hears the tap at once, and imports the invoice on the server.
+3. The notice changes to *Imported: …* with a link to the expense, or to *Not imported: …* with the reason and a link to
    the invoice. The same checks apply as above.
 
-The command holds the secret of that one invoice, which is only in its notice, so nothing else posted to the topic does
-anything. Anyone who can read your notices can accept them. Each tap is answered once; tapping again after a failure
-tries again.
+It works away from home wherever the ntfy app itself reaches your server: the Android app uses the client certificate you
+added for that server for its buttons too. GarageBooks itself need not be reachable.
 
-The phone posts without a login, so the server must let anyone write to the replies topic, and the user of your access
-token read it. On your own ntfy server that denies access by default:
-
-```bash
-ntfy access everyone garagebooks-replies write-only
-```
+**Setting it up.** The access token's user must be able to read the topic as well as write to it. On your own ntfy server
+(with your own user and topic names):
 
 ```bash
-ntfy access garagebooks garagebooks-replies read-only
+ntfy access USER TOPIC read-write
 ```
 
-The second names the ntfy user your token belongs to. It works away from home wherever the ntfy app itself reaches your
-server: the Android app uses the client certificate you added for that server for its buttons too. The app's own address
-need not be reachable. ntfy keeps messages for 12 hours by default, so a tap made while the app is down longer is lost.
-Only notices sent after you set the topic have the new button.
+With ntfy in Docker, put `docker exec CONTAINER` in front. On a server open to everyone there is nothing to do. Then tick
+the box and save: the app reads the topic once to check, and saves nothing if it is refused. It needs ntfy server 2.16 and
+Android app 1.22.2 or later.
+
+!!! warning "Who can accept"
+    The ntfy app adds no login to a button, so the button holds the access token, and the secret of that one invoice.
+    Anyone who can read the topic can accept an invoice; on an open server that is anyone who knows its name. Use a token
+    made for GarageBooks whose user reaches only this topic. A login written in the server's address
+    (`https://user:password@…`) can't be used for this: a password is never put in a notice.
+
+Each tap is answered once, and after a failure that may pass the notice offers Accept again. ntfy keeps messages for 12
+hours by default: a tap made while the app is down is answered when it is back, within that time. Only notices sent after
+you tick the box have the new button. The app listens wherever its scheduled jobs run (`SCHEDULER`).
 
 **What a folder already holds is not told.** The first time a car's folder is looked at, and again when you choose
 another folder, what is in it is only noted: those files wait on the import page as before. Only what arrives after
@@ -115,7 +118,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
-| New invoice | **Accept**: imports it, then the expense list (with a [replies topic](#accept-without-opening-the-browser), opens nothing); **Open** (and the tap): that car's import page, for that invoice alone |
+| New invoice | **Accept**: imports it, then the expense list (or [opens nothing](#accept-without-opening-the-browser)); **Open** (and the tap): that car's import page, for that invoice alone |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |
 | TeslaMate newer than tested | The front page |
@@ -157,8 +160,8 @@ Format: **ntfy**.
 - **Topic**: letters, digits, `_` and `-`, such as `garagebooks`. On a public server pick one that is hard
   to guess.
 - **Access token**: needed if your server denies anonymous publishing. It is sent as a Bearer token. A
-  token for a user who may only write to this one topic (and read the replies topic) is the safest.
-- **Replies topic** (optional): see [Accept without opening the browser](#accept-without-opening-the-browser).
+  token for a user who may only write to this one topic (and read it, for
+  [Accept without opening the browser](#accept-without-opening-the-browser)) is the safest.
 
 ntfy makes a topic the first time something is published to it. **Save and create topic** saves the three
 and publishes that first message; then subscribe to the topic in the ntfy app. Changing the server drops
@@ -216,4 +219,4 @@ With `SCHEDULER=off` no notices are sent.
 The app adds the table and columns it needs itself. If you use the restricted database role
 (`scripts/provision-db.sh`), run that script again so the role can use the new `notification`, `invoice_watch` and
 `found_invoice` tables.
-(The `notify_token` and `notify_reply_topic` columns need nothing more: the role already has the `setting` table.)
+(The `notify_token` and `notify_accept` columns need nothing more: the role already has the `setting` table.)

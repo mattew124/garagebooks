@@ -3,8 +3,8 @@
 
   * Open (also tapping the notice): the car's import page for that invoice alone, to check it and import it.
   * Accept: the owner has read what the notice says and it is right, so it is imported as it is, through the same
-    save as the import page. With a replies topic set, ntfy posts it and the notice_replies job does it
-    (noticereplies), without this page. Otherwise it is a link to the page here. That link carries the found invoice's secret, so only the notice can do this; opening it
+    save as the import page. With Accept through ntfy on, the app hears the tap from ntfy and does it
+    (noticeaccept), without this page. Otherwise it is a link to the page here. That link carries the found invoice's secret, so only the notice can do this; opening it
     shows a page that sends itself (a POST), so a link preview or prefetch never imports anything. Anything that
     makes the import less than certain (something not read, a likely duplicate, not an invoice) opens the invoice to
     check instead, saying why, and saves nothing.
@@ -100,7 +100,7 @@ def _not_imported(why):
 
 
 def import_found(ctx, found):
-    """Import a found invoice as its notice said. Needs no request: the Accept page and the notice_replies job share it.
+    """Import a found invoice as its notice said. Needs no request: the Accept page and noticeaccept share it.
     -> a namespace: `why` it wasn't imported (None when it was), and then the `sub` and `saver` of the save."""
     if None in (found["occurred_on"], found["category"], found["amount"]):
         return _not_imported("missing")

@@ -1,6 +1,11 @@
 """ntfy set up the way people run it: a server, a topic and an access token, typed in the open and masked
 once saved; levels as priority and tags; a short retry. Every address and token here is invented."""
 
+import io
+import re
+import urllib.error
+from types import SimpleNamespace
+
 import pytest
 from cryptography.fernet import Fernet
 
@@ -135,22 +140,53 @@ def test_a_passing_fault_is_tried_three_times_and_a_refusal_once(monkeypatch, an
     assert len(fetch.calls) == calls
 
 
-def reply_topic(url):
+def accept_on(url):
     with connect(url) as conn:
-        return conn.execute("SELECT notify_reply_topic FROM garagebooks.setting").fetchone()["notify_reply_topic"]
+        return conn.execute("SELECT notify_accept FROM garagebooks.setting").fetchone()["notify_accept"]
 
 
-def test_the_replies_topic_is_saved_shown_and_blanked(page):
+@pytest.fixture
+def topic(monkeypatch):
+    """The topic as ntfy answers a read of it: `status` is what it says, `asked` who asked."""
+    asked = SimpleNamespace(status=200, seen=[])
+
+    def opened(url, headers):
+        asked.seen.append((url, headers.get("Authorization")))
+        if asked.status != 200:
+            raise urllib.error.HTTPError(url, asked.status, "", {}, None)
+        return io.BytesIO(b"")
+
+    monkeypatch.setattr(notify, "_open", opened)
+    return asked
+
+
+def test_accept_is_turned_on_once_the_topic_can_be_read(page, topic):
     client, url, _ = page
-    post(client, notify_reply_topic="example-replies")
-    assert reply_topic(url) == "example-replies"
-    assert 'value="example-replies"' in client.get("/settings/notifications").data.decode()
-    post(client, notify_reply_topic="")
-    assert reply_topic(url) is None
+    assert post(client, notify_accept="1").status_code == 303 and accept_on(url)
+    assert topic.seen == [(f"{SERVER}/{TOPIC}/json?poll=1&since=12h", f"Bearer {TOKEN}")]
+    html = client.get("/settings/notifications").data.decode()
+    assert re.search(r'name="notify_accept"[^>]*checked', html)
+    topic.status = 500          # nothing about it changed, so ntfy being down doesn't stop another setting being saved
+    assert post(client, notify_accept="1", notify_server="", notify_topic="", notify_token="").status_code == 303
+    assert post(client).status_code == 303 and not accept_on(url)
 
 
-@pytest.mark.parametrize("topic", ["a/b", TOPIC], ids=["not-a-topic", "the-notices-own-topic"])
-def test_a_replies_topic_that_cant_work_is_refused(page, topic):
+def test_accept_is_refused_with_how_to_allow_it_when_the_token_cant_read_the_topic(page, topic):
     client, url, _ = page
-    assert post(client, notify_reply_topic=topic).status_code == 400
-    assert reply_topic(url) is None
+    topic.status = 403
+    html = post(client, notify_accept="1")
+    assert html.status_code == 400 and "read-write" in html.data.decode() and "HTTP 403" in html.data.decode()
+    assert not accept_on(url)
+
+
+def test_accept_needs_a_token_not_a_login_in_the_address(page, topic):
+    """The button carries what it logs in with, and a password is never put in a notice."""
+    client, url, _ = page
+    resp = post(client, notify_accept="1", notify_server="https://me:secret@ntfy.example.invalid", notify_token="")
+    assert resp.status_code == 400 and "access token" in resp.data.decode()
+    assert not accept_on(url) and topic.seen == []
+
+
+def test_the_page_says_how_to_set_accept_up(page):
+    html = page[0].get("/settings/notifications").data.decode()
+    assert "ntfy access USER TOPIC read-write" in html

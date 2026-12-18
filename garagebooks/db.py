@@ -367,6 +367,16 @@ def get_notify_token(conn):
     return row["notify_token"] if row else None
 
 
+def get_notify_accept(conn):
+    """Whether Accept on a New invoice notice is posted to the notices' ntfy topic (noticeaccept)."""
+    row = conn.execute("SELECT notify_accept FROM garagebooks.setting WHERE id = 1").fetchone()
+    return bool(row and row["notify_accept"])
+
+
+def save_notify_accept(conn, on):
+    conn.execute("UPDATE garagebooks.setting SET notify_accept = %s WHERE id = 1", (bool(on),))
+
+
 def get_claims_session(conn):
     """The connector's saved provider session as stored (encrypted), or None."""
     row = conn.execute("SELECT session FROM garagebooks.claims_session").fetchone()
@@ -377,16 +387,6 @@ def save_claims_session(conn, session):
     """Keep the encrypted session, the only one."""
     conn.execute("INSERT INTO garagebooks.claims_session (session) VALUES (%s) ON CONFLICT (id) DO UPDATE"
                  " SET session = EXCLUDED.session, saved_at = now()", (session,))
-
-
-def get_notify_reply_topic(conn):
-    """The ntfy topic a notice's Accept posts to and the notice_replies job reads, or None (off)."""
-    row = conn.execute("SELECT notify_reply_topic FROM garagebooks.setting WHERE id = 1").fetchone()
-    return row["notify_reply_topic"] if row else None
-
-
-def save_notify_reply_topic(conn, topic):
-    conn.execute("UPDATE garagebooks.setting SET notify_reply_topic = %s WHERE id = 1", (topic,))
 
 
 def save_notify(conn, url, fmt, token=None):
@@ -1251,12 +1251,6 @@ def note_mail_waiting(conn, car_id, waiting, newest_at):
 def found_invoice(conn, found_id):
     """A new invoice a scheduled scan found (invoicewatch), or None."""
     return conn.execute("SELECT * FROM garagebooks.found_invoice WHERE id = %s", (found_id,)).fetchone()
-
-
-def acceptable_invoices(conn, since):
-    """Whether any invoice found within `since` (an interval) was told with an Accept that could still be tapped."""
-    return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.found_invoice WHERE token IS NOT NULL AND NOT quiet "
-                        "AND found_at > now() - %s::interval) AS any", (since,)).fetchone()["any"]
 
 
 def record_mail_import(conn, car_id, ref, expense_id):
