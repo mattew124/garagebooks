@@ -54,6 +54,7 @@ MESSAGES = {
     "mail_disconnected": "Mailbox disconnected.",
     "imported": "Invoices imported.",
     "learned_deleted": "Removed.",
+    "vendor_name_saved": "Saved.",
     "renewal_requested": "Renewal request sent to the provider. It pays the registration: check it has before it's due.",
     "claim_forgotten": "Claim record removed. The provider still has the claim, if one was made there.",
     "claims_refreshed": "Claim statuses refreshed.",
