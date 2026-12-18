@@ -21,7 +21,7 @@
     {% if e.notes %}<dt>Notes</dt><dd>{{ e.notes }}</dd>{% endif %}
     {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path else e.invoice_url %}
     <dt>Invoice</dt><dd>{% if inv %}<a href="{{ inv }}" target="_blank" rel="noopener noreferrer">Open the invoice ↗</a>{% else %}none{% endif %}
-      {% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, e.occurred_at) %}{% if charge %} · <a href="{{ charge }}" target="_blank" rel="noopener noreferrer">This charge in TeslaMate's Grafana ↗</a>{% endif %}</dd>
+      {% set span = charge_times.get(e.teslamate_charge_id) or (e.occurred_at, none) %}{% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, span[0], span[1]) %}{% if charge %} · <a href="{{ charge }}" target="_blank" rel="noopener noreferrer">This charge in TeslaMate's Grafana ↗</a>{% endif %}</dd>
   </dl>
 </section>
 {% if documents %}

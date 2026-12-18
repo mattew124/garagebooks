@@ -162,6 +162,9 @@ still accepts its saved session says so here (`session_valid` is `false` for a s
 `null` before the first check). The page then shows "Not signed in" and the sign-in card before a claim fails.
 A connector without them is treated as before: a saved session counts as signed in.
 
+A connector may also give `session_expires`, when the provider's login ends (an ISO-8601 UTC time, or `null`),
+which the page shows as "The saved sign-in lasts until ...".
+
 `signin.state` is one of `idle`, `starting`, `code_needed`, `checking`, `signed_in` or `failed`, with an
 optional `message` (what to enter) and `error` (why it failed).
 
@@ -320,6 +323,22 @@ A provider that asks for a code (a text message, say) needs a person. The app dr
    mailbox is only read, only its Inbox, and only while a code is wanted; a failure reading it is logged and the
    box for the code stays.
 4. `signed_in` carries on to the claim. `failed` shows `signin.error`.
+
+### `GET /v1/session` and `PUT /v1/session` (optional)
+
+So a connector that loses its saved sign-in (a restart, a rebuilt container) needn't ask for another emailed code,
+GarageBooks keeps a copy, encrypted, and gives it back. A connector that has no saved session, or doesn't support
+this, simply answers 404 and nothing else changes.
+
+`GET /v1/session` answers `{"ok": true, "session": "<opaque string>"}`, or 409 with `"needs": "signin"` when none is
+saved. It doesn't contact the provider. `PUT /v1/session` with `{"session": "<the string from GET>"}` installs it and
+answers `{"ok": true}`; it answers 400 when the string is not a saved session or a sign-in is in progress.
+
+The session is as sensitive as the provider password: it can act as you. GarageBooks encrypts the copy it keeps
+(see [Encryption of saved secrets](reference.md#encryption-of-saved-secrets)) and never logs it or shows it. The
+hourly `claims_session` job saves it when it changed, and puts it back only when `/v1/health` says the connector has
+none saved (`session_saved` is `false`), never over one the connector holds: a connector several GarageBooks
+installations share keeps the one it has. Rotating the encryption key makes the kept copy unreadable; sign in again.
 
 ### An example exchange
 

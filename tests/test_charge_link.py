@@ -56,3 +56,16 @@ def test_the_list_shows_the_charge_link(stocked, admin):
     tm_id = teslamate_charge(admin, start=ON_THE_DAY)
     import_charge(stocked, admin)
     assert f"var-charging_process_id={tm_id}" in stocked.get("/").get_data(as_text=True)
+
+
+def test_the_expense_page_links_to_the_charges_own_times(stocked, admin):
+    """The page for one expense opens Charge Details on the charge's start to end (ten minutes either side), as the list
+    and the edit form do, not on a window round the invoice's date."""
+    admin.execute("UPDATE garagebooks.setting SET grafana_url = 'https://example.com/grafana/d/garagebooks-tco'")
+    tm_id = teslamate_charge(admin, start="2026-10-24 01:00:00")
+    admin.execute("UPDATE charging_processes SET end_date = '2026-10-24 02:30:00' WHERE id = %s", (tm_id,))
+    import_charge(stocked, admin)
+    [e] = rows(admin)
+    page = stocked.get(f"/{e['id']}").get_data(as_text=True)
+    # 00:50 to 02:40 UTC on 24 Oct 2026
+    assert "from=1792803000000&amp;to=1792809600000" in page, page

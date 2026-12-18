@@ -26,7 +26,7 @@
 {% endif %}
 
 <p id="provider-status" class="provider-status" data-state="{{ status.state }}">
-  {% if status.state == 'signed_in' %}<strong>{{ status.provider or 'The provider' }}</strong>: Signed in{% if status.checked %} (checked {{ status.checked|when }}){% endif %}.
+  {% if status.state == 'signed_in' %}<strong>{{ status.provider or 'The provider' }}</strong>: Signed in{% if status.checked %} (checked {{ status.checked|when }}){% endif %}.{% if status.expires %} The saved sign-in lasts until {{ status.expires|when }}.{% endif %}
   {% elif status.state == 'signed_out' %}<strong>{{ status.provider or 'The provider' }}</strong>: Not signed in{% if status.refused %}: the provider no longer accepts the saved sign-in{% endif %}.
   {% else %}The claims connector can't be reached: {{ status.message }}{% endif %}
   {% if synced %}<small>History last synced {{ synced|when }}.</small>{% else %}<small>History not synced yet.</small>{% endif %}
