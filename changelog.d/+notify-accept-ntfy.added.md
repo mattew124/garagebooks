@@ -1,1 +1,1 @@
-**Accept a new invoice from the ntfy notice without opening the browser or signing in.** Tick **Accept a new invoice straight from its notice** under Settings → Notifications (the page says how to set it up): the server imports it at once, and the notice changes to say so.
+**Accept a new invoice from the ntfy notice without opening the browser or signing in.** Tick **Accept a new invoice straight from its notice** under Settings → Notifications (it links to how to set it up): the server imports it at once, and the notice changes to say so.

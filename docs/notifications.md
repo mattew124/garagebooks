@@ -74,16 +74,32 @@ invoice straight from its notice** under Settings → Notifications.
 It works away from home wherever the ntfy app itself reaches your server: the Android app uses the client certificate you
 added for that server for its buttons too. GarageBooks itself need not be reachable.
 
-**Setting it up.** The access token's user must be able to read the topic as well as write to it. On your own ntfy server
-(with your own user and topic names):
+#### Turning it on
 
-```bash
-ntfy access USER TOPIC read-write
-```
+You need ntfy server 2.16 and Android app 1.22.2 or later.
 
-With ntfy in Docker, put `docker exec CONTAINER` in front. On a server open to everyone there is nothing to do. Then tick
-the box and save: the app reads the topic once to check, and saves nothing if it is refused. It needs ntfy server 2.16 and
-Android app 1.22.2 or later.
+1. Let the access token's user read the topic as well as write to it. On a server open to everyone there is nothing to
+   do. On your own server, put your names at the top of this script and run it on the machine that runs ntfy:
+
+    ```bash title="allow-accept.sh"
+    #!/usr/bin/env bash
+    # Let GarageBooks read its ntfy topics as well as write to them, so it hears Accept.
+    set -euo pipefail
+
+    NTFY="docker exec ntfy ntfy"    # "ntfy" is the container's name; without Docker, use: NTFY="sudo ntfy"
+    NTFY_USER="garagebooks"         # the ntfy user your access token belongs to
+    TOPICS="garagebooks"            # its topics, with spaces between them
+
+    for topic in $TOPICS; do
+        $NTFY access "$NTFY_USER" "$topic" read-write
+    done
+    $NTFY access "$NTFY_USER"       # shows what it may do now
+    ```
+
+    It can be run again safely. To undo it, change `read-write` to `write-only` and untick the box.
+
+2. Under **Settings → Notifications**, tick **Accept a new invoice straight from its notice** and save. The app reads the
+   topic once to check, and saves nothing if it is refused.
 
 !!! warning "Who can accept"
     The ntfy app adds no login to a button, so the button holds the access token, and the secret of that one invoice.
