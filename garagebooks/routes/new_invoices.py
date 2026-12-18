@@ -80,15 +80,17 @@ def _file(ctx, store, found, folder):
     return next((f for f in store.pdfs(folder["folder_id"]) if f["web_url"] == found["ref"]), None)
 
 
-def _accepted_row(row, found, categories):
+def _accepted_row(row, found, car, categories):
     """The row read from the file, with what the notice said put in it. -> (row, None) or (None, why not)."""
     if row["lease"] or row["skip"]:
         return None, "not_invoice"
     if row["duplicates"]:
         return None, "duplicate"
     category = next((c for c in categories if c["name"] == found["category"]), None)
-    if category is None or not row["category_id"]:       # gone, or not one for this car
+    if category is None:                                 # gone since it was found
         return None, "missing"
+    if not db.applies(category["applies_to"], car["kind"]):
+        return None, "wrong_car"
     row.update(include=True, attach="", car_fill=False, rename=False, date=found["occurred_on"].isoformat(),
                category_id=str(category["id"]), vendor=found["vendor"] or "", amount=f"{found['amount']:.2f}")
     return row, None
@@ -104,7 +106,8 @@ def _import(ctx, found):
     f = _file(ctx, store, found, imp["folder"])
     if f is None:
         return _review(found)            # the page says it has been imported or skipped, or has gone
-    row, why = _accepted_row(read_file(ctx, store, car, imp, 0, file_entry(f)), found, imp["categories"])
+    row, why = _accepted_row(read_file(ctx, store, car, imp, 0, file_entry(f)), found, car,
+                             imp["categories"])
     if why:
         return _review(found, why)
     look = lookups(ctx, car_id)
