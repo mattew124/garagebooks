@@ -445,6 +445,21 @@ def test_the_page_says_whether_the_provider_is_signed_in(client, admin, fake):
     assert 'data-retry-url' in page
 
 
+def test_a_session_the_provider_no_longer_accepts_shows_the_sign_in_before_a_claim_fails(client, admin, fake):
+    """The connector checks the saved session daily (session_valid): a saved but refused one is not 'Signed in'."""
+    fake.config.update(session_valid=True, session_checked_at="2026-12-17T20:00:00+00:00")
+    page = said(client.get("/claims"))
+    assert "Signed in" in page and "checked 18 Dec 2026 06:00" in page and 'id="claim-signin"' not in page
+    fake.config.update(session_valid=False)
+    page = said(client.get("/claims"))
+    assert "no longer accepts" in page and "Signed in" not in page and 'id="claim-signin"' in page
+    fake.config.update(session_valid=None, session_checked_at=None)          # not checked yet: as before
+    page = said(client.get("/claims"))
+    assert "Signed in" in page and "checked" not in page.split("provider-status", 1)[1].split("</p>", 1)[0]
+    fake.config["session_checked_at"] = "garbage"                              # a bad time is left out, not a 500
+    assert "Signed in" in said(client.get("/claims"))
+
+
 def test_the_page_says_when_the_connector_cant_be_reached(client, admin, fake):
     fake.stop()
     page = said(client.get("/claims"))
