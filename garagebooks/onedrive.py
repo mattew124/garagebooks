@@ -119,7 +119,8 @@ def http(method, url, data=None, headers=None, timeout=60, raw=False):
 
 
 def token_box(key):
-    """GARAGEBOOKS_ENCRYPTION_KEY -> the box saved secrets are encrypted with (secretbox.py). Raises ValueError naming the variable."""
+    """GARAGEBOOKS_ENCRYPTION_KEY -> the box saved secrets are encrypted with (secretbox.py). Raises ValueError naming
+    the variable; how to make a key: https://mattew124.github.io/garagebooks/onedrive/"""
     return secretbox.SecretBox(key)
 
 
