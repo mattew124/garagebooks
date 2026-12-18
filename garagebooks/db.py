@@ -379,6 +379,16 @@ def save_claims_session(conn, session):
                  " SET session = EXCLUDED.session, saved_at = now()", (session,))
 
 
+def get_notify_reply_topic(conn):
+    """The ntfy topic a notice's Accept posts to and the notice_replies job reads, or None (off)."""
+    row = conn.execute("SELECT notify_reply_topic FROM garagebooks.setting WHERE id = 1").fetchone()
+    return row["notify_reply_topic"] if row else None
+
+
+def save_notify_reply_topic(conn, topic):
+    conn.execute("UPDATE garagebooks.setting SET notify_reply_topic = %s WHERE id = 1", (topic,))
+
+
 def save_notify(conn, url, fmt, token=None):
     conn.execute("UPDATE garagebooks.setting SET notify_url = %s, notify_format = %s, notify_token = %s WHERE id = 1",
                  (url, fmt, token))
@@ -1241,6 +1251,12 @@ def note_mail_waiting(conn, car_id, waiting, newest_at):
 def found_invoice(conn, found_id):
     """A new invoice a scheduled scan found (invoicewatch), or None."""
     return conn.execute("SELECT * FROM garagebooks.found_invoice WHERE id = %s", (found_id,)).fetchone()
+
+
+def acceptable_invoices(conn, since):
+    """Whether any invoice found within `since` (an interval) was told with an Accept that could still be tapped."""
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.found_invoice WHERE token IS NOT NULL AND NOT quiet "
+                        "AND found_at > now() - %s::interval) AS any", (since,)).fetchone()["any"]
 
 
 def record_mail_import(conn, car_id, ref, expense_id):

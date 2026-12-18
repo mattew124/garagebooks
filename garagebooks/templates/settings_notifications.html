@@ -25,6 +25,13 @@
            placeholder="{{ 'Saved: ••••••' if notify.has_token else 'tk_…' }}">
     {% if notify.errors.notify_token %}<span class="error">{{ notify.errors.notify_token }}</span>{% endif %}
     {% if not notify.can_encrypt %}<small>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to save a token: it is kept encrypted.</small>{% endif %}</label>
+  <label class="ntfy-only">Replies topic (optional)
+    <input type="text" name="notify_reply_topic" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none"
+           value="{{ notify.sent.get('notify_reply_topic', notify.reply_topic or '') }}" placeholder="garagebooks-replies">
+    {% if notify.errors.notify_reply_topic %}<span class="error">{{ notify.errors.notify_reply_topic }}</span>{% endif %}
+    <small>With one, <strong>Accept</strong> on a New invoice notice imports it without opening the browser or signing in: ntfy
+      posts the tap to this topic and the app reads it there. Your server must let anyone write to it and the token's user
+      read it. Empty: Accept opens the app instead.</small></label>
   <label class="json-only">Notification address
     <input type="text" inputmode="url" name="notify_url" maxlength="500" autocomplete="off" spellcheck="false" autocapitalize="none"
            value="{{ notify.sent.get('notify_url', '') }}"

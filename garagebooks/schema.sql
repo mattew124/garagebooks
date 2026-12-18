@@ -1905,6 +1905,14 @@ CREATE TABLE IF NOT EXISTS garagebooks.file_hash (
 );
 CREATE INDEX IF NOT EXISTS file_hash_sha384_idx ON garagebooks.file_hash (sha384) WHERE expense_id IS NOT NULL;
 
+-- Accept on a New invoice notice, answered through ntfy (noticereplies).
+--   setting.notify_reply_topic   the ntfy topic the button posts to and the notice_replies job reads, on the server of
+--                                notify_url; NULL: Accept opens the app in the browser instead
+--   found_invoice.answered_at    when the last tap that has been answered was sent, so none is answered twice
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_reply_topic text
+    CHECK (notify_reply_topic IS NULL OR notify_reply_topic ~ '^[A-Za-z0-9_-]{1,64}$');
+ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS answered_at timestamptz;
+
 -- The claims connector's saved provider session, kept here so a connector that loses it (a restart, a rebuilt
 -- container) can be given it back without another email-code sign-in. One row, encrypted by secretbox.py: the
 -- session is as sensitive as the provider password.

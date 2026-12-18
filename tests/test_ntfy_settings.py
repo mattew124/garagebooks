@@ -133,3 +133,24 @@ def test_a_passing_fault_is_tried_three_times_and_a_refusal_once(monkeypatch, an
         with pytest.raises(jobs.JobError):
             notify.send(f"{SERVER}/{TOPIC}", "ntfy", "t", "m", attempts=3, fetch=fetch)
     assert len(fetch.calls) == calls
+
+
+def reply_topic(url):
+    with connect(url) as conn:
+        return conn.execute("SELECT notify_reply_topic FROM garagebooks.setting").fetchone()["notify_reply_topic"]
+
+
+def test_the_replies_topic_is_saved_shown_and_blanked(page):
+    client, url, _ = page
+    post(client, notify_reply_topic="example-replies")
+    assert reply_topic(url) == "example-replies"
+    assert 'value="example-replies"' in client.get("/settings/notifications").data.decode()
+    post(client, notify_reply_topic="")
+    assert reply_topic(url) is None
+
+
+@pytest.mark.parametrize("topic", ["a/b", TOPIC], ids=["not-a-topic", "the-notices-own-topic"])
+def test_a_replies_topic_that_cant_work_is_refused(page, topic):
+    client, url, _ = page
+    assert post(client, notify_reply_topic=topic).status_code == 400
+    assert reply_topic(url) is None

@@ -61,6 +61,37 @@ else can't import anything, and opening it shows a page that sends itself: a lin
 these are two buttons; other services get both addresses as the last lines of the message. Both need the app's
 address set in Settings.
 
+### Accept without opening the browser
+
+By default Accept opens the app, so you may have to sign in first. With ntfy you can instead have the tap itself do it:
+set a **Replies topic** under Settings → Notifications, such as `garagebooks-replies`.
+
+1. Tapping **Accept** makes the ntfy app post a short command to that topic, and clears the notice.
+2. The `notice_replies` job reads the topic each minute (later if another job is busy), checks the command and imports
+   the invoice on the server.
+3. A notice comes back: *Imported: …* with a link to the expense, or *Not imported: …* with the reason and a link to
+   the invoice. The same checks apply as above.
+
+The command holds the secret of that one invoice, which is only in its notice, so nothing else posted to the topic does
+anything. Anyone who can read your notices can accept them. Each tap is answered once; tapping again after a failure
+tries again.
+
+The phone posts without a login, so the server must let anyone write to the replies topic, and the user of your access
+token read it. On your own ntfy server that denies access by default:
+
+```bash
+ntfy access everyone garagebooks-replies write-only
+```
+
+```bash
+ntfy access garagebooks garagebooks-replies read-only
+```
+
+The second names the ntfy user your token belongs to. It works away from home wherever the ntfy app itself reaches your
+server: the Android app uses the client certificate you added for that server for its buttons too. The app's own address
+need not be reachable. ntfy keeps messages for 12 hours by default, so a tap made while the app is down longer is lost.
+Only notices sent after you set the topic have the new button.
+
 **What a folder already holds is not told.** The first time a car's folder is looked at, and again when you choose
 another folder, what is in it is only noted: those files wait on the import page as before. Only what arrives after
 that is told. Lease forms and agreements, and files that don't look like an invoice (a brochure), are not told.
@@ -84,7 +115,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
-| New invoice | **Accept**: imports it, then the expense list; **Open** (and the tap): that car's import page, for that invoice alone |
+| New invoice | **Accept**: imports it, then the expense list (with a [replies topic](#accept-without-opening-the-browser), opens nothing); **Open** (and the tap): that car's import page, for that invoice alone |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |
 | TeslaMate newer than tested | The front page |
@@ -126,7 +157,8 @@ Format: **ntfy**.
 - **Topic**: letters, digits, `_` and `-`, such as `garagebooks`. On a public server pick one that is hard
   to guess.
 - **Access token**: needed if your server denies anonymous publishing. It is sent as a Bearer token. A
-  token for a user who may only write to this one topic is the safest.
+  token for a user who may only write to this one topic (and read the replies topic) is the safest.
+- **Replies topic** (optional): see [Accept without opening the browser](#accept-without-opening-the-browser).
 
 ntfy makes a topic the first time something is published to it. **Save and create topic** saves the three
 and publishes that first message; then subscribe to the topic in the ntfy app. Changing the server drops
@@ -184,4 +216,4 @@ With `SCHEDULER=off` no notices are sent.
 The app adds the table and columns it needs itself. If you use the restricted database role
 (`scripts/provision-db.sh`), run that script again so the role can use the new `notification`, `invoice_watch` and
 `found_invoice` tables.
-(The `notify_token` column needs nothing more: the role already has the `setting` table.)
+(The `notify_token` and `notify_reply_topic` columns need nothing more: the role already has the `setting` table.)
