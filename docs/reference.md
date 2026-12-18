@@ -139,6 +139,26 @@ backup holds it. An ntfy access token, if you set one, is kept encrypted with
 `GARAGEBOOKS_ENCRYPTION_KEY`. Sending is by the `notifications` scheduled job, every 15 minutes. See
 [Notifications](notifications.md).
 
+## Encryption of saved secrets
+
+The sign-ins and keys the app saves (OneDrive and the mailbox, Tesla, the AI key, an ntfy token and the claims
+session) are encrypted by the app before they reach the database, with `GARAGEBOOKS_ENCRYPTION_KEY`:
+
+- **Cipher:** AES-256-GCM, an authenticated mode, so a value that is changed or copied from another place fails to
+  open instead of decrypting to something else. Each value has its own random 96-bit nonce and a 128-bit tag.
+- **Key:** the AES key is derived from `GARAGEBOOKS_ENCRYPTION_KEY` (256 random bits) with HKDF using SHA-384, so
+  the key you give is never used directly.
+- **Why not XTS:** XTS has no authentication and is meant for whole disks or volumes (sector by sector). For
+  values the app saves, an authenticated mode is the right one. Encrypting the volume under the database or the
+  invoice folder is a separate layer, done by the host.
+- **Older values:** up to version 0.7 the values were Fernet (AES-128-CBC with HMAC-SHA-256). They are still read,
+  and the app saves each one again in the current format when it starts (the log says how many).
+
+These are the algorithms the Australian Government Information Security Manual (ISM) lists, but using them is not
+an assessment against it: key management (keeping the key out of backups, rotating it) is yours. The sign-in
+steps of Microsoft and Tesla fix their own use of SHA-256 (PKCE) and the connector's token identifier is an RFC 7638
+thumbprint; those are protocol requirements, not storage.
+
 ## CSRF protection
 
 POSTs must carry a same-origin `Origin`/`Referer` header (CSRF guard). Plain `curl` needs `-H 'Origin: https://your-host'`.

@@ -34,7 +34,7 @@ def features(readme):
 
 def feature_hash(readme=None):
     readme = (ROOT / "README.md").read_text() if readme is None else readme
-    return hashlib.sha256("\n".join(features(readme)).encode()).hexdigest()[:12]
+    return hashlib.sha384("\n".join(features(readme)).encode()).hexdigest()[:12]
 
 
 def entry_parts(text=None):
