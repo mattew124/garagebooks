@@ -1,6 +1,7 @@
 """All SQL lives here. One short-lived connection per request — traffic is one
 person entering the odd invoice, a pool would be machinery for nothing."""
 
+import hashlib
 import logging
 import os
 import re
@@ -782,11 +783,15 @@ _DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longit
 
 
 def insert_expense(conn, v):
-    return conn.execute(
+    expense_id = conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "
         f"VALUES ({', '.join('%(' + f + ')s' for f in _FIELDS)}) RETURNING id",
         {**_DEFAULTS, **v},
     ).fetchone()["id"]
+    for ref in (v.get("invoice_url"), v.get("invoice_path")):      # a PDF stored by the app has its hash noted already
+        if ref:
+            link_file_hash(conn, ref, expense_id)
+    return expense_id
 
 
 def set_expense_charge(conn, expense_id, charge_id):
@@ -1082,6 +1087,38 @@ def remember_read(conn, ref, version, size, text, email=None):
                  "ON CONFLICT (ref) DO UPDATE SET version = EXCLUDED.version, size = EXCLUDED.size, "
                  "text = EXCLUDED.text, email = EXCLUDED.email, read_at = now()",
                  (ref, version, size, text, None if kept is None else Jsonb(kept)))
+
+
+def file_digest(pdf):
+    """The hash a PDF is known by: SHA-384, as hex."""
+    return hashlib.sha384(pdf).hexdigest()
+
+
+def record_file_hash(conn, ref, sha384):
+    """Note the hash of the PDF at `ref`. A file whose bytes have changed since forgets the expense it was linked to."""
+    if not ref or len(ref) > MAX_READ_REF:
+        return
+    conn.execute("INSERT INTO garagebooks.file_hash (ref, sha384) VALUES (%s, %s) ON CONFLICT (ref) DO UPDATE SET "
+                 "expense_id = CASE WHEN file_hash.sha384 = EXCLUDED.sha384 THEN file_hash.expense_id END, "
+                 "sha384 = EXCLUDED.sha384, read_at = now()", (ref, sha384))
+
+
+def file_hash(conn, ref):
+    row = conn.execute("SELECT sha384 FROM garagebooks.file_hash WHERE ref = %s", (ref,)).fetchone()
+    return row["sha384"] if row else None
+
+
+def link_file_hash(conn, ref, expense_id):
+    """The PDF at `ref` now belongs to this expense (a file never read has no hash to link: nothing happens)."""
+    conn.execute("UPDATE garagebooks.file_hash SET expense_id = %s WHERE ref = %s", (expense_id, ref))
+
+
+def expense_with_file(conn, car_id, sha384, ref):
+    """The car's expense that an identical PDF (same bytes) went to, other than the file at `ref` itself: its row, or None."""
+    return conn.execute(
+        f"{_SELECT} WHERE e.id = (SELECT h.expense_id FROM garagebooks.file_hash h "
+        "JOIN garagebooks.expense x ON x.id = h.expense_id WHERE h.sha384 = %s AND h.ref <> %s AND x.car_id = %s "
+        "ORDER BY h.read_at LIMIT 1)", (sha384, ref, car_id)).fetchone()
 
 
 def clear_skipped_imports(conn, car_id):

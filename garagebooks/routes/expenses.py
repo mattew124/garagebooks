@@ -192,6 +192,8 @@ def upload_invoice(ctx, values, pdf):
     timer = docinfo.Timer()
     subfolder = validation.safe_folder_name(category_row["upload_folder"] or category)
     ref = store.upload(store.ensure_subfolder(folder["folder_id"], subfolder), name, pdf)
+    with ctx.connect() as conn:       # the stored copy is recognised by its bytes (the expense takes it on saving)
+        db.record_file_hash(conn, ref, db.file_digest(pdf))
     ctx.log.debug("upload name=%s to=%s subfolder=%s bytes=%d sha256=%s category=%r ms=%d", docinfo.quote(name),
               store.kind, subfolder, len(pdf), docinfo.sha12(pdf), category, timer.ms)
     return store, ref

@@ -1890,3 +1890,17 @@ CREATE TABLE IF NOT EXISTS garagebooks.found_invoice (
 );
 --   found_invoice.token  the secret in a New invoice notice's Accept link, so only the notice can import it at a tap
 ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS token text CHECK (token IS NULL OR length(token) <= 100);
+
+-- The bytes of the PDFs the import has read or the app has stored, so the same document is recognised whatever its name,
+-- folder, link or source (OneDrive, the mailbox, the invoice folder, the Add form).
+--   ref         the file's link or path
+--   sha384      a SHA-384 hash of the PDF's bytes (an ISM-approved algorithm)
+--   expense_id  the expense the file was imported to, attached to or uploaded with; empty until then, and again if that
+--               expense is deleted (the file is then offered like any other)
+CREATE TABLE IF NOT EXISTS garagebooks.file_hash (
+    ref        text PRIMARY KEY CHECK (ref <> '' AND length(ref) <= 4000),
+    sha384     text NOT NULL CHECK (sha384 ~ '^[0-9a-f]{96}$'),
+    expense_id bigint REFERENCES garagebooks.expense (id) ON DELETE SET NULL,
+    read_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS file_hash_sha384_idx ON garagebooks.file_hash (sha384) WHERE expense_id IS NOT NULL;
