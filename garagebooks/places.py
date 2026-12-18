@@ -12,7 +12,7 @@ LOOK_AT = 500
 
 def locate_places(conn, lookup, limit=BATCH):
     """Find the point of up to `limit` places that have none. -> a few words for the Jobs page."""
-    waiting = conn.execute("SELECT id, place FROM garagebooks.expense WHERE place IS NOT NULL AND latitude IS NULL "
+    waiting = conn.execute("SELECT id, place, vendor, litres FROM garagebooks.expense WHERE place IS NOT NULL AND latitude IS NULL "
                            "ORDER BY id LIMIT %s", (LOOK_AT,)).fetchall()
     located = missing = tried = 0
     for row in waiting:
@@ -21,7 +21,7 @@ def locate_places(conn, lookup, limit=BATCH):
         if tried >= limit:
             break
         tried += 1
-        found = lookup.find_place(row["place"])
+        found = lookup.find_place(row["place"], station=row["vendor"] if row["litres"] is not None else None)
         if not found:
             missing += 1
             continue
