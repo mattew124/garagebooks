@@ -120,7 +120,9 @@ def api_prefill(ctx):
     guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,
                              fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
                              fuel_text=again)
-    ai = ask_ai(ctx, text + again, guess, categories, photo=data if upload and images.kind_of(data) else None)
+    ai = ask_ai(ctx, text + again, guess, categories, photo=data if upload and images.kind_of(data) else None,
+                fuel_types=[t["name"] for t in fuel_types])
+    invoices.complete_fuel_figures(guess)       # any two of the amount, litres and price give the third
     with ctx.connect() as conn:
         names = vendors.alias_map(conn)
     fuel_names = {c["name"] for c in categories if c["has_litres"]}
@@ -177,7 +179,7 @@ _AI_ALWAYS = ("date", "amount", "vendor", "category")
 _AI_FUEL = ("time", "litres", "unit_price")
 
 
-def ask_ai(ctx, text, guess, categories, photo=None):
+def ask_ai(ctx, text, guess, categories, photo=None, fuel_types=()):
     """Fill what the rules left blank in `guess` from the LLM set up in Settings, believing only what llm.checked
     does. `photo` is the upload as taken, when it is a photo: it is sent only when Settings allows it and the text
     couldn't give the amount, because a photo is the costly, private way to ask. Every request counts against the
@@ -191,6 +193,7 @@ def ask_ai(ctx, text, guess, categories, photo=None):
     wanted = [f for f in _AI_ALWAYS if guess[f] is None]
     if guess["category"] is None or guess["category"] in fuel_names:
         wanted += [f for f in _AI_FUEL if guess[f] is None]
+        wanted += ["fuel_grade"] if guess["fuel_grade"] is None and fuel_types else []
     if reader is None or not wanted or not (text.strip() or use_photo):
         return done
     wanted += ["odometer_km"] if guess["odometer_km"] is None else []
@@ -203,10 +206,11 @@ def ask_ai(ctx, text, guess, categories, photo=None):
     timer = docinfo.Timer()
     try:
         if use_photo:
-            found = llm.checked(reader.read_photo(images.for_reading(photo), wanted, names), None, names,
-                                today_here(ctx), guess["amount"])
+            found = llm.checked(reader.read_photo(images.for_reading(photo), wanted, names, fuel_types), None, names,
+                                today_here(ctx), guess["amount"], fuel_types)
         else:
-            found = llm.checked(reader.read(text, wanted, names), text, names, today_here(ctx), guess["amount"])
+            found = llm.checked(reader.read(text, wanted, names, fuel_types), text, names, today_here(ctx), guess["amount"],
+                                fuel_types)
     except (llm.LlmError, images.ImageRefused) as exc:
         ctx.log.warning("prefill ai=%s failed: %s", reader.name, exc)
         return {**done, "note": f"{reader.name} couldn't help: {exc}."}
@@ -214,7 +218,8 @@ def ask_ai(ctx, text, guess, categories, photo=None):
         guess[field] = str(int(value)) if field == "odometer_km" else value
     ctx.log.info("prefill ai=%s photo=%d asked=%s filled=%s ms=%d", reader.name, use_photo,
                  ",".join(wanted), ",".join(found), timer.ms)
-    return {**done, "by": reader.name, "fields": ["category_id" if f == "category" else f for f in found]}
+    form_name = {"category": "category_id", "fuel_grade": "fuel_type"}
+    return {**done, "by": reader.name, "fields": [form_name.get(f, f) for f in found]}
 
 
 @routes.get("/api/duplicates")

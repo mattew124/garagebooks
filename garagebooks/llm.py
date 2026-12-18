@@ -36,6 +36,7 @@ FIELDS = {
     "category": "which of these categories it is: {categories}",
     "litres": "the litres of fuel bought, as a number",
     "unit_price": "the fuel's price per litre in dollars, as a number",
+    "fuel_grade": "which of these fuel types the receipt names: {fuel_types}",
     "odometer_km": "the car's odometer in kilometres, as a whole number",
 }
 
@@ -74,9 +75,14 @@ def redact(text):
     return out
 
 
-def question(text, wanted, categories):
+def _asked(wanted, categories, fuel_types):
+    return "\n".join(f'- "{f}": ' + FIELDS[f].format(categories="; ".join(categories), fuel_types="; ".join(fuel_types))
+                     for f in wanted)
+
+
+def question(text, wanted, categories, fuel_types=()):
     """The prompt: the wanted fields, how to give them, and the redacted text."""
-    asked = "\n".join(f'- "{f}": ' + FIELDS[f].format(categories="; ".join(categories)) for f in wanted)
+    asked = _asked(wanted, categories, fuel_types)
     return ("You read Australian receipts and invoices for a car's expense log. The text below was read from one "
             "by OCR, so it may have mistakes; card and account numbers were removed on purpose.\n"
             "Answer with one JSON object holding only these keys:\n" + asked + "\n"
@@ -84,10 +90,10 @@ def question(text, wanted, categories):
             "out: give only what is printed.\n\n----- document text -----\n" + redact(text))
 
 
-def photo_question(wanted, categories):
+def photo_question(wanted, categories, fuel_types=()):
     """The prompt for a photo: the wanted fields and how to give them. The picture is not redacted, so only what the
     receipt is for is asked."""
-    asked = "\n".join(f'- "{f}": ' + FIELDS[f].format(categories="; ".join(categories)) for f in wanted)
+    asked = _asked(wanted, categories, fuel_types)
     return ("You read Australian receipts and invoices for a car's expense log. The attached photo is of one; it may be "
             "small, blurred or at an angle.\nAnswer with one JSON object holding only these keys:\n" + asked + "\n"
             "Give each value as a string, or null when the photo doesn't show it. Never guess, and never work a figure "
@@ -145,17 +151,17 @@ class Gemini:
             raise LlmError(_REFUSALS.get(status, f"Gemini is unavailable just now ({status}); try again later"))
         return got
 
-    def read(self, text, wanted, categories):
+    def read(self, text, wanted, categories, fuel_types=()):
         """-> {field: the answer as given}, for the `wanted` fields of FIELDS. Raises LlmError."""
-        return self._ask([{"text": question(text, wanted, categories)}], wanted)
+        return self._ask([{"text": question(text, wanted, categories, fuel_types)}], wanted)
 
-    def read_photo(self, jpeg, wanted, categories):
+    def read_photo(self, jpeg, wanted, categories, fuel_types=()):
         """-> {field: the answer as given}, read from a JPEG of the document. The same photo is asked about once: a second
         time the first answer is given. Raises LlmError."""
         key = (hashlib.sha256(jpeg).hexdigest(), tuple(wanted))
         if key in PHOTO_ANSWERS:
             return PHOTO_ANSWERS[key]
-        found = self._ask([{"text": photo_question(wanted, categories)},
+        found = self._ask([{"text": photo_question(wanted, categories, fuel_types)},
                            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}], wanted)
         PHOTO_ANSWERS[key] = found
         while len(PHOTO_ANSWERS) > PHOTO_ANSWERS_KEPT:
@@ -241,7 +247,7 @@ def _vendor(value):
     return name if 2 <= len(name) <= 100 and name.isprintable() else None
 
 
-def checked(found, text, categories, today, amount=None):
+def checked(found, text, categories, today, amount=None, fuel_types=()):
     """The answers in `found` that are plausible for this document's `text`, as the form's values: a figure only if
     it is printed in the text, litres and price only if they multiply out to the amount (the one found, else the
     `amount` the rules read). Anything else is dropped. With no `text` (the answer was read from a photo, whose text
@@ -249,6 +255,7 @@ def checked(found, text, categories, today, amount=None):
     fields for review."""
     printed = None if text is None else _printed(text)
     by_lower = {c.lower(): c for c in categories}
+    grades = {t.lower(): t for t in fuel_types}
     out = {}
     for field, value in found.items():
         if value in (None, ""):
@@ -267,6 +274,8 @@ def checked(found, text, categories, today, amount=None):
             out[field] = _vendor(value)
         elif field == "category":
             out[field] = by_lower.get(str(value).strip().lower())
+        elif field == "fuel_grade":
+            out[field] = grades.get(str(value).strip().lower())
     out = {k: v for k, v in out.items() if v is not None}
     if not _adds_up(out.get("litres"), out.get("unit_price"), out.get("amount", amount)):
         out.pop("litres", None)
@@ -275,10 +284,11 @@ def checked(found, text, categories, today, amount=None):
 
 
 def _adds_up(litres, price, amount):
-    """Neither litres nor price, or both and they come to the amount (within 5 cents)."""
-    if litres is None and price is None:
+    """Not both litres and price and an amount, or all three and they come to the amount (within 5 cents): one
+    figure alone, or two with no amount to check them against, has nothing to contradict it."""
+    if None in (litres, price, amount):
         return True
-    return None not in (litres, price, amount) and abs(litres * price - amount) <= Decimal("0.05")
+    return abs(litres * price - amount) <= Decimal("0.05")
 
 
 # ---- the Settings card -----------------------------------------------------------------------------------------

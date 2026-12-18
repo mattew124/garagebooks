@@ -119,7 +119,8 @@ The categories an expense can go in are kept under **Settings → Categories**:
 
 You can say which **fuel type** was bought (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with). Edit that list under
 **Categories**, in **Fuel types**: add, rename or delete (a deleted type leaves its fill-ups without one). A receipt that names the
-grade on its pump line fills it in. The type shows beside the litres in the list and in the Fuel dashboard's table.
+grade on its pump line fills it in (and, with Gemini on, it is asked when the text doesn't say). When a receipt gives any two
+of the amount, the litres and the price per litre, the Add page works out the third. The type shows beside the litres in the list and in the Fuel dashboard's table.
 
 An expense in a category that **Records litres** (**Fuel** to begin with; change it with the tick on the
 **Categories** page) also asks, before the odometer, for the litres and an optional **$/L** (price per litre), whether it was a **partial fill**, and whether you **missed
