@@ -150,7 +150,8 @@ def make_dashboard_refresher(ctx):
             return
         try:
             wrote = dashboard.export(dashboard_dir, ctx.tz, os.environ.get("BASE_PATH", "").rstrip("/"),
-                                     teslamate=ctx.teslamate.found, **_dashboard_facts(ctx))
+                                     teslamate=ctx.teslamate.found, drive=ctx.drive is not None,
+                                     **_dashboard_facts(ctx))
             ctx.log.info("Grafana dashboard %s in %s", "written" if wrote else "already up to date", dashboard_dir)
         except OSError as exc:
             ctx.log.warning("Could not write the Grafana dashboard to %s: %s", dashboard_dir, exc)
