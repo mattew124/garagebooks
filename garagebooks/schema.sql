@@ -1904,3 +1904,14 @@ CREATE TABLE IF NOT EXISTS garagebooks.file_hash (
     read_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS file_hash_sha384_idx ON garagebooks.file_hash (sha384) WHERE expense_id IS NOT NULL;
+
+-- The claims connector's saved provider session, kept here so a connector that loses it (a restart, a rebuilt
+-- container) can be given it back without another email-code sign-in. One row, encrypted by secretbox.py: the
+-- session is as sensitive as the provider password.
+--   session   the encrypted session text (never read back to a page or a log)
+--   saved_at  when it last changed
+CREATE TABLE IF NOT EXISTS garagebooks.claims_session (
+    id       boolean PRIMARY KEY DEFAULT true CHECK (id),
+    session  text NOT NULL CHECK (length(session) <= 600000),
+    saved_at timestamptz NOT NULL DEFAULT now()
+);

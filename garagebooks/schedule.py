@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, invoicewatch, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
+from . import ato, claims_session, db, invoicewatch, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -92,6 +92,9 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice, and reads each new one for the New invoice notice. It only reads: importing is done on the "
                   "import page.")
+    scheduler.add("claims_session", timedelta(hours=1), lambda conn: claims_session.keep(ctx, conn),
+                  "Keeps the claims connector's saved provider sign-in, encrypted, and gives it back if the connector "
+                  "loses it, so a restart doesn't need another emailed code. Does nothing while claims aren't set up.")
     scheduler.add("places", timedelta(minutes=10), lambda conn: places.locate_places(conn, ctx.stations),
                   "Finds the map point of expenses saved with a Location but no point yet (an import, say), on "
                   "OpenStreetMap: a few at a time, never faster than a request a second. Does nothing if address lookup is off.")

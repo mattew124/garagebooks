@@ -367,6 +367,18 @@ def get_notify_token(conn):
     return row["notify_token"] if row else None
 
 
+def get_claims_session(conn):
+    """The connector's saved provider session as stored (encrypted), or None."""
+    row = conn.execute("SELECT session FROM garagebooks.claims_session").fetchone()
+    return row["session"] if row else None
+
+
+def save_claims_session(conn, session):
+    """Keep the encrypted session, the only one."""
+    conn.execute("INSERT INTO garagebooks.claims_session (session) VALUES (%s) ON CONFLICT (id) DO UPDATE"
+                 " SET session = EXCLUDED.session, saved_at = now()", (session,))
+
+
 def save_notify(conn, url, fmt, token=None):
     conn.execute("UPDATE garagebooks.setting SET notify_url = %s, notify_format = %s, notify_token = %s WHERE id = 1",
                  (url, fmt, token))
