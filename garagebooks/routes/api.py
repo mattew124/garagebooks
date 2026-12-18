@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from flask import jsonify, request
 
-from .. import claims as claim_lib, db, docinfo, fuel, images, invoices, llm, sources, storage, validation
+from .. import claims as claim_lib, db, docinfo, fuel, images, invoices, llm, sources, storage, validation, vendors
 from ..constants import STORES
 from .registry import Routes
 from .expenses import dup_view
@@ -121,6 +121,13 @@ def api_prefill(ctx):
                              fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
                              fuel_text=again)
     ai = ask_ai(ctx, text + again, guess, categories, photo=data if upload and images.kind_of(data) else None)
+    with ctx.connect() as conn:
+        names = vendors.alias_map(conn)
+    fuel_names = {c["name"] for c in categories if c["has_litres"]}
+    if guess["litres"] is not None or guess["category"] in fuel_names:      # a fuel receipt: its heading's brand, as it is now
+        guess["vendor"] = vendors.from_heading(text + again, names) or vendors.canonical(guess["vendor"], names, fuel=True)
+    else:
+        guess["vendor"] = vendors.canonical(guess["vendor"], names)
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:

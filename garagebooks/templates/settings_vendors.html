@@ -1,0 +1,33 @@
+{% extends "settings_base.html" %}
+{% block title %}Vendor names{% endblock %}
+{% block settings %}
+<h1>Vendor names</h1>
+<p>A business that has changed its name over the years is still one vendor: Woolworths Caltex, EG Club and Ampol are
+  one, and so are Coles Express and Shell. A fuel receipt's vendor on the Add page is the business it has become, and
+  the dashboard's <em>Fuel by vendor</em> adds the old names to it. Expenses you have saved keep the name they have.</p>
+
+{% for vendor, names in groups %}
+<div class="card stack">
+  <h2>{{ vendor }}</h2>
+  <ul class="plain learned-list">
+    {% for alias, builtin in names %}
+    <li><span>{{ alias }} {% if builtin %}<small>built in</small>{% endif %}</span>
+      {% if not builtin %}<form method="post" action="{{ url_for('vendor_name_delete') }}">
+        <input type="hidden" name="alias" value="{{ alias }}"><button type="submit" class="linklike">Remove</button></form>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}
+
+<form method="post" action="{{ url_for('vendor_name_add') }}" class="card stack">
+  <h2>Add a name</h2>
+  <label>An old or local name
+    <input name="alias" value="{{ sent.alias }}" maxlength="100" autocomplete="off" placeholder="Example Servo">
+    {% if errors.alias %}<span class="error">{{ errors.alias }}</span>{% endif %}</label>
+  <label>The business it is
+    <input name="vendor" value="{{ sent.vendor }}" maxlength="100" autocomplete="off" placeholder="Ampol"></label>
+  <small>The name has to match the whole vendor, apart from capitals and spacing. On a fuel receipt it may also be
+    inside the station's own name. A built-in name is replaced by adding the same name here.</small>
+  <button type="submit" class="button">Add the name</button>
+</form>
+{% endblock %}

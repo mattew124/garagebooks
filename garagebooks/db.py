@@ -883,6 +883,27 @@ def delete_vendor(conn, vendor):
     conn.execute("DELETE FROM garagebooks.learned_vendor WHERE vendor = %s", (vendor,))
 
 
+def vendor_aliases(conn):
+    """Every name and the one it stands for, built-in and the owner's (the owner's wins an alias both have):
+    [{alias, vendor, builtin}], by the vendor."""
+    return conn.execute(
+        "SELECT * FROM (SELECT alias, vendor, false AS builtin FROM garagebooks.vendor_alias UNION ALL "
+        "SELECT alias, vendor, true FROM garagebooks.vendor_alias_builtin b "
+        "WHERE NOT EXISTS (SELECT 1 FROM garagebooks.vendor_alias a WHERE a.alias = b.alias)) names "
+        "ORDER BY lower(vendor), alias").fetchall()
+
+
+def save_vendor_alias(conn, alias, vendor):
+    """The owner's name for `alias` (it wins over a built-in one)."""
+    conn.execute("INSERT INTO garagebooks.vendor_alias (alias, vendor) VALUES (%s, %s) "
+                 "ON CONFLICT (alias) DO UPDATE SET vendor = EXCLUDED.vendor", (alias, vendor))
+
+
+def delete_vendor_alias(conn, alias):
+    """Remove one of the owner's names (a built-in one is not theirs to remove; it comes back if it was replaced)."""
+    conn.execute("DELETE FROM garagebooks.vendor_alias WHERE alias = %s", (alias,))
+
+
 DUPLICATE_WINDOW_DAYS = 14
 # A bill kept for a stretch of time (insurance, registration) is dated when it was issued in one place and when
 # it was paid in another, weeks apart, and its amount can shift a little between the two. Those get a longer

@@ -1921,3 +1921,30 @@ CREATE TABLE IF NOT EXISTS garagebooks.claims_session (
     session  text NOT NULL CHECK (length(session) <= 600000),
     saved_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Names that are one business under another name over the years (Woolworths Caltex, EG Club and Ampol are one;
+-- Coles Express and Shell are one): an alias, in lower case, and the name it stands for. vendor_group() gives a
+-- vendor's group for the dashboard; the Add page names a fuel receipt's vendor the same way.
+--   vendor_alias          the owner's own names (Settings, Vendor names). One for an alias the built-in list also has wins.
+--   vendor_alias_builtin  the names this app ships, made again on each start (the owner never edits it)
+CREATE TABLE IF NOT EXISTS garagebooks.vendor_alias (
+    alias   text PRIMARY KEY CHECK (alias = lower(alias) AND length(alias) BETWEEN 1 AND 100),
+    vendor  text NOT NULL CHECK (length(vendor) BETWEEN 1 AND 100)
+);
+CREATE TABLE IF NOT EXISTS garagebooks.vendor_alias_builtin (
+    alias   text PRIMARY KEY CHECK (alias = lower(alias)),
+    vendor  text NOT NULL
+);
+DELETE FROM garagebooks.vendor_alias_builtin;
+INSERT INTO garagebooks.vendor_alias_builtin (alias, vendor) VALUES
+    ('caltex', 'Ampol'), ('caltex woolworths', 'Ampol'), ('woolworths caltex', 'Ampol'),
+    ('ampol woolworths', 'Ampol'), ('woolworths ampol', 'Ampol'), ('eg ampol', 'Ampol'),
+    ('eg club', 'Ampol'), ('eg australia', 'Ampol'),
+    ('coles express', 'Shell'), ('shell coles express', 'Shell'), ('shell coles', 'Shell'),
+    ('coles shell', 'Shell'), ('reddy express', 'Shell');
+
+CREATE OR REPLACE FUNCTION garagebooks.vendor_group(name text) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT COALESCE((SELECT a.vendor FROM garagebooks.vendor_alias a WHERE a.alias = lower(btrim(name))),
+                    (SELECT b.vendor FROM garagebooks.vendor_alias_builtin b WHERE b.alias = lower(btrim(name))),
+                    NULLIF(btrim(name), ''))
+$$;

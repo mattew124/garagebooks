@@ -15,6 +15,7 @@ PAGES = [
     ("/reminders", "Renew registration"),
     ("/history", "Demo Model 3"),
     ("/learned", "learned"),
+    ("/settings/vendors", "Vendor names"),
     ("/storage", "Invoice storage"),
     ("/settings", "Grafana dashboard URL"),
     ("/settings/invoices", "Invoice file name"),

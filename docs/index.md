@@ -18,7 +18,7 @@ New here? Start with [Setup](setup.md).
 ## Finding your way around
 
 The header holds the links to the everyday pages and stays on one line. **Settings** opens the settings area, with
-its pages listed down the left: General, Categories, Invoice files, Invoice storage, Learned corrections, Tax, Tesla
+its pages listed down the left: General, Categories, Invoice files, Invoice storage, Learned corrections, Vendor names, Tax, Tesla
 invoices and service history, Notifications, Reading with AI and Scheduled jobs. On a phone the header shows **Cars**,
 **Reminders** (with the number needing attention), **+ Add** and a menu button for the rest, and the settings list
 folds behind a button at the top of the page.
@@ -241,3 +241,21 @@ OneDrive is a trademark of Microsoft Corporation and Grafana is a trademark of G
 project is not affiliated with or endorsed by either. The OneDrive and Grafana logos are fetched at
 runtime from [selfh.st/icons](https://selfh.st/icons)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); they are not part of this repository.
+
+
+## Vendor names
+
+A business that has changed its name over the years is still one vendor. **Settings → Vendor names** lists the names
+that are treated as the same: Woolworths Caltex, Caltex Woolworths, EG Ampol, EG Club, EG Australia and Caltex are
+**Ampol**; Coles Express, Shell Coles Express, Coles Shell and Reddy Express are **Shell**. Add your own (for a
+station's local name, say) with the business it is; a name you add replaces a built-in one for the same name.
+
+- **On the Add page** a fuel receipt's vendor is the business it has become: a receipt headed "EG Club" gives Ampol, and
+  a station called "Liberty Exampleton" gives Liberty, because the franchise is what groups your spending. You can still
+  change the vendor before saving.
+- **On the dashboard** *Fuel by vendor* adds the old names to the business. Expenses you have saved keep the vendor
+  they were saved with, so nothing is rewritten.
+- A name has to match the whole vendor (capitals and spacing aside), except on a fuel receipt, where it may be inside
+  the station's own name. A tyre shop called "Shell Cove Tyres" is left alone.
+
+<!-- screenshot: vendor-names - Settings, Vendor names, the built-in groups -->
