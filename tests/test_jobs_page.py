@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from garagebooks import compat, create_app, jobs, jobtext
+from garagebooks import compat, create_app, jobs, jobtext, noticeaccept
 
 from .test_compat import set_newest
 
@@ -33,6 +33,7 @@ def start(url, monkeypatch, scheduler="app", real=False):
         monkeypatch.setenv("DATABASE_URL", url)
         # Not its thread: 20 seconds on it would run every job in the database of whichever test is then running.
         monkeypatch.setattr(jobs.Scheduler, "start_thread", lambda self: None)
+        monkeypatch.setattr(noticeaccept.Listener, "start_thread", lambda self, stop: None)
         app = create_app()
     else:
         app = create_app(connect=lambda: psycopg.connect(url, row_factory=dict_row))

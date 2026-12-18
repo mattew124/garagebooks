@@ -18,7 +18,6 @@ move it to a container of its own.
 | `map_updates` | every 7 days | Asks Škoda's update portal about each car switched on for [map updates](reminders.md#infotainment-map-updates), and adds a reminder for a new release. It sends the car's VIN to Škoda; with no car switched on it sends nothing. |
 | `tesla_service` | every 12 hours | Brings in Tesla's finished service visits as Service expenses. Says *no Tesla connected* until Tesla is. |
 | `notifications` | every 15 minutes | Sends the [notices](notifications.md) you asked for: a reminder coming due, the Microsoft client secret nearing its expiry, the OneDrive or mailbox sign-in lost. Does nothing, and says *off*, until an address is set on the Settings page. |
-| `notice_replies` | every minute | Reads the [replies topic](notifications.md#accept-without-opening-the-browser) for an **Accept** tapped on a New invoice notice, imports that invoice and sends back how it went. Says *off* without a replies topic, and asks ntfy only while there is an invoice to accept. |
 
 A job that was missed (the app was stopped for a day) runs once when something is running again, not
 once for every time it was missed. A new job runs the first time the scheduler looks, within a
