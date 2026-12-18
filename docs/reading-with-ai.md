@@ -1,7 +1,7 @@
 # Reading documents with AI
 
 The Add page reads a chosen invoice or receipt with built-in rules. When those rules leave the **date**, **amount**,
-**vendor**, **category** or, for a fuel receipt, the **time**, **litres** or **price per litre** blank, GarageBooks
+**vendor**, **category** or, for a fuel receipt, the **time**, **litres**, **price per litre** or **fuel type** blank, GarageBooks
 can ask an LLM for just those fields. It is off unless you turn it on, and today the provider is Google Gemini.
 
 ## What is sent, and what is believed
@@ -12,7 +12,7 @@ can ask an LLM for just those fields. It is off unless you turn it on, and today
   the like), masked card numbers, any run of nine or more digits (card, account, phone and ABN numbers), long codes
   and email addresses.
 - **Checked before it is used:** a figure (amount, litres, price, odometer) only if it is printed in the document's
-  text; litres and price only if they multiply out to the amount; a date only if it isn't in the future; a category
+  text; litres and price only if they multiply out to the amount (a litres or price figure alone, with nothing to check it against, is kept); a fuel type only if it is one in your list; a date only if it isn't in the future; a category
   only if it is one of yours. Anything else is dropped, and the field stays blank for you.
 - **Never replaces** a field the built-in rules read.
 - **Shown apart:** the box under the file names what the AI read ("Read by Gemini (marked): amount, date"), and

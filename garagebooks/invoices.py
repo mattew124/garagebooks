@@ -16,7 +16,7 @@ import time
 import calendar
 from collections import Counter
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 from PIL import Image
@@ -780,6 +780,21 @@ def fuel_figures(text):
             if cost >= 1 and any(abs(cost - figure) <= Decimal("0.02") for figure in printed):
                 return litres.quantize(Decimal("0.01")), price.quantize(Decimal("0.001"))
     return None
+
+
+def complete_fuel_figures(guess):
+    """Of the amount, the litres and the price per litre, work out the one missing from the other two, in `guess`.
+    A fill-up's three figures say the same thing, so any two give the third; with fewer, or all three, nothing
+    changes."""
+    amount, litres, price = guess.get("amount"), guess.get("litres"), guess.get("unit_price")
+    if [amount, litres, price].count(None) != 1 or any(v is not None and v <= 0 for v in (amount, litres, price)):
+        return
+    if amount is None:
+        guess["amount"] = (litres * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    elif litres is None:
+        guess["litres"] = (amount / price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        guess["unit_price"] = (amount / litres).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
 def _fuel_brand(text):
