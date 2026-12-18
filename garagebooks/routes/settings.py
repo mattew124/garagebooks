@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from flask import (redirect, render_template, request,
                    url_for)
 
-from .. import ato, db, jobs, lease, llm, mapcard, notices, notify, tax, validation
+from .. import ato, db, jobs, lease, llm, mapcard, notices, notify, places, tax, validation, vendors
 from ..constants import MESSAGES, TAX_PEOPLE
 from .registry import Routes
 from .reminders import open_items
@@ -113,7 +113,20 @@ def settings_tax(ctx):
 def settings_jobs(ctx):
     with ctx.connect() as conn:
         job_list = ctx.scheduler.status(conn)
-    return page("settings_jobs.html", job_list=job_list, jobs_mode=ctx.jobs_mode)
+    return page("settings_jobs.html", job_list=job_list, jobs_mode=ctx.jobs_mode, stations=None)
+
+
+@routes.post("/settings/jobs/stations")
+def settings_jobs_stations(ctx):
+    """Move saved fill-ups to their petrol station's own point, `places.BATCH` at a time (see places.relocate_stations)."""
+    after = request.form.get("after_id", type=int, default=0)
+    with ctx.connect() as conn:
+        done = places.relocate_stations(conn, ctx.stations, vendors.alias_map(conn), max(after, 0))
+        job_list = ctx.scheduler.status(conn)
+    message = (f"{done['moved']} moved to their petrol station, {done['same']} already there, {done['not_found']} not found."
+               + (" More are left: run it again." if done["more"] else " That was the last."))
+    return render_template("settings_jobs.html", errors={}, message=message, job_list=job_list, jobs_mode=ctx.jobs_mode,
+                           stations=done)
 
 
 @routes.get("/settings/notifications")

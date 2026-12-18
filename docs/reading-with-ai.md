@@ -1,7 +1,7 @@
 # Reading documents with AI
 
 The Add page reads a chosen invoice or receipt with built-in rules. When those rules leave the **date**, **amount**,
-**vendor**, **category** or, for a fuel receipt, the **time**, **litres**, **price per litre** or **fuel type** blank, GarageBooks
+**vendor**, **category** or, for a fuel receipt, the **time**, **litres**, **price per litre**, **fuel type** or **odometer** blank, GarageBooks
 can ask an LLM for just those fields. It is off unless you turn it on, and today the provider is Google Gemini.
 
 ## What is sent, and what is believed
@@ -65,3 +65,10 @@ costs a fraction of a cent per document, and the free tier's few requests a minu
 
 When Gemini refuses (a wrong key, the quota used up, the model unknown) or can't be reached, the form keeps what the
 rules read and the box says why. The app's log notes each request's fields and time, never the text or the key.
+
+## The station's name and address
+
+On a fuel receipt the AI is also asked for the station's **street address** (when the rules didn't read one), so
+its map point can be searched for, and for the station's **brand only**: "Liberty Exampleton" becomes "Liberty",
+and the suburb of the address is taken off the end of any other name, so each station's fill-ups group together.
+The address is used for the lookup only and isn't shown as an AI-filled field.

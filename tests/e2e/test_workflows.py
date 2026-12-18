@@ -211,3 +211,11 @@ def test_add_a_reminder_to_every_car(page, demo, live_server, admin):
     expect(page.locator(".car-reminders .reminder", has_text="Check tyre pressures").first).to_be_visible()
     got = admin.execute("SELECT count(DISTINCT car_id) AS n FROM garagebooks.reminder WHERE title = 'Check tyre pressures'").fetchone()["n"]
     assert got == admin.execute("SELECT count(*) AS n FROM garagebooks.car WHERE sold_at IS NULL").fetchone()["n"]
+
+
+def test_the_jobs_page_moves_fill_ups_to_their_station_and_says_what_it_did(page, demo, live_server):
+    """Settings > Scheduled jobs > Fuel station points: the button runs one batch and reports it, whatever it found."""
+    page.goto(live_server + "/settings/jobs")
+    with page.expect_navigation():
+        page.get_by_role("button", name="Move fill-ups to their station").click()
+    expect(page.locator(".settings-body > .notice")).to_contain_text("moved to their petrol station")

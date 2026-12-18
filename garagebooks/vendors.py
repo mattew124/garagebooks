@@ -48,3 +48,20 @@ def canonical(name, aliases, fuel=False):
             if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", plain):
                 return known[word]
     return name
+
+
+_STATE_OR_POSTCODE = re.compile(r"^(?:qld|nsw|vic|tas|sa|wa|nt|act|\d{4})$", re.I)
+
+
+def without_suburb(name, place):
+    """`name` without the suburb of the station's address `place` ("12 Example Road, Exampleton, QLD 4000") on its end:
+    a receipt's "Example Fuel Exampleton" is the business "Example Fuel", so its fill-ups group with the others.
+    A name that is nothing but the suburb, or with no address to know the suburb from, is left as it is."""
+    parts = [part.strip() for part in (place or "").split(",")[1:]]
+    suburb = [w for w in (parts[0].split() if parts else []) if not _STATE_OR_POSTCODE.match(w)]
+    words = (name or "").split()
+    while len(words) > 1 and _STATE_OR_POSTCODE.match(words[-1]):
+        words.pop()
+    if suburb and len(words) > len(suburb) and [w.lower() for w in words[-len(suburb):]] == [w.lower() for w in suburb]:
+        words = words[:-len(suburb)]
+    return " ".join(words) if words else name

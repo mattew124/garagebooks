@@ -101,6 +101,12 @@ class Lookup:
             return None
         return lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
 
+    def find_station(self, place, names):
+        """The point of the petrol station at `place` ("12 Example Road, Suburb QLD") under the first of its `names`
+        OpenStreetMap knows, or None. Never falls back to the street: a point already saved is better than that."""
+        place = " ".join((place or "").split())
+        return next((point for point in (self._station(place, name) for name in names) if point), None)
+
     def _station(self, address, station):
         """The petrol station called `station` on the street of `address` ("12 Example Road, Suburb QLD") as
         (latitude, longitude) Decimals, or None: only an amenity=fuel result on that street is believed."""

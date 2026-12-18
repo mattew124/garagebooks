@@ -31,12 +31,13 @@ MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 FIELDS = {
     "date": "the date of the sale or invoice, as YYYY-MM-DD (dates on Australian documents are day/month/year)",
     "time": "the time of the sale, as HH:MM on a 24-hour clock",
-    "vendor": "the business the money was paid to, as it is known (a brand or trading name)",
+    "vendor": "the business the money was paid to, as it is known: its brand or trading name only, never a suburb or town",
     "amount": "the total paid, including GST, as a number",
     "category": "which of these categories it is: {categories}",
     "litres": "the litres of fuel bought, as a number",
     "unit_price": "the fuel's price per litre in dollars, as a number",
     "fuel_grade": "which of these fuel types the receipt names: {fuel_types}",
+    "address": "the street address of the business where the sale was made, as printed (number, street, suburb, state)",
     "odometer_km": "the car's odometer in kilometres, as a whole number",
 }
 
@@ -272,6 +273,8 @@ def checked(found, text, categories, today, amount=None, fuel_types=()):
             out[field] = _time(value)
         elif field == "vendor":
             out[field] = _vendor(value)
+        elif field == "address":
+            out[field] = " ".join(str(value).split())[:200] or None
         elif field == "category":
             out[field] = by_lower.get(str(value).strip().lower())
         elif field == "fuel_grade":

@@ -23,4 +23,14 @@
     {% endfor %}
   </ul>
 </section>
+<section class="card stack" id="station-points">
+  <h2>Fuel station points</h2>
+  <p>Fill-ups saved before the station itself was searched for sit on the middle of their street, which can be a
+    kilometre from the pumps. This moves each one with an address to its petrol station on OpenStreetMap, {{ 25 }} at a
+    time (never faster than a request a second). A point with no station found is left alone.</p>
+  <form method="post" action="{{ url_for('settings_jobs_stations') }}">
+    <input type="hidden" name="after_id" value="{{ stations.last_id if stations and stations.more else 0 }}">
+    <button type="submit">{% if stations and stations.more %}Go on with the next 25{% else %}Move fill-ups to their station{% endif %}</button>
+  </form>
+</section>
 {% endblock %}
