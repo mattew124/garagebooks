@@ -51,6 +51,9 @@ folder that has no expense yet and wasn't skipped, it reads it the way the impor
 - **Open**, and tapping the notice itself, opens the car's import page with that invoice alone, filled in as read,
   with a link to the PDF or email: check it, correct it, and press **Import ticked**.
 
+An invoice whose category doesn't suit the car (charging in a petrol car's folder, fuel in an electric car's) is told as
+*Invoice in the wrong car's folder?*, with Open only, since it may belong to another car.
+
 Accept never imports anything it can't be sure of. If the invoice looks like an expense already saved, doesn't look
 like an invoice, or has been imported or skipped since, it opens the invoice to check instead, saying why, and saves
 nothing. Pressing it twice imports once. Its link holds a secret that only the notice has, so a link from anywhere

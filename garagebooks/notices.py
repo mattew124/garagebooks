@@ -178,7 +178,8 @@ def _money(amount):
 def invoice_notices(conn):
     """Each new invoice the scans found (invoicewatch) and that is still waiting: not imported, not skipped."""
     rows = conn.execute(
-        "SELECT f.*, c.name AS car_name FROM garagebooks.found_invoice f JOIN garagebooks.car c ON c.id = f.car_id "
+        "SELECT f.*, c.name AS car_name, c.kind AS car_kind, g.applies_to FROM garagebooks.found_invoice f "
+        "JOIN garagebooks.car c ON c.id = f.car_id LEFT JOIN garagebooks.category g ON g.name = f.category "
         f"WHERE NOT f.quiet AND f.found_at > now() - interval '{FOUND_FOR}' ORDER BY f.id").fetchall()
     done = db.known_invoices(conn, [r["ref"] for r in rows])
     skipped = {car_id: db.skipped_import_urls(conn, car_id) for car_id in {r["car_id"] for r in rows}}
@@ -194,12 +195,18 @@ def invoice_notices(conn):
                    if v is None]
         lines = [" · ".join(read)] if read else []
         lines.append(f"From {SOURCE_NAMES[r['kind']]}: {r['name']}.")
-        lines.append(f"Couldn't read the {', '.join(missing)}: open it to fill them in." if missing
-                     else "Accept imports it as it is; Open shows it with the invoice to check first.")
+        wrong_car = r["applies_to"] is not None and not db.applies(r["applies_to"], r["car_kind"])
+        if wrong_car:
+            lines.append(f"{r['category']} doesn't suit {car} ({db.CAR_KINDS[r['car_kind']].lower()}), so this may be "
+                         "another car's invoice. Nothing is imported; Open shows it to check.")
+        else:
+            lines.append(f"Couldn't read the {', '.join(missing)}: open it to fill them in." if missing
+                         else "Accept imports it as it is; Open shows it with the invoice to check first.")
+        heading = "Invoice in the wrong car's folder?" if wrong_car else "New invoice"
         page = ("Open", f"/new-invoices/{r['id']}")
-        sure = not missing and r["token"]
+        sure = not missing and not wrong_car and r["token"]
         buttons = ((("Accept", f"/new-invoices/{r['id']}/accept?token={r['token']}"),) if sure else ()) + (page,)
-        found.append(Notice(f"invoice:{r['id']}", f"New invoice: {what or r['name']} ({car})", "\n".join(lines),
+        found.append(Notice(f"invoice:{r['id']}", f"{heading}: {what or r['name']} ({car})", "\n".join(lines),
                             "info", page, buttons))
     return found
 

@@ -271,15 +271,29 @@ def test_accept_that_cant_be_sure_opens_it_to_check_instead(watched, ms, admin, 
     assert "Not imported" in page
 
 
-def test_a_category_that_doesnt_suit_the_car_is_not_offered_to_accept(watched, ms, admin, monkeypatch):
-    """As on the import page: a charging invoice in a petrol car's folder has no category until the owner gives one."""
+@pytest.fixture
+def charge_for_petrol_car(watched, ms, admin, monkeypatch):
+    """A charging invoice found in the folder of a car that burns petrol."""
     monkeypatch.setitem(TEXT, WHEELS_PDF, WHEELS_TEXT.replace("Tyres", "Charging"))
     kind = admin.execute("SELECT kind FROM garagebooks.car WHERE id = 1").fetchone()["kind"]
     admin.execute("UPDATE garagebooks.car SET kind = 'ICE' WHERE id = 1")
     try:
-        row = wheels_found(watched, ms, admin)
-        assert row["category"] is None
-        (n,) = notices.invoice_notices(admin)
-        assert [label for label, _ in n.buttons] == ["Open"] and "category" in n.message
+        yield wheels_found(watched, ms, admin)
     finally:
         admin.execute("UPDATE garagebooks.car SET kind = %s WHERE id = 1", (kind,))
+
+
+def test_a_charge_in_a_petrol_cars_folder_is_told_as_the_wrong_car(charge_for_petrol_car, admin):
+    """It isn't offered as that car's expense: the notice says why, and has no Accept."""
+    (n,) = notices.invoice_notices(admin)
+    assert n.title.startswith("Invoice in the wrong car's folder?")
+    assert "Charging doesn't suit" in n.message and "Couldn't read" not in n.message
+    assert [label for label, _ in n.buttons] == ["Open"]
+
+
+def test_accepting_a_charge_for_a_petrol_car_opens_it_and_saves_nothing(watched, charge_for_petrol_car, admin):
+    """A notice sent while the car was set up as electric still has its Accept."""
+    r = accept(watched, charge_for_petrol_car)
+    assert r.status_code == 303 and "why=wrong_car" in r.headers["Location"]
+    assert wheels_expenses(admin) == []
+    assert "doesn&#39;t suit this car" in watched.get(r.headers["Location"]).get_data(as_text=True)

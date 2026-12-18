@@ -26,6 +26,7 @@ def register(app, ctx):
 # Why Accept on a New invoice notice opened the invoice to check instead of importing it (?why=).
 NOT_ACCEPTED = {
     "missing": "Not imported: something couldn't be read from it. Fill it in below, then import it.",
+    "wrong_car": "Not imported: its category doesn't suit this car, so it may be another car's invoice. Check it below.",
     "duplicate": "Not imported: it looks like an expense already saved. Check it below.",
     "not_invoice": "Not imported: it doesn't look like an invoice. Check it below.",
     "invalid": "Not imported: what was read isn't a whole expense. Correct it below, then import it.",
