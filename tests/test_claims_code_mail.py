@@ -163,6 +163,16 @@ def test_the_status_check_reads_the_code_from_the_inbox_and_sends_it_once(app_fo
     assert sent_codes(fake) == ["123456"], "the same email's code is not sent twice"
 
 
+def test_the_status_says_when_it_has_found_the_email_and_sent_its_code_so_the_page_can_say_so(app_for, ms, fake, monkeypatch):
+    client = sign_in_page(app_for, ms, fake, monkeypatch)
+    before = client.get("/claims/signin/status").get_json()
+    assert before["signin"]["state"] == "code_needed" and before["from_mailbox"] is False
+    ms.messages = [code_email("2026-12-04T01:00:20Z")]
+    found = client.get("/claims/signin/status").get_json()
+    assert found["signin"]["state"] == "checking" and found["from_mailbox"] is True
+    assert "email" in found["signin"]["message"].lower() and "123456" not in found["signin"]["message"]
+
+
 def test_a_blank_sender_means_smart_and_only_that_email_counts(app_for, ms, fake, monkeypatch):
     client = sign_in_page(app_for, ms, fake, monkeypatch, mail_from="")
     ms.messages = [code_email("2026-12-04T01:00:20Z", address="no-reply@provider.example"),

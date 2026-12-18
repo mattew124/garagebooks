@@ -54,6 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (mailHint) document.addEventListener("visibilitychange", checkMailbox);
   let timer = null;
   let giveUp = 0;
+  let fromMailbox = false;      // the code was read from the mailbox and sent: later checks still say so
   const poll = async () => {
     let state = null;
     try {
@@ -73,11 +74,19 @@ document.addEventListener("DOMContentLoaded", () => {
       start.disabled = false;
       return;
     }
+    if (state && state.from_mailbox) fromMailbox = true;
     if (signin.state === "code_needed") {
-      show(message, signin.message || "Enter the code the provider sent you.");
+      const reading = channelBox.value === "email" && state && state.mail_connected;
+      show(message, reading
+        ? "Waiting for the provider's email. When it arrives, its code is read from your Inbox and sent for you. You can also type it below."
+        : signin.message || "Enter the code the provider sent you.");
       codeForm.hidden = false;
-    } else if (signin.state === "starting" || signin.state === "checking") {
-      show(message, signin.message || "Working on it…");
+    } else if (signin.state === "starting") {
+      show(message, signin.message || "Starting the sign-in. The provider is checking the password and sending the code.");
+    } else if (signin.state === "checking") {
+      show(message, fromMailbox
+        ? "Found the provider's email and sent its code. Waiting for the provider to accept it."
+        : signin.message || "Code sent. Waiting for the provider to accept it.");
     }
     if (Date.now() > giveUp) {
       clearInterval(timer);
@@ -97,7 +106,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const from = box.querySelector("[name=mail_from]");
     const out = await send(box.dataset.startUrl, { channel: channel.value, mail_from: from.value });
     if (!out.ok) { show(failure, out.error || "Signing in couldn't be started."); start.disabled = false; return; }
-    show(message, "Signing in…");
+    fromMailbox = false;
+    show(message, "Signing in. Asking the provider to send the code…");
     watch();
   });
   codeForm.addEventListener("submit", async (ev) => {
@@ -106,7 +116,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const out = await send(box.dataset.codeUrl, { code: codeForm.elements.code.value });
     if (!out.ok) { show(failure, out.error || "The code couldn't be sent."); return; }
     codeForm.hidden = true;
-    show(message, "Checking the code…");
+    show(message, "Code sent. Waiting for the provider to accept it.");
     watch();
   });
 });
