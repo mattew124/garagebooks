@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, invoicewatch, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
+from . import ato, db, invoicewatch, jobs, mapupdates, noticereplies, notices, notify, onedrive, outlook, places, storage, tax
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -24,12 +24,18 @@ def sync_drive_listing(ctx, conn):
     return f"{said}; {found} new invoice{'' if found == 1 else 's'} found" if found else said
 
 
-def run_notices(ctx, conn):
-    def send(url, fmt, title, message, **kw):
-        token = notify.open_token(ctx.secret_box, db.get_notify_token(conn))
-        ctx.send_notice(url, fmt, title, message, token=token, attempts=notify.ATTEMPTS, **kw)
+def _notify_token(ctx, conn):
+    return notify.open_token(ctx.secret_box, db.get_notify_token(conn))
 
-    return notices.run(conn, send, ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
+
+def _sender(ctx, conn):
+    def send(url, fmt, title, message, **kw):
+        ctx.send_notice(url, fmt, title, message, token=_notify_token(ctx, conn), attempts=notify.ATTEMPTS, **kw)
+    return send
+
+
+def run_notices(ctx, conn):
+    return notices.run(conn, _sender(ctx, conn), ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
                        onedrive=ctx.drive is not None, signin_check=lambda: check_signin(ctx))
 
 
@@ -88,6 +94,10 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
     scheduler.add("notifications", timedelta(minutes=15), lambda conn: run_notices(ctx, conn),
                   "Sends the notices you have asked for (Settings, Notifications): a reminder coming due, the OneDrive "
                   "client secret nearing its expiry, the OneDrive sign-in lost. Each is sent once.")
+    scheduler.add("notice_replies", timedelta(minutes=1),
+                  lambda conn: noticereplies.run(ctx, conn, _sender(ctx, conn), lambda: _notify_token(ctx, conn)),
+                  "Reads the replies topic (Settings, Notifications) for an Accept tapped on a New invoice notice, imports "
+                  "that invoice and sends back how it went. Asks only while there is one to accept.", quiet=True)
     scheduler.add("mail", timedelta(minutes=30), lambda conn: check_mail(ctx, conn),
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice, and reads each new one for the New invoice notice. It only reads: importing is done on the "
