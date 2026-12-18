@@ -263,7 +263,7 @@ def _notify_accept(ctx, errors, address, token, unchanged):
             for _ in notify.events(address, notify.open_token(ctx.secret_box, token), poll=True):
                 break
         except jobs.JobError as exc:
-            errors["notify_accept"] = f"{exc} Nothing was saved: see How to set this up."
+            errors["notify_accept"] = f"{exc} Nothing was saved: the link above says how to allow it."
     return "notify_accept" not in errors
 
 
