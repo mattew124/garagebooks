@@ -1,0 +1,1 @@
+**Accept a new invoice from the ntfy notice without opening the browser or signing in.** Set a **Replies topic** under Settings → Notifications: the tap goes back through ntfy, the server imports the invoice, and a notice says how it went.
