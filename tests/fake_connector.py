@@ -67,6 +67,7 @@ def defaults():
         "statuses": {},          # provider_id -> a status entry to answer with
         "transactions": [],      # what POST /v1/transactions answers with (rows as in docs/claims-connector.md)
         "claims": [],            # ... and its claim history (one row per claim line)
+        "session": '{"cookies": [], "origins": []}',   # what GET /v1/session answers with (PUT /v1/session replaces it)
     }
 
 
@@ -98,7 +99,18 @@ class Fake:
         cfg = self.config
         if (method, path) == ("GET", "/v1/health"):
             return 200, {"ok": True, "provider": PROVIDER, "session_saved": cfg["signed_in"],
-                         "signin": cfg["signin"], **{k: cfg[k] for k in ("session_valid", "session_checked_at") if k in cfg}}
+                         "signin": cfg["signin"], **{k: cfg[k] for k in ("session_valid", "session_checked_at", "session_expires") if k in cfg}}
+        if (method, path) == ("GET", "/v1/session"):
+            if "session" in cfg["override"]:
+                return cfg["override"]["session"]
+            if not cfg["signed_in"]:
+                return 409, {"ok": False, "error": "No session is saved: sign in.", "needs": "signin"}
+            return 200, {"ok": True, "session": cfg["session"]}
+        if (method, path) == ("PUT", "/v1/session"):
+            if not isinstance(body.get("session"), str):
+                return 400, {"ok": False, "error": "session must be a string."}
+            cfg["signed_in"], cfg["session"] = True, body["session"]
+            return 200, {"ok": True}
         if (method, path) == ("POST", "/v1/signin"):
             cfg["signin"] = {"state": "code_needed", "message": "Enter the code the provider sent you.",
                              "since": cfg.get("since", "2026-12-04T01:00:00+00:00")}
@@ -240,6 +252,9 @@ class Fake:
 
             def do_GET(self):   # noqa: N802 - http.server's names
                 self.reply(*fake.handle("GET", self.path, self.headers.get("Authorization"), {}))
+
+            def do_PUT(self):   # noqa: N802
+                self.reply(*fake.handle("PUT", self.path, self.headers.get("Authorization"), self.body()))
 
             def do_POST(self):  # noqa: N802
                 body = self.body()

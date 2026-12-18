@@ -1912,3 +1912,14 @@ CREATE INDEX IF NOT EXISTS file_hash_sha384_idx ON garagebooks.file_hash (sha384
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_reply_topic text
     CHECK (notify_reply_topic IS NULL OR notify_reply_topic ~ '^[A-Za-z0-9_-]{1,64}$');
 ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS answered_at timestamptz;
+
+-- The claims connector's saved provider session, kept here so a connector that loses it (a restart, a rebuilt
+-- container) can be given it back without another email-code sign-in. One row, encrypted by secretbox.py: the
+-- session is as sensitive as the provider password.
+--   session   the encrypted session text (never read back to a page or a log)
+--   saved_at  when it last changed
+CREATE TABLE IF NOT EXISTS garagebooks.claims_session (
+    id       boolean PRIMARY KEY DEFAULT true CHECK (id),
+    session  text NOT NULL CHECK (length(session) <= 600000),
+    saved_at timestamptz NOT NULL DEFAULT now()
+);

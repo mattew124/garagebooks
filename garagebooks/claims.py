@@ -278,6 +278,14 @@ class Connector:
     def status(self, provider_ids):
         return self.call("POST", "status", {"provider_ids": list(provider_ids)})
 
+    def session(self):
+        """The connector's saved provider session (an opaque string, as sensitive as the password): never log it."""
+        return self.call("GET", "session", timeout=30)
+
+    def restore_session(self, session):
+        """Give the connector a session it kept before. It is installed only when asked, and never over a live one."""
+        return self.call("PUT", "session", {"session": session}, timeout=30)
+
     def signin(self, channel="sms"):
         return self.call("POST", "signin", {"channel": channel})
 
