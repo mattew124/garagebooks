@@ -408,7 +408,7 @@ def locate(ctx, values, current=None):
     if current and current["place"] == place and current["latitude"] is not None:
         values["latitude"], values["longitude"] = current["latitude"], current["longitude"]
         return
-    found = ctx.stations.find_place(place)
+    found = ctx.stations.find_place(place, station=values.get("vendor") if values.get("litres") is not None else None)
     values["latitude"], values["longitude"] = found if found else (None, None)
 
 

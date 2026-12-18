@@ -124,7 +124,7 @@ def api_prefill(ctx):
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
-        place = ctx.stations.find(invoices.station_queries(text + again))
+        place = ctx.stations.find(invoices.station_queries(text + again), station=guess["vendor"])
         if place:
             location = place["query"]
             location_note = (f"From the receipt's address{'' if place['exact'] else ' (the street, not the exact spot)'}. "

@@ -42,7 +42,10 @@ The app asks OpenStreetMap's public search (`nominatim.openstreetmap.org`) where
 fuel receipt is chosen on the Add page (only the station's street, suburb, state and postcode as read from the
 receipt's heading are sent, at most four tries; an answer is only used when it is on the street asked for), and when
 an expense with a **Location** is saved, or a Tesla charging session is brought in (only that place or address text is
-sent, once for each place, kept until the app restarts). Never faster than one request a second. OpenStreetMap sees
+sent, once for each place, kept until the app restarts). For a fuel expense the station's name (its vendor) goes with
+the street too, without the building number, and only an OpenStreetMap petrol station on that street is used as the
+point: the street's own point can be a kilometre from the pumps. When the address isn't found on the Add page, the
+station is searched for in the same way. Never faster than one request a second. OpenStreetMap sees
 the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).

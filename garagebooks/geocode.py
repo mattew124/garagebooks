@@ -6,7 +6,9 @@ with it (OpenStreetMap sees the server's address and a User-Agent naming this ap
 switches it off. Nominatim's usage policy asks for a named User-Agent, at most a request a second and no repeats:
 answers are kept for the process's life.
 
-A receipt's address is only believed when it is on the street that was asked for. A failed or refused lookup finds
+A receipt's address is only believed when it is on the street that was asked for. A fuel receipt also names its
+station: that name is searched for on the street, and only an OpenStreetMap petrol station (amenity=fuel) on that
+street is believed, because the street's own point can be a kilometre from the pumps. A failed or refused lookup finds
 nothing, and the expense is saved with the place as typed and no point on the map.
 """
 
@@ -24,6 +26,7 @@ SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 TIMEOUT_SECONDS = 5
 PAUSE_SECONDS = 1.0
 MAX_QUERIES = 4
+STATION_RESULTS = 5          # a station search's answers looked through for a petrol station
 MAX_BYTES = 256 * 1024
 _AU_STATE = re.compile(r", (?:QLD|NSW|VIC|SA|WA|TAS|NT|ACT)(?: \d{4})?$")
 
@@ -44,11 +47,13 @@ class Lookup:
         self._lock = threading.Lock()
         self._last = float("-inf")
         self._answers = {}
+        self._lists = {}
 
-    def find(self, queries):
+    def find(self, queries, station=None):
         """The first of `queries` ("12 Example Road, Suburb, QLD") OpenStreetMap knows.
         -> {"location": "lat, lon", "query": the one that matched, "exact": the building, not just the street},
-        or None."""
+        or None. When none is known and the receipt named its `station`, the petrol station of that name on the
+        street is searched for instead."""
         if not self.enabled:
             return None
         for query in queries[:MAX_QUERIES]:
@@ -60,6 +65,10 @@ class Lookup:
             found = _believe(place, query)
             if found:
                 return found
+        for query in queries[:MAX_QUERIES] if station else ():
+            point = self._station(query, station)
+            if point:
+                return {"location": f"{point[0]}, {point[1]}", "query": query, "exact": True}
         return None
 
     def unfound(self, text):
@@ -67,12 +76,16 @@ class Lookup:
         text = " ".join((text or "").split())
         return text in self._answers and self._answers[text] is None
 
-    def find_place(self, text):
+    def find_place(self, text, station=None):
         """Where a place or address typed in (Exampleton, QLD) is, as OpenStreetMap's first answer.
-        -> (latitude, longitude) as Decimals, or None. Unlike `find` it takes any place, not just a street."""
+        -> (latitude, longitude) as Decimals, or None. Unlike `find` it takes any place, not just a street. With
+        the `station` a fuel receipt named, the petrol station of that name on the address's street comes first."""
         text = " ".join((text or "").split())
         if not self.enabled or not text:
             return None
+        point = self._station(text, station)
+        if point:
+            return point
         try:
             place = self._ask(text)
             if place is None and " - " in text:            # "Exampleton, QLD - The Big Thing": the town will do
@@ -87,6 +100,57 @@ class Lookup:
         if not (lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
             return None
         return lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
+
+    def _station(self, address, station):
+        """The petrol station called `station` on the street of `address` ("12 Example Road, Suburb QLD") as
+        (latitude, longitude) Decimals, or None: only an amenity=fuel result on that street is believed."""
+        station = " ".join((station or "").split())[:60]
+        street, _, rest = (part.strip() for part in address.partition(","))
+        words = street.split()
+        if not (words and words[0][0].isdigit()):
+            return None                      # a town or suburb, not a street address: nothing to find a station on
+        while words and (any(c.isdigit() for c in words[0]) or words[0] in ("-", "\u2013")):
+            words.pop(0)                     # the number (or range) is the building's; the station is what is asked for
+        if not (self.enabled and station and words and rest):
+            return None
+        query = f"{station}, {' '.join(words)}, {rest}"
+        try:
+            places = self._search(query, STATION_RESULTS)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            log.info("station lookup failed: %s", exc)
+            return None
+        name = _words(words and " ".join(words) + " x")
+        for place in places:
+            try:
+                road = place["address"]["road"].lower()
+                lat, lon = Decimal(str(place["lat"])), Decimal(str(place["lon"]))
+                fuel = place["category"] == "amenity" and place["type"] == "fuel"
+            except (KeyError, TypeError, ArithmeticError, AttributeError):
+                continue
+            if (fuel and name and all(re.search(rf"\b{re.escape(w)}\b", road) for w in name)
+                    and lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
+                return lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
+        return None
+
+    def _search(self, query, limit):
+        """Up to `limit` of OpenStreetMap's answers to `query`, best first; kept for the process's life."""
+        with self._lock:
+            if (query, limit) in self._lists:
+                return self._lists[(query, limit)]
+            time.sleep(max(0.0, self._last + self._pause - time.monotonic()))
+            params = {"q": query, "format": "jsonv2", "limit": str(limit), "addressdetails": "1"}
+            if _AU_STATE.search(query):
+                params["countrycodes"] = "au"
+            try:
+                body = (self._fetch or _get)(f"{SEARCH_URL}?{urllib.parse.urlencode(params)}",
+                                             {"User-Agent": self._agent})
+            finally:
+                self._last = time.monotonic()
+            places = json.loads(body)
+            if not isinstance(places, list):
+                raise ValueError("unexpected reply")
+            self._lists[(query, limit)] = places
+            return places
 
     def _ask(self, query):
         with self._lock:
