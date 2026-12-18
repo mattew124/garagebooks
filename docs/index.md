@@ -258,4 +258,4 @@ station's local name, say) with the business it is; a name you add replaces a bu
 - A name has to match the whole vendor (capitals and spacing aside), except on a fuel receipt, where it may be inside
   the station's own name. A tyre shop called "Shell Cove Tyres" is left alone.
 
-<!-- screenshot: vendor-names - Settings, Vendor names, the built-in groups -->
+![The Vendor names page of Settings, with the built-in groups](images/vendor-names.png)
