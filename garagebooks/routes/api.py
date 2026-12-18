@@ -133,7 +133,10 @@ def api_prefill(ctx):
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
-        place = ctx.stations.find(invoices.station_queries(text + again), station=guess["vendor"])
+        queries = invoices.station_queries(text + again) or ([guess["address"]] if guess.get("address") else [])
+        if guess["vendor"] and queries:             # a station's suburb is not part of its name
+            guess["vendor"] = vendors.without_suburb(guess["vendor"], queries[0])
+        place = ctx.stations.find(queries, station=guess["vendor"])
         if place:
             location = place["query"]
             location_note = (f"From the receipt's address{'' if place['exact'] else ' (the street, not the exact spot)'}. "
@@ -191,12 +194,15 @@ def ask_ai(ctx, text, guess, categories, photo=None, fuel_types=()):
     use_photo = bool(photo) and settings["image"] and guess["amount"] is None
     fuel_names = {c["name"] for c in categories if c["has_litres"]}
     wanted = [f for f in _AI_ALWAYS if guess[f] is None]
-    if guess["category"] is None or guess["category"] in fuel_names:
+    fuel = guess["category"] is None or guess["category"] in fuel_names
+    if fuel:
         wanted += [f for f in _AI_FUEL if guess[f] is None]
         wanted += ["fuel_grade"] if guess["fuel_grade"] is None and fuel_types else []
+        wanted += ["address"] if not invoices.station_queries(text) else []     # the rules read none: for the station's point
+    # A receipt rarely prints the odometer, so it is asked for alongside others, or on a fuel receipt (written by hand).
+    wanted += ["odometer_km"] if guess["odometer_km"] is None and (wanted or fuel) else []
     if reader is None or not wanted or not (text.strip() or use_photo):
         return done
-    wanted += ["odometer_km"] if guess["odometer_km"] is None else []
     names = [c["name"] for c in categories]
     with ctx.connect() as conn:
         allowed = db.take_llm_request(conn, today_here(ctx), settings["daily_limit"])
@@ -216,6 +222,7 @@ def ask_ai(ctx, text, guess, categories, photo=None, fuel_types=()):
         return {**done, "note": f"{reader.name} couldn't help: {exc}."}
     for field, value in found.items():
         guess[field] = str(int(value)) if field == "odometer_km" else value
+    found.pop("address", None)          # the station's address is looked up for the map, not shown as an AI-filled field
     ctx.log.info("prefill ai=%s photo=%d asked=%s filled=%s ms=%d", reader.name, use_photo,
                  ",".join(wanted), ",".join(found), timer.ms)
     form_name = {"category": "category_id", "fuel_grade": "fuel_type"}

@@ -94,3 +94,12 @@ waits for its next turn, so a fault does not turn into a loop.
 If you use the least-privilege role from `scripts/provision-db.sh` with `SKIP_MIGRATE=1`, run the script
 again after upgrading: the scheduler needs the grant on the `garagebooks.job` table that this
 version adds.
+
+## Fuel station points
+
+Fill-ups saved before a station's own point was searched for sit on the middle of their street, which can be a
+kilometre from the pumps. **Settings, Scheduled jobs, Fuel station points** has a button, **Move fill-ups to their
+station**, that fixes them 25 at a time: each fill-up with an address is looked up as a petrol station on its street
+(under its vendor's name, then its business's name, then its old names from **Vendor names**), and moved only if
+OpenStreetMap knows that station. A fill-up it can't find keeps its point. The page says how many it moved and, if
+there are more, the button goes on with the next 25. It never asks faster than a request a second.
