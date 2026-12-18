@@ -22,6 +22,7 @@ Where it runs is the installer's choice (SCHEDULER):
   off      nobody runs them
 """
 
+import logging
 import re
 import threading
 from dataclasses import dataclass
@@ -49,6 +50,7 @@ class Job:
     every: timedelta
     run: object               # callable(conn) -> str | None
     description: str = ""
+    quiet: bool = False       # one that runs every minute: its successes are logged at debug only
 
 
 def mode(env):
@@ -65,14 +67,14 @@ class Scheduler:
         self.clock = clock or (lambda: datetime.now(UTC))
         self.jobs = {}
 
-    def add(self, name, every, run, description=""):
+    def add(self, name, every, run, description="", quiet=False):
         if not NAME.fullmatch(name or ""):
             raise ValueError(f"A job's name is lower-case letters, digits and underscores (not {name!r}).")
         if name in self.jobs:
             raise ValueError(f"There is already a job called {name}.")
         if every < SHORTEST:
             raise ValueError(f"The job {name} would run more often than once a minute.")
-        self.jobs[name] = Job(name, every, run, description)
+        self.jobs[name] = Job(name, every, run, description, quiet)
 
     def _claim(self, conn, job, now):
         """Take this job if it is due: one UPDATE, so of several processes asking at once only one
@@ -118,7 +120,7 @@ class Scheduler:
                     "UPDATE garagebooks.job SET last_finished_at = %s, last_ok = %s, last_message = %s WHERE name = %s",
                     (self.clock(), ok, message[:MESSAGE_LENGTH] if message else None, job.name))
                 if ok:
-                    self.log.info("job %s: done%s", job.name, f" ({message})" if message else "")
+                    self.log.log(logging.DEBUG if job.quiet else logging.INFO, "job %s: done%s", job.name, f" ({message})" if message else "")
                 ran.append(job.name)
         return ran
 
