@@ -98,7 +98,7 @@ class Fake:
         cfg = self.config
         if (method, path) == ("GET", "/v1/health"):
             return 200, {"ok": True, "provider": PROVIDER, "session_saved": cfg["signed_in"],
-                         "signin": cfg["signin"]}
+                         "signin": cfg["signin"], **{k: cfg[k] for k in ("session_valid", "session_checked_at") if k in cfg}}
         if (method, path) == ("POST", "/v1/signin"):
             cfg["signin"] = {"state": "code_needed", "message": "Enter the code the provider sent you.",
                              "since": cfg.get("since", "2026-12-04T01:00:00+00:00")}

@@ -153,8 +153,14 @@ Answers 200 with whether the connector is up and signed in to the provider:
 
 ```json
 {"ok": true, "provider": "Example Salary Packaging", "session_saved": true,
+ "session_valid": true, "session_checked_at": "2026-12-17T20:00:00+00:00",
  "signin": {"state": "idle"}}
 ```
+
+`session_valid` and `session_checked_at` are optional: a connector that checks, about once a day, that the provider
+still accepts its saved session says so here (`session_valid` is `false` for a session that was refused, and
+`null` before the first check). The page then shows "Not signed in" and the sign-in card before a claim fails.
+A connector without them is treated as before: a saved session counts as signed in.
 
 `signin.state` is one of `idle`, `starting`, `code_needed`, `checking`, `signed_in` or `failed`, with an
 optional `message` (what to enter) and `error` (why it failed).
