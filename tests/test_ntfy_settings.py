@@ -4,6 +4,7 @@ once saved; levels as priority and tags; a short retry. Every address and token 
 import io
 import re
 import urllib.error
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -175,7 +176,7 @@ def test_accept_is_refused_with_how_to_allow_it_when_the_token_cant_read_the_top
     client, url, _ = page
     topic.status = 403
     html = post(client, notify_accept="1")
-    assert html.status_code == 400 and "read-write" in html.data.decode() and "HTTP 403" in html.data.decode()
+    assert html.status_code == 400 and "link above" in html.data.decode() and "HTTP 403" in html.data.decode()
     assert not accept_on(url)
 
 
@@ -187,6 +188,8 @@ def test_accept_needs_a_token_not_a_login_in_the_address(page, topic):
     assert not accept_on(url) and topic.seen == []
 
 
-def test_the_page_says_how_to_set_accept_up(page):
+def test_the_page_links_to_how_to_set_accept_up(page):
+    """The link goes to a heading the docs have."""
     html = page[0].get("/settings/notifications").data.decode()
-    assert "ntfy access USER TOPIC read-write" in html
+    assert "notifications/#accept-without-opening-the-browser" in html
+    assert "\n### Accept without opening the browser\n" in Path("docs/notifications.md").read_text()
