@@ -1,0 +1,79 @@
+"""An invoice kept in OneDrive opens through the app (/invoice/<id>): the app fetches it with its own sign-in,
+so the browser never needs to reach OneDrive or be signed in to it. All values are invented."""
+
+import pytest
+
+from tests.test_claims import (ONEDRIVE_URL, SHARE_URL, drive_client, expense, fake, lease, ms, said,  # noqa: F401
+                               client)
+from tests.test_onedrive import an_hour_passes
+from tests.test_validation import PDF
+
+GONE_URL = "https://onedrive.live.com?cid=ABC&id=ABC!GONE"
+
+
+def drive_expense(admin, url=ONEDRIVE_URL):
+    return expense(admin, invoice_path=None, invoice_url=url)
+
+
+@pytest.mark.parametrize("url", [ONEDRIVE_URL, SHARE_URL], ids=["by item id", "by share link"])
+def test_a_onedrive_invoice_opens_in_the_browser_as_a_pdf(drive_client, admin, url):
+    eid = drive_expense(admin, url)
+    resp = drive_client.get(f"/invoice/{eid}")
+    assert resp.status_code == 200 and resp.data == PDF and resp.mimetype == "application/pdf"
+    assert resp.headers["Content-Disposition"].startswith("inline") and "receipt.pdf" in resp.headers["Content-Disposition"]
+    assert resp.headers["Cache-Control"] == "private, no-cache"
+
+
+def test_download_saves_it_instead(drive_client, admin):
+    resp = drive_client.get(f"/invoice/{drive_expense(admin)}?download=1")
+    assert resp.data == PDF and resp.headers["Content-Disposition"].startswith("attachment")
+
+
+def test_the_lists_link_to_the_app_not_to_onedrive(drive_client, admin):
+    eid = drive_expense(admin)
+    for page in ("/", f"/{eid}", f"/{eid}/edit"):
+        html = drive_client.get(page).data.decode()
+        assert f'href="/invoice/{eid}' in html, page
+        assert 'href="https://onedrive.live.com' not in html, page
+
+
+def test_without_onedrive_set_up_the_link_stays_a_plain_link(client, admin):
+    eid = drive_expense(admin)
+    html = client.get("/").data.decode()
+    assert f'href="{ONEDRIVE_URL}"'.replace("&", "&amp;") in html and f"/invoice/{eid}" not in html
+    assert client.get(f"/invoice/{eid}").status_code == 404
+
+
+def test_a_link_that_is_not_onedrive_is_left_alone(drive_client, admin):
+    eid = drive_expense(admin, "https://example.com/receipt.pdf")
+    assert 'href="https://example.com/receipt.pdf"' in drive_client.get("/").data.decode()
+    assert drive_client.get(f"/invoice/{eid}").status_code == 404
+
+
+def test_a_file_that_has_gone_from_onedrive_is_explained(drive_client, admin):
+    resp = drive_client.get(f"/invoice/{drive_expense(admin, GONE_URL)}")
+    assert resp.status_code == 404 and "isn't in OneDrive any more" in said(resp)
+
+
+def test_a_lapsed_sign_in_is_explained(drive_client, admin, ms, monkeypatch):
+    eid = drive_expense(admin)
+    ms.refresh_ok = False
+    an_hour_passes(monkeypatch)
+    resp = drive_client.get(f"/invoice/{eid}")
+    assert resp.status_code == 502 and "OneDrive sign-in has expired" in said(resp)
+
+
+def test_a_file_that_is_not_a_pdf_is_never_shown_as_a_page(drive_client, admin, monkeypatch):
+    eid = drive_expense(admin)
+    monkeypatch.setattr("tests.test_onedrive.PDF", b"<script>alert(1)</script>")
+    resp = drive_client.get(f"/invoice/{eid}")
+    assert resp.mimetype == "application/octet-stream" and resp.headers["Content-Disposition"].startswith("attachment")
+
+
+def test_an_attached_onedrive_document_opens_through_the_app(drive_client, admin):
+    eid = drive_expense(admin)
+    doc = admin.execute("INSERT INTO garagebooks.expense_document (expense_id, name, invoice_url) "
+                        "VALUES (%s, 'Quote.pdf', %s) RETURNING id", (eid, ONEDRIVE_URL)).fetchone()["id"]
+    assert f'href="/document/{doc}"' in drive_client.get(f"/{eid}").data.decode()
+    resp = drive_client.get(f"/document/{doc}")
+    assert resp.status_code == 200 and resp.data == PDF

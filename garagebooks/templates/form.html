@@ -64,8 +64,8 @@
   {% if has_invoice %}
   <div class="field" id="current-invoice">
     <span><strong>Invoice</strong></span>
-    <span><a id="invoice-current" href="{{ url_for('local_file', path=values.invoice_path) if values.invoice_path and local_enabled else values.invoice_url or '#' }}" target="_blank" rel="noopener noreferrer">{{ values.invoice_path.rsplit('/', 1)[-1] if values.invoice_path else 'Open the invoice' }} ↗</a>
-      {% if values.invoice_path and local_enabled %}· <a href="{{ url_for('local_file', path=values.invoice_path, download=1) }}">Download</a>{% endif %}</span>
+    <span><a id="invoice-current" href="{{ url_for('local_file', path=values.invoice_path) if values.invoice_path and local_enabled else url_for('invoice', expense_id=expense_id) if drive_served(values.invoice_url) else values.invoice_url or '#' }}" target="_blank" rel="noopener noreferrer">{{ values.invoice_path.rsplit('/', 1)[-1] if values.invoice_path else 'Open the invoice' }} ↗</a>
+      {% if values.invoice_path and local_enabled %}· <a href="{{ url_for('local_file', path=values.invoice_path, download=1) }}">Download</a>{% elif not values.invoice_path and drive_served(values.invoice_url) %}· <a href="{{ url_for('invoice', expense_id=expense_id, download=1) }}">Download</a>{% endif %}</span>
   </div>
   <details class="replace-invoice"{{ ' open' if errors.get('invoice_file') }}><summary>Replace the invoice, or import another from {{ storage.name if onedrive_enabled else 'the folder' }}</summary>
   {% endif %}
@@ -262,7 +262,7 @@
   {% if expense_id and values.invoice_url %}
   {# The link is kept as it is: it is shown above as a link, and a new import is how it changes. #}
   <input type="hidden" name="invoice_url" value="{{ values.invoice_url }}">
-  {% if not uploads_enabled %}<p><a href="{{ values.invoice_url }}" target="_blank" rel="noopener noreferrer">Open the invoice ↗</a></p>{% endif %}
+  {% if not uploads_enabled %}<p><a href="{{ url_for('invoice', expense_id=expense_id) if drive_served(values.invoice_url) else values.invoice_url }}" target="_blank" rel="noopener noreferrer">Open the invoice ↗</a></p>{% endif %}
   {% else %}
   <label>Invoice link
     <input type="url" name="invoice_url" placeholder="https://…" value="{{ values.invoice_url }}">{{ err('invoice_url') }}
@@ -313,7 +313,7 @@
   <h2 class="card-title">Attached documents</h2>
   <ul class="plain">
     {% for d in documents %}
-    <li><a href="{{ d.invoice_url if d.invoice_url else url_for('document', document_id=d.id) }}" target="_blank" rel="noopener noreferrer">{{ d.name }} ↗</a>
+    <li><a href="{{ d.invoice_url if d.invoice_url and not drive_served(d.invoice_url) else url_for('document', document_id=d.id) }}" target="_blank" rel="noopener noreferrer">{{ d.name }} ↗</a>
       <form method="post" action="{{ url_for('document_remove', expense_id=expense_id, document_id=d.id, **view) }}" class="inline"
             data-confirm="Remove this document from the expense? The file stays where it is and is offered for import again.">
         <button type="submit" class="linklike">Remove</button></form></li>

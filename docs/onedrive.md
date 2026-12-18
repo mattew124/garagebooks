@@ -77,6 +77,14 @@ A window opens over the form, in the car's folder: open a folder to go into it, 
 it, all the way to the top of your drive. Choosing a PDF makes its link the invoice link and fills in
 the form from what can be read in it, as an uploaded file does. Nothing is copied or moved.
 
+## Opening an invoice
+
+An invoice in OneDrive opens through this app (**PDF** in the list, **Open the invoice** on an expense, **Download**
+on the edit page), not on onedrive.live.com. The app fetches the file with its own saved sign-in and passes it on,
+so it opens on a phone or a network that blocks OneDrive, and on a device that isn't signed in to Microsoft. It
+needs OneDrive to be connected here; if the sign-in has lapsed, the page says so instead. A link that isn't a
+OneDrive file (an email, another site) still opens where it points.
+
 ## Limits
 
 PDFs only (checked by content, not just the name), up to 20 MB. Uploading on the edit page
