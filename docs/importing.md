@@ -197,6 +197,17 @@ category. Only the link is made: the amount stays as you saved it, and TeslaMate
 changed (only the [Tesla invoice sync](tesla.md) does that, for Tesla's own invoices). The link needs TeslaMate and
 the Grafana address in Settings.
 
+## The same PDF under another name or source
+
+The import also recognises a PDF by its **content**. The app keeps a SHA-384 hash of each PDF it reads on the import page
+and of each it stores (an upload on the Add form, an email's PDF copied into the car's storage), linked to the expense the
+file went to (imported, attached or uploaded with). A file whose bytes match one of that car's expenses is the same
+document, whatever its name, folder, link or where it came from (OneDrive, the mailbox, the invoice folder), so its row
+says **Identical file already imported**, links the expense and starts with **Skip** ticked. Untick Skip to import it
+anyway. This is exact, with no date or amount guessing, and it is checked before the [possible
+duplicates](#possible-duplicates) above. A file is only known once the app has read it, so PDFs imported before this
+was added are not recognised. Deleting the expense forgets its files, so they are offered again like any other.
+
 ## Files you have seen before
 
 What the import reads of a file or email (its text, after OCR if it was a scan, and an email's sender, date and body) is

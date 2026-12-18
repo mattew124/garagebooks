@@ -168,7 +168,7 @@ def import_row(n, **fields):
             "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
             "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
-            "car_body_type": "", "car_make": "", "car_model": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "lease": None,
+            "car_body_type": "", "car_make": "", "car_model": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None,
             "candidates": [], **fields}
 
 
@@ -252,6 +252,8 @@ def read_document(ctx, store, item_id, ref="", size=None):
         try:
             with ctx.connect() as conn:
                 db.remember_read(conn, ref, invoices.READ_VERSION, size, text, email)
+                if pdf is not None:       # its bytes, so the same PDF is known under any other name or link
+                    db.record_file_hash(conn, ref, db.file_digest(pdf))
         except psycopg.Error as exc:       # keeping a reading is an extra: never lose the read itself
             ctx.log.warning("import reading of %s not kept: %s", docinfo.quote(ref), exc)
     return text, pdf, email
@@ -387,8 +389,22 @@ def read_file(ctx, store, car, imp, n, f):
     # What was proposed, sent back with the form so confirming can tell what the owner changed.
     if guessed and guessed["kind"] == "energy" and not guessed["has_litres"]:       # a charging invoice says where it was
         row["location"] = charging_location(f["name"], text)
+    skip_identical(ctx, car, row)
     row["guess"] = {k: row[k] for k in LEARN_FIELDS}
     return row
+
+
+def skip_identical(ctx, car, row):
+    """A file whose bytes match a PDF already imported (or attached, or uploaded) for this car is that file again, under
+    another name, link or source: say which expense has it and skip it, so it is never offered again. Untick Skip to
+    import it anyway."""
+    with ctx.connect() as conn:
+        sha = db.file_hash(conn, row["url"])
+        match = db.expense_with_file(conn, car["id"], sha, row["url"]) if sha and car["id"] else None
+    if match is None:
+        return
+    row["identical"] = dup_view(ctx, [match])[0]
+    row.update(skip=True, include=False, attach="")
 
 
 def offer_saved_expenses(ctx, car, row, guess):
