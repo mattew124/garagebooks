@@ -584,13 +584,13 @@ SQL
     onedrive_save >/dev/null   # Microsoft replaced the refresh token: keep the newest
 }
 
-# A fresh Ed25519 key pair for the stand-in claims connector at each start: the app gets the private key, the
+# A fresh P-384 key pair for the stand-in claims connector at each start: the app gets the private key, the
 # stand-in only the public one. Written in place so the running containers' bind mounts see the new files.
 claims_keys() {
     mkdir -p .dev/claims/keys
     ( umask 077
       tmp="$(mktemp)"
-      openssl genpkey -algorithm ed25519 -out "$tmp"
+      openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$tmp"
       cat "$tmp" > .dev/claims/stand-in.key
       openssl pkey -in "$tmp" -pubout > .dev/claims/keys/stand-in.pub
       rm -f "$tmp" )

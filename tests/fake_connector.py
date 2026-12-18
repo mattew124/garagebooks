@@ -18,7 +18,7 @@ from pathlib import Path
 
 import jwt
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 TOKEN = "fake-connector-token"     # the deprecated shared token, accepted unless `token=None`
 PROVIDER = "Example Salary Packaging"
@@ -31,14 +31,21 @@ def b64url(raw):
 
 
 def thumbprint(public_key):
-    """The key's RFC 7638 JWK thumbprint, the `kid` of its tokens, worked out the long way (not by PyJWT)."""
+    """The key's RFC 7638 JWK thumbprint, the `kid` of its tokens, worked out the long way (not by PyJWT): SHA-384 for
+    a P-384 key, SHA-256 for an Ed25519 key (RFC 8037)."""
+    if isinstance(public_key, ec.EllipticCurvePublicKey):
+        point = public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        canonical = (b'{"crv":"P-384","kty":"EC","x":"' + b64url(point[1:49]).encode()
+                     + b'","y":"' + b64url(point[49:]).encode() + b'"}')
+        return b64url(hashlib.sha384(canonical).digest())
     raw = public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return b64url(hashlib.sha256(b'{"crv":"Ed25519","kty":"OKP","x":"' + b64url(raw).encode() + b'"}').digest())
 
 
-def new_key():
-    """An ephemeral Ed25519 key pair -> (private key PEM bytes, public key PEM bytes)."""
-    private = ed25519.Ed25519PrivateKey.generate()
+def new_key(kind="p384"):
+    """An ephemeral key pair, P-384 (ES384, what the ISM approves) or "ed25519" (EdDSA, still accepted while keys are
+    rotated) -> (private key PEM bytes, public key PEM bytes)."""
+    private = ec.generate_private_key(ec.SECP384R1()) if kind == "p384" else ed25519.Ed25519PrivateKey.generate()
     return (private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                   serialization.NoEncryption()),
             private.public_key().public_bytes(serialization.Encoding.PEM,
@@ -142,7 +149,7 @@ class Fake:
         return 404, {"ok": False, "error": "no such call"}
 
     def authorised(self, auth):
-        """The connector side of the contract in docs/claims-connector.md: a signed token (EdDSA, a known kid,
+        """The connector side of the contract in docs/claims-connector.md: a signed token (ES384 or EdDSA to match the key, a known kid,
         the right issuer and audience, short-lived, used once) or, while allowed, the shared token."""
         if not auth or not auth.startswith("Bearer "):
             return False
@@ -155,9 +162,10 @@ class Fake:
         try:
             header = jwt.get_unverified_header(bearer)
             key = self.keys.get(header.get("kid"))
-            if header.get("alg") != "EdDSA" or key is None:
+            alg = "ES384" if isinstance(key, ec.EllipticCurvePublicKey) else "EdDSA"
+            if key is None or header.get("alg") != alg:
                 return False
-            claims = jwt.decode(bearer, key, algorithms=["EdDSA"], audience=AUDIENCE, issuer=ISSUER,
+            claims = jwt.decode(bearer, key, algorithms=[alg], audience=AUDIENCE, issuer=ISSUER,
                                 leeway=LEEWAY, options={"require": ["exp", "iat", "jti", "iss", "aud"]})
         except jwt.PyJWTError:
             return False
