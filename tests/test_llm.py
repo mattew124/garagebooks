@@ -13,7 +13,7 @@ import pytest
 from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, invoices, llm
+from garagebooks import create_app, invoices, llm, secretbox
 from tests.test_app import ORIGIN, category_id
 
 pytestmark = pytest.mark.usefixtures("admin")
@@ -259,7 +259,7 @@ def test_the_key_is_kept_encrypted_and_never_shown_again(web, admin):
     row = stored(admin)
     assert row["llm_provider"] == "gemini" and row["llm_model"] is None        # the default: follows the app's
     assert row["llm_api_key"] and API_KEY not in row["llm_api_key"]
-    assert Fernet(KEY.encode()).decrypt(row["llm_api_key"].encode()).decode() == API_KEY
+    assert secretbox.SecretBox(KEY).decrypt(row["llm_api_key"].encode()).decode() == API_KEY
     page = client.get("/settings/ai").get_data(as_text=True)
     assert API_KEY not in page and "A key is saved" in page and f'value="{llm.DEFAULT_MODEL}"' in page
 

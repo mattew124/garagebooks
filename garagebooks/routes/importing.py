@@ -339,7 +339,7 @@ def read_file(ctx, store, car, imp, n, f):
     have, missing = docinfo.found(guess)
     # The bytes actually read, not the size the page sent back: that is only what the listing said.
     content = pdf if pdf is not None else text.encode()     # (the text, when it was read in an earlier session)
-    ctx.log.debug("import file=%s folder=%s bytes=%d sha256=%s found=%s missing=%s ms=%d", docinfo.quote(f["name"]),
+    ctx.log.debug("import file=%s folder=%s bytes=%d sha384=%s found=%s missing=%s ms=%d", docinfo.quote(f["name"]),
               docinfo.quote(f["folder"]), len(content), docinfo.sha12(content), have, missing, timer.ms)
     guessed = next((c for c in imp["categories"] if c["name"] == guess["category"]), None)
     if guessed and not db.applies(guessed["applies_to"], car.get("kind") if car["id"] else None):

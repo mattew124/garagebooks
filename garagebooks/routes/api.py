@@ -132,7 +132,7 @@ def api_prefill(ctx):
         else:
             location_note = "The receipt's address wasn't looked up or found: type the station's town or address. "
     have, missing = docinfo.found(guess)
-    ctx.log.debug("prefill file=%s bytes=%d sha256=%s found=%s missing=%s ms=%d", docinfo.quote(filename), len(pdf),
+    ctx.log.debug("prefill file=%s bytes=%d sha384=%s found=%s missing=%s ms=%d", docinfo.quote(filename), len(pdf),
               docinfo.sha12(pdf), have, missing, timer.ms)
     by_name = {c["name"]: c["id"] for c in categories}
     # The form shows any period it holds, so it is only given one its category has.

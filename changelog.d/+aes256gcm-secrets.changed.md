@@ -1,0 +1,1 @@
+Saved sign-ins and keys are now encrypted with AES-256-GCM under a key derived from `GARAGEBOOKS_ENCRYPTION_KEY` with HKDF-SHA-384, instead of Fernet (AES-128-CBC). Nothing needs doing: the same key is used, older values are still read, and each is saved again in the new format when the app starts. Fingerprints and cache-busting hashes in logs and static files use SHA-384.
