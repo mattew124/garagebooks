@@ -663,7 +663,7 @@ def test_acar_import_preview(phone, live_server, admin):
     under, above = cell.locator("[data-service-fields]").bounding_box(), cell.locator("select[name^=category_id_]").bounding_box()
     assert under["y"] >= above["y"] + above["height"] and above["height"] < 60, (above, under)
     assert page.evaluate("""[...document.querySelectorAll('.service-items label[hidden]')]
-        .every((label) => label.offsetParent === null)""")
+        .every((label) => label.offsetParent === null && label.parentElement.offsetParent === null)""")  # no empty gap left
 
     # A category made from a row's own list: saved, chosen on that row and offered on the others, nothing lost.
     # The two requests are answered here, so this test makes no real category.

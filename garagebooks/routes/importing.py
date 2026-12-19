@@ -1,5 +1,6 @@
 """What importing invoices from a folder or mailbox shares: the file picker, reading a file into a row, learning from corrections."""
 
+import re
 from datetime import datetime, time as dtime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -366,8 +367,11 @@ def read_file(ctx, store, car, imp, n, f):
             row["car_fill"], row["car_fields"] = True, offered
             row.update({f"car_{k}": str(guess["car_details"][k]) for k in offered})
     with ctx.connect() as conn:         # the service items this PDF names: shown when the category is Service
-        named = {i["name"]: str(i["id"]) for i in db.service_items(conn)}
-    row["services"] = [named[n] for n in invoices.service_items_in(text, list(named))]
+        items = db.service_items(conn)
+    row["services"] = service_items_for(text, items, car.get("kind") if car["id"] else None)
+    service = by_name.get(db.SERVICE_CATEGORY)
+    if row["services"] and not row["category_id"] and service:       # work done with no category read: it is a service
+        row["category_id"] = str(service)
     if guess["suggest_skip"]:        # a brochure or letter: not offered again unless the owner un-ticks Skip
         row.update(skip=True, include=False,
                    note="Doesn't look like an invoice (no amount, no invoice words): skipped. Untick Skip to import it.")
@@ -392,6 +396,20 @@ def read_file(ctx, store, car, imp, n, f):
     skip_identical(ctx, car, row)
     row["guess"] = {k: row[k] for k in LEARN_FIELDS}
     return row
+
+
+def service_items_for(text, items, car_kind):
+    """The ids of the service items the text names that suit the car. A name that doesn't suit it (an engine's "Air
+    filter" on an electric car) stands for the items that do and contain it ("Cabin air filter"): the owner changes
+    the one chosen if the work was another kind."""
+    ids = {i["name"]: str(i["id"]) for i in items}
+    suits = {i["name"] for i in items if db.applies(i["applies_to"], car_kind)}
+    chosen = []
+    for name in invoices.service_items_in(text, list(ids)):
+        stand_in = [name] if name in suits else [
+            n for n in suits if re.search(r"\b" + re.escape(name.lower()) + r"\b", n.lower())]
+        chosen += [ids[n] for n in stand_in if ids[n] not in chosen]
+    return chosen
 
 
 def skip_identical(ctx, car, row):

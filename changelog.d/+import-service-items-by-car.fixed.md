@@ -1,0 +1,1 @@
+The import page no longer ticks a service item that does not suit the car (an engine air filter on an electric car), and a row that names service items with no category read is given Service. The service items on the Add and Edit forms no longer leave gaps where the ones that do not suit the car are hidden.
