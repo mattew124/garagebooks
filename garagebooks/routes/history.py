@@ -19,7 +19,7 @@ def register(app, ctx):
 
 
 history_fields = {
-    "expense": (("car_id", "Car"), ("category_id", "Category"), ("occurred_at", "Date and time"),
+    "expense": (("car_id", "Car"), ("category_id", "Category"), ("occurred_at", "Date and time"), ("service_date", "Service date"),
                 ("amount", "Amount"), ("odometer_km", "Odometer"), ("wheels", "Wheels"), ("vendor", "Vendor"), ("notes", "Notes"),
                 ("invoice_url", "Invoice link"), ("invoice_path", "Invoice file"), ("packaged", "Paid from"),
                 ("period_start", "Period start"), ("period_end", "Period end"), ("gst_amount", "GST"),

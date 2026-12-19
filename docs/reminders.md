@@ -34,6 +34,10 @@ for you from when it was last done: the **Last done** boxes are filled from the 
 category or service item, and left empty they count from today and the odometer now. Type over the date or
 reading it works out if you know better. With both a date and a reading, it falls due on whichever comes first.
 
+"Last done" and resolving a reminder with an expense go by the expense's **Service date**, when it has one: the
+day the work was done, which can differ from the invoice's date (the date claims and financing go by). Leave the
+Service date empty on the Add or Edit form and the invoice's date is used.
+
 Leave **How often** empty and the reminder is a **one-off**: the page then asks for its due date, odometer reading
 or both, and nothing follows it when it is resolved.
 

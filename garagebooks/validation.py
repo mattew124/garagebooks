@@ -757,6 +757,7 @@ def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category
     attempt("vendor", _text, form.get("vendor"), MAX_TEXT_LEN, "Vendor")
     attempt("notes", _text, form.get("notes"), MAX_NOTES_LEN, "Notes")
     attempt("packaged", parse_paid_from, form.get("packaged"))
+    attempt("service_date", parse_optional_date, form.get("service_date"))
     attempt("period_start", parse_optional_date, form.get("period_start"))
     attempt("period_end", parse_optional_date, form.get("period_end"))
     attempt("gst_amount", parse_gst_amount, form.get("gst_amount"), values.get("amount"))

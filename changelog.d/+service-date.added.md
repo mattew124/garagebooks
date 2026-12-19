@@ -1,0 +1,1 @@
+An expense has a Service date, optional and apart from the invoice date: the day the work was done. Reminders (last done, and the next due after resolving one) count from it, and a blank one means the invoice date, so claims and financing still go by the invoice.

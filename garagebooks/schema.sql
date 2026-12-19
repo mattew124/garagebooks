@@ -1965,3 +1965,7 @@ CREATE TRIGGER note_signed_in AFTER INSERT OR UPDATE OF refresh_token ON garageb
     FOR EACH ROW EXECUTE FUNCTION garagebooks.note_onedrive_signed_in();
 UPDATE garagebooks.setting SET onedrive_signed_in = EXISTS (SELECT 1 FROM garagebooks.onedrive_account
     WHERE refresh_token IS NOT NULL) WHERE id = 1 AND NOT onedrive_signed_in;
+
+-- The day the work was actually done, when that isn't the invoice's date (occurred_at, which claims and financing go
+-- by). NULL: the same day as the invoice. Reminders count from it, and "last done" shows it.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS service_date date;
