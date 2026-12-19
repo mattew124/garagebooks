@@ -366,8 +366,12 @@ def read_file(ctx, store, car, imp, n, f):
             row["car_fill"], row["car_fields"] = True, offered
             row.update({f"car_{k}": str(guess["car_details"][k]) for k in offered})
     with ctx.connect() as conn:         # the service items this PDF names: shown when the category is Service
-        named = {i["name"]: str(i["id"]) for i in db.service_items(conn)}
+        car_kind = car.get("kind") if car["id"] else None
+        named = {i["name"]: str(i["id"]) for i in db.service_items(conn) if db.applies(i["applies_to"], car_kind)}
     row["services"] = [named[n] for n in invoices.service_items_in(text, list(named))]
+    service = by_name.get(db.SERVICE_CATEGORY)
+    if row["services"] and not row["category_id"] and service:       # work done with no category read: it is a service
+        row["category_id"] = str(service)
     if guess["suggest_skip"]:        # a brochure or letter: not offered again unless the owner un-ticks Skip
         row.update(skip=True, include=False,
                    note="Doesn't look like an invoice (no amount, no invoice words): skipped. Untick Skip to import it.")
