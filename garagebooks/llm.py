@@ -6,9 +6,12 @@ believed where `checked` finds it plausible: a figure must be printed in the tex
 to the amount, a date can't be in the future, a category must be one the owner has.
 """
 
+import base64
 import contextlib
+import hashlib
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -19,7 +22,7 @@ from cryptography.fernet import InvalidToken
 from .validation import MAX_AMOUNT, MAX_ODOMETER
 
 API = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 PROVIDERS = {"gemini": "Google Gemini"}
 TIMEOUT = 30
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
@@ -28,13 +31,22 @@ MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 FIELDS = {
     "date": "the date of the sale or invoice, as YYYY-MM-DD (dates on Australian documents are day/month/year)",
     "time": "the time of the sale, as HH:MM on a 24-hour clock",
-    "vendor": "the business the money was paid to, as it is known (a brand or trading name)",
+    "vendor": "the business the money was paid to, as it is known: its brand or trading name only, never a suburb or town",
     "amount": "the total paid, including GST, as a number",
     "category": "which of these categories it is: {categories}",
     "litres": "the litres of fuel bought, as a number",
     "unit_price": "the fuel's price per litre in dollars, as a number",
+    "fuel_grade": "which of these fuel types the receipt names: {fuel_types}",
+    "address": "the street address of the business where the sale was made, as printed (number, street, suburb, state)",
     "odometer_km": "the car's odometer in kilometres, as a whole number",
 }
+
+
+# Google's free tiers allow few requests, so a photo is asked about once, and after "quota used up" nothing is sent for a while.
+PAUSE_SECONDS = 900
+PAUSED = {}              # provider name -> time.monotonic() until which it isn't asked
+PHOTO_ANSWERS = {}       # (hash of the photo, fields asked) -> the answer as given, newest last
+PHOTO_ANSWERS_KEPT = 32
 
 
 class LlmError(Exception):
@@ -64,14 +76,29 @@ def redact(text):
     return out
 
 
-def question(text, wanted, categories):
+def _asked(wanted, categories, fuel_types):
+    return "\n".join(f'- "{f}": ' + FIELDS[f].format(categories="; ".join(categories), fuel_types="; ".join(fuel_types))
+                     for f in wanted)
+
+
+def question(text, wanted, categories, fuel_types=()):
     """The prompt: the wanted fields, how to give them, and the redacted text."""
-    asked = "\n".join(f'- "{f}": ' + FIELDS[f].format(categories="; ".join(categories)) for f in wanted)
+    asked = _asked(wanted, categories, fuel_types)
     return ("You read Australian receipts and invoices for a car's expense log. The text below was read from one "
             "by OCR, so it may have mistakes; card and account numbers were removed on purpose.\n"
             "Answer with one JSON object holding only these keys:\n" + asked + "\n"
             "Give each value as a string, or null when the text doesn't state it. Never guess, and never work a figure "
             "out: give only what is printed.\n\n----- document text -----\n" + redact(text))
+
+
+def photo_question(wanted, categories, fuel_types=()):
+    """The prompt for a photo: the wanted fields and how to give them. The picture is not redacted, so only what the
+    receipt is for is asked."""
+    asked = _asked(wanted, categories, fuel_types)
+    return ("You read Australian receipts and invoices for a car's expense log. The attached photo is of one; it may be "
+            "small, blurred or at an angle.\nAnswer with one JSON object holding only these keys:\n" + asked + "\n"
+            "Give each value as a string, or null when the photo doesn't show it. Never guess, and never work a figure "
+            "out: give only what is printed.")
 
 
 # ---- asking Gemini ---------------------------------------------------------------------------------------------
@@ -108,11 +135,16 @@ class Gemini:
         self.api_key, self.model, self.transport = api_key, model or DEFAULT_MODEL, transport or http
 
     def _call(self, method, path, body=None):
+        if PAUSED.get(self.name, 0) > time.monotonic():
+            minutes = max(1, round((PAUSED[self.name] - time.monotonic()) / 60))
+            raise LlmError(f"Gemini's quota was used up a moment ago, so nothing is sent for about {minutes} more minutes")
         headers = {"x-goog-api-key": self.api_key}        # in a header, so it is never in an address or a log line
         if body is not None:
             headers["Content-Type"] = "application/json"
         status, got = self.transport(method, API + path, json.dumps(body).encode() if body is not None else None,
                                      headers, TIMEOUT)
+        if status == 429:
+            PAUSED[self.name] = time.monotonic() + PAUSE_SECONDS
         if status != 200:
             said = got.get("error", {}).get("message", "") if isinstance(got, dict) else ""
             if status == 400 and "api key" not in said.lower():
@@ -120,9 +152,25 @@ class Gemini:
             raise LlmError(_REFUSALS.get(status, f"Gemini is unavailable just now ({status}); try again later"))
         return got
 
-    def read(self, text, wanted, categories):
+    def read(self, text, wanted, categories, fuel_types=()):
         """-> {field: the answer as given}, for the `wanted` fields of FIELDS. Raises LlmError."""
-        body = {"contents": [{"role": "user", "parts": [{"text": question(text, wanted, categories)}]}],
+        return self._ask([{"text": question(text, wanted, categories, fuel_types)}], wanted)
+
+    def read_photo(self, jpeg, wanted, categories, fuel_types=()):
+        """-> {field: the answer as given}, read from a JPEG of the document. The same photo is asked about once: a second
+        time the first answer is given. Raises LlmError."""
+        key = (hashlib.sha256(jpeg).hexdigest(), tuple(wanted))
+        if key in PHOTO_ANSWERS:
+            return PHOTO_ANSWERS[key]
+        found = self._ask([{"text": photo_question(wanted, categories, fuel_types)},
+                           {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}], wanted)
+        PHOTO_ANSWERS[key] = found
+        while len(PHOTO_ANSWERS) > PHOTO_ANSWERS_KEPT:
+            del PHOTO_ANSWERS[next(iter(PHOTO_ANSWERS))]
+        return found
+
+    def _ask(self, parts, wanted):
+        body = {"contents": [{"role": "user", "parts": parts}],
                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}
         got = self._call("POST", f"/models/{self.model}:generateContent", body)
         try:
@@ -200,12 +248,15 @@ def _vendor(value):
     return name if 2 <= len(name) <= 100 and name.isprintable() else None
 
 
-def checked(found, text, categories, today, amount=None):
+def checked(found, text, categories, today, amount=None, fuel_types=()):
     """The answers in `found` that are plausible for this document's `text`, as the form's values: a figure only if
     it is printed in the text, litres and price only if they multiply out to the amount (the one found, else the
-    `amount` the rules read). Anything else is dropped."""
-    printed = _printed(text)
+    `amount` the rules read). Anything else is dropped. With no `text` (the answer was read from a photo, whose text
+    couldn't be) a figure can't be looked up, so those checks that need no text still apply and the form marks the
+    fields for review."""
+    printed = None if text is None else _printed(text)
     by_lower = {c.lower(): c for c in categories}
+    grades = {t.lower(): t for t in fuel_types}
     out = {}
     for field, value in found.items():
         if value in (None, ""):
@@ -214,7 +265,7 @@ def checked(found, text, categories, today, amount=None):
             places = {"amount": 2, "litres": 2, "unit_price": 3, "odometer_km": 0}[field]
             figure = _number(value, places)
             limit = {"amount": MAX_AMOUNT, "odometer_km": Decimal(MAX_ODOMETER)}.get(field, Decimal(1000))
-            if figure is not None and figure <= limit and figure in printed:
+            if figure is not None and figure <= limit and (printed is None or figure in printed):
                 out[field] = figure
         elif field == "date":
             out[field] = _date(value, today)
@@ -222,8 +273,12 @@ def checked(found, text, categories, today, amount=None):
             out[field] = _time(value)
         elif field == "vendor":
             out[field] = _vendor(value)
+        elif field == "address":
+            out[field] = " ".join(str(value).split())[:200] or None
         elif field == "category":
             out[field] = by_lower.get(str(value).strip().lower())
+        elif field == "fuel_grade":
+            out[field] = grades.get(str(value).strip().lower())
     out = {k: v for k, v in out.items() if v is not None}
     if not _adds_up(out.get("litres"), out.get("unit_price"), out.get("amount", amount)):
         out.pop("litres", None)
@@ -232,10 +287,11 @@ def checked(found, text, categories, today, amount=None):
 
 
 def _adds_up(litres, price, amount):
-    """Neither litres nor price, or both and they come to the amount (within 5 cents)."""
-    if litres is None and price is None:
+    """Not both litres and price and an amount, or all three and they come to the amount (within 5 cents): one
+    figure alone, or two with no amount to check them against, has nothing to contradict it."""
+    if None in (litres, price, amount):
         return True
-    return None not in (litres, price, amount) and abs(litres * price - amount) <= Decimal("0.05")
+    return abs(litres * price - amount) <= Decimal("0.05")
 
 
 # ---- the Settings card -----------------------------------------------------------------------------------------
@@ -248,9 +304,23 @@ def parse_provider(raw):
     return raw or None
 
 
+DAILY_LIMITS = (1, 1000)
+
+
+def parse_daily_limit(value):
+    """-> the most requests a day to ask of the provider, as a whole number from 1 to 1000. Raises ValueError."""
+    try:
+        limit = int(str(value).strip())
+    except ValueError:
+        limit = 0
+    if not DAILY_LIMITS[0] <= limit <= DAILY_LIMITS[1]:
+        raise ValueError(f"The daily limit is a whole number of requests from {DAILY_LIMITS[0]} to {DAILY_LIMITS[1]}")
+    return limit
+
+
 def parse_model(raw):
     """A model name, or None for the default. Raises ValueError."""
     raw = (raw or "").strip()
     if raw and not MODEL_NAME.fullmatch(raw):
-        raise ValueError("A model name is letters, digits, dots, dashes and underscores, such as gemini-flash-latest.")
+        raise ValueError("A model name is letters, digits, dots, dashes and underscores, such as gemini-3.5-flash-lite.")
     return None if raw in ("", DEFAULT_MODEL) else raw

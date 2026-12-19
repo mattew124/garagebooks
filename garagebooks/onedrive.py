@@ -28,8 +28,9 @@ import urllib.request
 from http.client import HTTPSConnection
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import InvalidToken
 
+from . import secretbox
 from .storage import StorageError
 
 log = logging.getLogger("garagebooks.onedrive")
@@ -118,13 +119,9 @@ def http(method, url, data=None, headers=None, timeout=60, raw=False):
 
 
 def token_box(key):
-    """GARAGEBOOKS_ENCRYPTION_KEY -> Fernet. Raises ValueError naming the variable."""
-    try:
-        return Fernet(key.encode() if isinstance(key, str) else key)
-    except (ValueError, TypeError, AttributeError):
-        raise ValueError(
-            "GARAGEBOOKS_ENCRYPTION_KEY must be 32 random bytes, url-safe base64 encoded "
-            "(see https://mattew124.github.io/garagebooks/onedrive/)") from None
+    """GARAGEBOOKS_ENCRYPTION_KEY -> the box saved secrets are encrypted with (secretbox.py). Raises ValueError naming
+    the variable; how to make a key: https://mattew124.github.io/garagebooks/onedrive/"""
+    return secretbox.SecretBox(key)
 
 
 def graph_error(status, body):

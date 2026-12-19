@@ -6,14 +6,14 @@
   <h1>Claims</h1>
   <div class="row">
     <form method="post" action="{{ url_for('claims_sync') }}" data-claim-wait>
-      <button type="submit" class="secondary"{% if sync.running %} disabled{% endif %}>Sync provider history</button>
+      <button type="submit" class="secondary"{% if sync.running %} disabled{% endif %} title="Fetch the payments the provider has made since the last sync, so each can be matched to an expense. Quick.">Sync provider history</button>
     </form>
     <form method="post" action="{{ url_for('claims_sync') }}" data-claim-wait>
       <input type="hidden" name="full" value="1">
-      <button type="submit" class="secondary"{% if sync.running %} disabled{% endif %} title="Fetch everything back to your first expense again. Slow.">Full resync</button>
+      <button type="submit" class="secondary"{% if sync.running %} disabled{% endif %} title="Fetch the provider's whole history again, back to your first expense, instead of only what is new, then match it to your expenses again. Slow: use it if the history looks incomplete.">Full resync</button>
     </form>
     <form method="post" action="{{ url_for('claims_refresh') }}" data-claim-wait>
-      <button type="submit" class="secondary">Refresh claim statuses</button>
+      <button type="submit" class="secondary" title="Ask the provider where each claim you submitted is up to (pending, approved or paid) and update the list below.">Refresh claim statuses</button>
     </form>
   </div>
 </div>
@@ -26,8 +26,8 @@
 {% endif %}
 
 <p id="provider-status" class="provider-status" data-state="{{ status.state }}">
-  {% if status.state == 'signed_in' %}<strong>{{ status.provider or 'The provider' }}</strong>: Signed in.
-  {% elif status.state == 'signed_out' %}<strong>{{ status.provider or 'The provider' }}</strong>: Not signed in.
+  {% if status.state == 'signed_in' %}<strong>{{ status.provider or 'The provider' }}</strong>: Signed in{% if status.checked %} (checked {{ status.checked|when }}){% endif %}.{% if status.expires %} The saved sign-in lasts until {{ status.expires|when }}.{% endif %}
+  {% elif status.state == 'signed_out' %}<strong>{{ status.provider or 'The provider' }}</strong>: Not signed in{% if status.refused %}: the provider no longer accepts the saved sign-in{% endif %}.
   {% else %}The claims connector can't be reached: {{ status.message }}{% endif %}
   {% if synced %}<small>History last synced {{ synced|when }}.</small>{% else %}<small>History not synced yet.</small>{% endif %}
 </p>

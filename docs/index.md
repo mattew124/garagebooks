@@ -18,7 +18,7 @@ New here? Start with [Setup](setup.md).
 ## Finding your way around
 
 The header holds the links to the everyday pages and stays on one line. **Settings** opens the settings area, with
-its pages listed down the left: General, Categories, Invoice files, Invoice storage, Learned corrections, Tax, Tesla
+its pages listed down the left: General, Categories, Invoice files, Invoice storage, Learned corrections, Vendor names, Tax, Tesla
 invoices and service history, Notifications, Reading with AI and Scheduled jobs. On a phone the header shows **Cars**,
 **Reminders** (with the number needing attention), **+ Add** and a menu button for the rest, and the settings list
 folds behind a button at the top of the page.
@@ -119,7 +119,8 @@ The categories an expense can go in are kept under **Settings → Categories**:
 
 You can say which **fuel type** was bought (Unleaded 91, Premium 95 and 98, E10, Diesel and LPG to begin with). Edit that list under
 **Categories**, in **Fuel types**: add, rename or delete (a deleted type leaves its fill-ups without one). A receipt that names the
-grade on its pump line fills it in. The type shows beside the litres in the list and in the Fuel dashboard's table.
+grade on its pump line fills it in (and, with Gemini on, it is asked when the text doesn't say). When a receipt gives any two
+of the amount, the litres and the price per litre, the Add page works out the third. The type shows beside the litres in the list and in the Fuel dashboard's table.
 
 An expense in a category that **Records litres** (**Fuel** to begin with; change it with the tick on the
 **Categories** page) also asks, before the odometer, for the litres and an optional **$/L** (price per litre), whether it was a **partial fill**, and whether you **missed
@@ -151,7 +152,9 @@ photo upright, cuts away the table around the paper, straightens it, and makes a
 in your OneDrive or invoice folder as a PDF, named like any other. The form shows that page before you save. If part
 of the invoice is missing or it is turned wrongly, tick **Keep the photo as taken**. The photo itself isn't kept.
 A sheet photographed at a slant is squared up. This and the cropping need a darker background than the paper, with all
-four corners in the picture and nothing over the edges. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
+four corners in the picture and nothing over the edges. A sheet that is already a rectangle, such as a receipt with
+crooked torn ends, is only cut out and levelled by its printed lines, never pulled square, so its text isn't tilted. A photo that can't
+be uploaded (a dropped connection) says so on the form, so you can choose it again. Receipts from a till other than a pump (a car wash, parking, a tyre or parts shop, a card terminal's
 slip) are read the same way: the sale's own date, never an expiry or a next-service date, and the amount paid,
 never the subtotal, the GST, the cash handed over or the change. Importing invoices from a storage folder or from
 Outlook stays PDF-only: save a photo as a PDF there, or add it on the Add page instead.
@@ -239,3 +242,21 @@ OneDrive is a trademark of Microsoft Corporation and Grafana is a trademark of G
 project is not affiliated with or endorsed by either. The OneDrive and Grafana logos are fetched at
 runtime from [selfh.st/icons](https://selfh.st/icons)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); they are not part of this repository.
+
+
+## Vendor names
+
+A business that has changed its name over the years is still one vendor. **Settings → Vendor names** lists the names
+that are treated as the same: Woolworths Caltex, Caltex Woolworths, EG Ampol, EG Club, EG Australia and Caltex are
+**Ampol**; Coles Express, Shell Coles Express, Coles Shell and Reddy Express are **Shell**. Add your own (for a
+station's local name, say) with the business it is; a name you add replaces a built-in one for the same name.
+
+- **On the Add page** a fuel receipt's vendor is the business it has become: a receipt headed "EG Club" gives Ampol, and
+  a station called "Liberty Exampleton" gives Liberty, because the franchise is what groups your spending. You can still
+  change the vendor before saving.
+- **On the dashboard** *Fuel by vendor* adds the old names to the business. Expenses you have saved keep the vendor
+  they were saved with, so nothing is rewritten.
+- A name has to match the whole vendor (capitals and spacing aside), except on a fuel receipt, where it may be inside
+  the station's own name. A tyre shop called "Shell Cove Tyres" is left alone.
+
+![The Vendor names page of Settings, with the built-in groups](images/vendor-names.png)

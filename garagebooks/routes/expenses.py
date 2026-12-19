@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
+from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_summary, local_day, or_404, today_here
@@ -192,6 +192,8 @@ def upload_invoice(ctx, values, pdf):
     timer = docinfo.Timer()
     subfolder = validation.safe_folder_name(category_row["upload_folder"] or category)
     ref = store.upload(store.ensure_subfolder(folder["folder_id"], subfolder), name, pdf)
+    with ctx.connect() as conn:       # the stored copy is recognised by its bytes (the expense takes it on saving)
+        db.record_file_hash(conn, ref, db.file_digest(pdf))
     ctx.log.debug("upload name=%s to=%s subfolder=%s bytes=%d sha256=%s category=%r ms=%d", docinfo.quote(name),
               store.kind, subfolder, len(pdf), docinfo.sha12(pdf), category, timer.ms)
     return store, ref
@@ -406,7 +408,7 @@ def locate(ctx, values, current=None):
     if current and current["place"] == place and current["latitude"] is not None:
         values["latitude"], values["longitude"] = current["latitude"], current["longitude"]
         return
-    found = ctx.stations.find_place(place)
+    found = ctx.stations.find_place(place, station=values.get("vendor") if values.get("litres") is not None else None)
     values["latitude"], values["longitude"] = found if found else (None, None)
 
 
@@ -433,6 +435,7 @@ def create(ctx):
     locate(ctx, values)
     with ctx.connect() as conn:
         expense_id = db.insert_expense(conn, values)
+        chargelink.link(ctx, conn, expense_id)
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
                       wheels_from(request.form.getlist, "service_item", request.form.getlist("service_item")))
     ctx.refresh_dashboard()
@@ -457,7 +460,8 @@ def view_expense(ctx, expense_id):
     with ctx.connect() as conn:
         row = load_or_404(conn, expense_id)
         after = after_tax_view(db.after_tax_facts(conn, ctx.tz, expense_ids=[expense_id]), db.any_tax_choice(conn))
-        page = {"e": row, "view": view, "after_cost": after["costs"].get(expense_id),
+        spans, _ = tesla_charge_view(conn, ctx, [row])
+        page = {"e": row, "view": view, "after_cost": after["costs"].get(expense_id), "charge_times": spans,
                 "services": db.expense_services(conn, [expense_id]).get(expense_id, []),
                 "documents": db.documents(conn, expense_id), "claim": claim_summary(ctx, conn, row)}
     return render_template("expense_view.html", **page)

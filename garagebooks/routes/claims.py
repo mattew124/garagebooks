@@ -25,6 +25,7 @@ def register(app, ctx):
     routes.install(app, ctx)
     app.jinja_env.globals["claims_code_choice"] = lambda: claims_code_choice(ctx)
     ctx.mail_code_tried = set()   # (since, email id) already sent to the connector: a wrong code is not sent again
+    ctx.mail_code_noted = set()   # (since, emails, from the expected sender) already logged as "no code found"
 
 
 def need_connector(ctx):
@@ -248,7 +249,9 @@ def claim_forget(ctx, expense_id):
 
 
 def provider_status(ctx):
-    """-> {state: 'signed_in'|'signed_out'|'unreachable', provider, message}: asked of the connector now, briefly."""
+    """-> {state: 'signed_in'|'signed_out'|'unreachable', provider, message, refused, checked}: asked of the
+    connector now, briefly. `refused`: it holds a session the provider no longer accepts; `checked`: when it last
+    looked, and `expires`: when its login ends (aware datetimes), if it says."""
     try:
         reply = ctx.connector.health(timeout=5)
     except claim_lib.ConnectorError as exc:
@@ -256,7 +259,19 @@ def provider_status(ctx):
     if not reply.ok:
         return {"state": "unreachable", "provider": None, "message": reply.error}
     saved = reply.body.get("session_saved") is True
-    return {"state": "signed_in" if saved else "signed_out", "message": None,
+    # The connector checks the saved session about daily: false is a session the provider no longer accepts.
+    refused = saved and reply.body.get("session_valid") is False
+    try:
+        checked = datetime.fromisoformat(str(reply.body.get("session_checked_at") or ""))
+    except ValueError:
+        checked = None
+    try:
+        expires = datetime.fromisoformat(str(reply.body.get("session_expires") or ""))
+    except ValueError:
+        expires = None
+    return {"state": "signed_in" if saved and not refused else "signed_out", "message": None, "refused": refused,
+            "checked": checked if checked and checked.tzinfo else None,
+            "expires": expires if expires and expires.tzinfo else None,
             "provider": claim_lib.text(reply.body.get("provider"), 100)}
 
 
@@ -412,13 +427,27 @@ def claims_code_choice(ctx):
     with ctx.connect() as conn:
         channel, mail_from = db.get_claims_code(conn)
         connected = bool(ctx.mailbox and (db.onedrive_account(conn) or {}).get("mail_refresh_token"))
-    return {"channel": channel, "mail_from": mail_from, "mail_connected": connected,
+    return {"channel": channel, "mail_from": claim_lib.mail_word(mail_from), "mail_connected": connected,
             "mail_available": ctx.mailbox is not None}
+
+
+def note_no_code(ctx, since, recent, hint):
+    """Log, once for each change, why the Inbox gave no code: how many emails came since the code was asked for
+    and how many of them were from the expected sender. Counts only: never an address, subject or text."""
+    seen = (since, len(recent), sum(claim_lib.mail_from_sender(m, hint) for m in recent))
+    if seen in ctx.mail_code_noted:
+        return
+    ctx.mail_code_noted.add(seen)
+    if not recent:
+        ctx.log.info("sign-in code: no emails in the Inbox since the code was asked for")
+    else:
+        ctx.log.info("sign-in code: %d emails in the Inbox since the code was asked for, %d from the expected sender, "
+                     "none with exactly one six-digit number", seen[1], seen[2])
 
 
 def code_from_mailbox(ctx, signin):
     """When the sign-in card chose email and the mailbox is connected, look in its Inbox for the provider's code
-    (an email after the connector's `since` whose sender or subject mentions the chosen word, default smartsalary)
+    (an email after the connector's `since` whose sender or subject mentions the chosen word, default smart)
     and send it on. True when one was sent. A mailbox that can't be read is logged and left alone: the page still
     asks for the code."""
     since = signin.get("since") if isinstance(signin, dict) else None
@@ -427,7 +456,7 @@ def code_from_mailbox(ctx, signin):
     try:
         with ctx.connect() as conn:
             channel, hint = db.get_claims_code(conn)
-            hint = hint or "smartsalary"      # the provider's emails say so in the sender's name or the subject
+            hint = claim_lib.mail_word(hint)
             if channel != "email" or not (db.onedrive_account(conn) or {}).get("mail_refresh_token"):
                 return False
         token = access_token(ctx, mail=True)
@@ -438,7 +467,10 @@ def code_from_mailbox(ctx, signin):
         found = claim_lib.code_from_mail(
             recent, since, hint, lambda mid: previews[mid] if claim_lib.CODE_IN_TEXT.search(previews[mid])
             else ctx.mailbox.message(token, mid)["text"])
-        if not found or (since, found[0]) in ctx.mail_code_tried:
+        if not found:
+            note_no_code(ctx, since, recent, hint)
+            return False
+        if (since, found[0]) in ctx.mail_code_tried:
             return False
         ctx.mail_code_tried.add((since, found[0]))
         reply = ctx.connector.signin_code(found[1])
@@ -456,10 +488,11 @@ def claims_signin_status(ctx):
     if failed:
         return failed
     view = signin_view(reply.body)
-    if view["state"] == "code_needed" and code_from_mailbox(ctx, reply.body.get("signin")):
-        view = {"state": "checking"}
+    from_mailbox = view["state"] == "code_needed" and code_from_mailbox(ctx, reply.body.get("signin"))
+    if from_mailbox:
+        view = {"state": "checking", "message": "Found the provider's email and sent its code. Waiting for the provider to accept it."}
     return jsonify(ok=True, provider=claim_lib.text(reply.body.get("provider"), 100), signin=view,
-                   mail_connected=claims_code_choice(ctx)["mail_connected"])
+                   mail_connected=claims_code_choice(ctx)["mail_connected"], from_mailbox=bool(from_mailbox))
 
 
 @routes.post("/claims/signin")

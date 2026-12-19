@@ -13,7 +13,7 @@ import pytest
 from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, invoices, llm
+from garagebooks import create_app, invoices, llm, secretbox
 from tests.test_app import ORIGIN, category_id
 
 pytestmark = pytest.mark.usefixtures("admin")
@@ -50,7 +50,7 @@ APPROVAL CODE 123456   RRN 000000123456
 class FakeGemini:
     """Gemini's REST API as far as the app uses it: generateContent and the model list."""
 
-    def __init__(self, answer=None, status=200, models=("gemini-flash-latest", "gemini-x-pro"), error=None):
+    def __init__(self, answer=None, status=200, models=("gemini-3.5-flash-lite", "gemini-x-pro"), error=None):
         self.answer, self.status, self.models, self.error, self.calls = answer or {}, status, models, error, []
 
     def __call__(self, method, url, data=None, headers=None, timeout=None):
@@ -89,6 +89,15 @@ def test_what_reads_the_sale_is_kept():
     kept = llm.redact(RECEIPT)
     for piece in ("EXAMPLE WASH CO", "Premium wash", "25.00", "$30.00 paid", "05.12.26", "Exampleton QLD 4000"):
         assert piece in kept
+
+
+def test_with_no_model_chosen_the_flash_lite_model_is_asked():
+    """The free tier's models vary: -latest timed out on a photo, and others were withdrawn or busy; flash-lite answered
+    a photo in a couple of seconds."""
+    fake = FakeGemini({"amount": "30.00"})
+    llm.Gemini(API_KEY, None, fake).read(RECEIPT, ["amount"], CATS)
+    assert fake.calls[0]["url"].endswith("/models/gemini-3.5-flash-lite:generateContent")
+    assert llm.parse_model("gemini-3.5-flash-lite") is None
 
 
 def test_the_request_asks_only_for_the_missing_fields_and_keeps_the_key_out_of_the_address():
@@ -132,7 +141,7 @@ def test_an_answer_in_a_code_fence_is_read():
 
 
 def test_the_model_list_keeps_those_that_write_text():
-    assert llm.Gemini(API_KEY, "m", FakeGemini()).models() == ["gemini-flash-latest", "gemini-x-pro"]
+    assert llm.Gemini(API_KEY, "m", FakeGemini()).models() == ["gemini-3.5-flash-lite", "gemini-x-pro"]
 
 
 # ---- what is believed -----------------------------------------------------------------------------------------
@@ -189,7 +198,7 @@ def web(pg, monkeypatch):
 
 
 def turn_on(client, **extra):
-    form = {"llm_provider": "gemini", "llm_model": "gemini-flash-latest", "llm_api_key": API_KEY, **extra}
+    form = {"llm_provider": "gemini", "llm_model": llm.DEFAULT_MODEL, "llm_api_key": API_KEY, **extra}
     return client.post("/settings/ai", data=form, headers=ORIGIN)
 
 
@@ -250,9 +259,9 @@ def test_the_key_is_kept_encrypted_and_never_shown_again(web, admin):
     row = stored(admin)
     assert row["llm_provider"] == "gemini" and row["llm_model"] is None        # the default: follows the app's
     assert row["llm_api_key"] and API_KEY not in row["llm_api_key"]
-    assert Fernet(KEY.encode()).decrypt(row["llm_api_key"].encode()).decode() == API_KEY
+    assert secretbox.SecretBox(KEY).decrypt(row["llm_api_key"].encode()).decode() == API_KEY
     page = client.get("/settings/ai").get_data(as_text=True)
-    assert API_KEY not in page and "A key is saved" in page and 'value="gemini-flash-latest"' in page
+    assert API_KEY not in page and "A key is saved" in page and f'value="{llm.DEFAULT_MODEL}"' in page
 
 
 def test_a_blank_key_keeps_the_saved_one_and_remove_clears_it(web, admin):
@@ -288,7 +297,7 @@ def test_without_the_encryption_key_the_card_says_what_is_needed(pg, monkeypatch
 
 
 @pytest.mark.parametrize(("fake", "says"), [
-    pytest.param(FakeGemini(), "gemini-flash-latest is available", id="works"),
+    pytest.param(FakeGemini(), "gemini-3.5-flash-lite is available", id="works"),
     pytest.param(FakeGemini(models=("gemini-x-pro",)), "among the models it can use", id="model-missing"),
     pytest.param(FakeGemini(status=400), "API key", id="bad-key"),
 ])

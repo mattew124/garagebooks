@@ -284,7 +284,7 @@ add the dev stack's callback address (shown in the Microsoft account card of its
 your app registration. A sign-in writes to your real OneDrive, so give each car a test folder.
 
 The claims feature is on in the dev stack against a stand-in connector (`tests/fake_connector.py`, invented
-answers, on the stack's private network). The app signs each request to it with a new Ed25519 key pair that `up` makes
+answers, on the stack's private network). The app signs each request to it with a new P-384 key pair that `up` makes
 at every start (the stand-in is given only the public half, so nothing there is a secret). To try a real connector
 instead, set `DEV_CLAIMS_CONNECTOR_URL` and `DEV_CLAIMS_CONNECTOR_KEY_FILE` (the path of a private key file) in
 `dev.env` (see `dev.env.example`). Give it a key pair of its own that you can revoke, not your live one, and remember

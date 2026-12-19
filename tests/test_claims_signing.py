@@ -1,21 +1,22 @@
 """Signed tokens for the claims connector (docs/claims-connector.md, "Authorising requests"): with
-CLAIMS_CONNECTOR_KEY_FILE set, every request carries a fresh Ed25519-signed JWT. These tests talk to the
+CLAIMS_CONNECTOR_KEY_FILE set, every request carries a fresh signed JWT (P-384 and ES384; Ed25519 while keys are rotated). These tests talk to the
 stand-in connector, which checks them the way a real connector must."""
 
+import hashlib
 import time
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from garagebooks import claims
 from tests.fake_connector import TOKEN, Fake, load_public_keys, new_key, thumbprint
 
 
-@pytest.fixture()
-def keypair(tmp_path):
-    private, public = new_key()
+@pytest.fixture(params=["p384", "ed25519"])
+def keypair(request, tmp_path):
+    private, public = new_key(request.param)
     key_file = tmp_path / "claims.key"
     key_file.write_bytes(private)
     return key_file, serialization.load_pem_public_key(public)
@@ -39,7 +40,8 @@ def test_a_request_carries_a_signed_token_the_connector_accepts(server, keypair)
     reply = claims.Connector(server.url, key_file=str(keypair[0])).health()
     assert reply.ok
     header, body = unverified(server)
-    assert header == {"alg": "EdDSA", "typ": "JWT", "kid": thumbprint(keypair[1])}
+    alg = "ES384" if isinstance(keypair[1], ec.EllipticCurvePublicKey) else "EdDSA"
+    assert header == {"alg": alg, "typ": "JWT", "kid": thumbprint(keypair[1])}
     assert body["iss"] == "garagebooks" and body["aud"] == "claims-connector"
     assert body["exp"] - body["iat"] == 60 and abs(body["iat"] - time.time()) < 5
     assert server.legacy_uses == 0
@@ -49,6 +51,17 @@ def test_each_request_gets_a_fresh_token(server, keypair):
     connector = claims.Connector(server.url, key_file=str(keypair[0]))
     assert connector.health().ok and connector.health().ok      # a reused jti would be a replay: the second 401s
     assert unverified(server, 0)[1]["jti"] != unverified(server, 1)[1]["jti"]
+
+
+def test_a_p384_kid_is_the_sha_384_thumbprint(keypair):
+    # RFC 7638 form for an EC key, hashed with SHA-384 (the ISM's minimum): worked out here from the public numbers.
+    if not isinstance(keypair[1], ec.EllipticCurvePublicKey):
+        pytest.skip("Ed25519 keys keep the RFC 8037 SHA-256 thumbprint")
+    numbers = keypair[1].public_numbers()
+    x, y = (claims.b64url(n.to_bytes(48, "big")) for n in (numbers.x, numbers.y))
+    canonical = f'{{"crv":"P-384","kty":"EC","x":"{x}","y":"{y}"}}'.encode()
+    assert claims.thumbprint(keypair[1]) == claims.b64url(hashlib.sha384(canonical).digest())
+    assert len(claims.thumbprint(keypair[1])) == 64         # 48 bytes, base64url
 
 
 def test_the_kid_is_the_rfc_7638_thumbprint_of_the_public_key(keypair):
@@ -93,11 +106,13 @@ def test_an_unreadable_key_file_is_explained(server, tmp_path):
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()),
     ed25519.Ed25519PrivateKey.generate().private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"x")),
-])
-def test_a_key_file_that_is_not_an_ed25519_private_key_is_explained(server, tmp_path, content):
+    ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()),
+], ids=["text", "empty", "rsa", "encrypted", "p256"])
+def test_a_key_file_that_is_not_a_p384_or_ed25519_private_key_is_explained(server, tmp_path, content):
     bad = tmp_path / "bad.key"
     bad.write_bytes(content)
-    with pytest.raises(claims.ConnectorError, match="isn't an unencrypted Ed25519 private key") as err:
+    with pytest.raises(claims.ConnectorError, match="isn't an unencrypted P-384 private key") as err:
         claims.Connector(server.url, key_file=str(bad)).health()
     assert "CLAIMS_CONNECTOR_KEY_FILE" in err.value.user_message
     assert server.calls == []
@@ -106,7 +121,7 @@ def test_a_key_file_that_is_not_an_ed25519_private_key_is_explained(server, tmp_
 def test_the_key_file_wins_over_the_deprecated_token(server, keypair):
     connector = claims.Connector(server.url, token=TOKEN, key_file=str(keypair[0]))
     assert connector.health().ok
-    assert unverified(server)[0]["alg"] == "EdDSA" and server.legacy_uses == 0
+    assert unverified(server)[0]["alg"] in ("ES384", "EdDSA") and server.legacy_uses == 0
 
 
 def test_without_a_key_file_the_deprecated_token_still_works():
@@ -146,7 +161,8 @@ def sign(private_pem, kid, **override):
     body = {"iss": "garagebooks", "aud": "claims-connector", "iat": now, "exp": now + 60, "jti": "j" + str(now) + str(id(override))}
     body.update(override)
     body = {k: v for k, v in body.items() if v is not None}
-    return jwt.encode(body, serialization.load_pem_private_key(private_pem, None), algorithm="EdDSA",
+    key = serialization.load_pem_private_key(private_pem, None)
+    return jwt.encode(body, key, algorithm="ES384" if isinstance(key, ec.EllipticCurvePrivateKey) else "EdDSA",
                       headers={"kid": kid})
 
 
