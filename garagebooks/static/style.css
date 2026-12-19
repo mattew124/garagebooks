@@ -463,7 +463,7 @@ fieldset.due-fields > legend + * { clear: both; margin: 0; }
 label.check { display: flex; align-items: flex-start; gap: .5rem; font-weight: 500; }
 label.check input { flex: none; margin-top: .3rem; }
 label.check small { display: block; }
-.card .actions { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; }
+.card .actions:not(td) { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; }
 .pager { margin: 0 0 1rem; }
 #add-reminder { margin-top: 1.5rem; }
 #resolved { margin-top: 2rem; }
