@@ -9,19 +9,23 @@
 # workflow (.github/workflows/edge.yml) to finish on that commit, and deploys only if that run succeeded: a
 # failed CI run makes the workflow's run "skipped", which `gh run watch` reports as success, so the conclusion is
 # checked. A run cancelled because a newer commit was pushed (merges close together make one image) is left to
-# that commit's own waiter. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
+# that commit's own waiter. Every `gh` call is retried (GitHub answers an HTTP 503 now and then), a run that is not
+# finished when `gh run watch` returns is watched again, and a waiter that cannot go on says so through
+# SHIP_NOTIFY_CMD: it never dies silently, which would leave the stack on the old image. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
 # queue on a lock, and the images can finish in either order: a commit is skipped when a descendant of it was
 # already deployed, so the newest image is the one left running.
 #
 # Environment (all optional; dev.env is read if there is one):
 #   SHIP_NOTIFY_CMD    run as `CMD info|error "message"` when a deploy finishes or fails
 #   SHIP_WAIT_SECONDS  how long to wait for the image run (default 2700)
+#   SHIP_LOCK_SECONDS  how long a deploy waits for the one before it (default 1800)
+#   SHIP_GH_TRIES      how often a failing `gh` call is tried before giving up (default 6)
 #   SHIP_LOG           the waiter's log (default ~/.cache/garagebooks/ship.log)
 #   SHIP_LOCK          the lock file (default ~/.cache/garagebooks/ship.lock)
 #   SHIP_STATE         the commit last deployed (default ~/.cache/garagebooks/ship.last)
 #   SHIP_MAIN          the main checkout (default: found from this script; the tests)
 #   SHIP_FOREGROUND=1  run the waiter in this process (the tests)
-set -euo pipefail
+set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="${SHIP_MAIN:-$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")}"
@@ -29,37 +33,61 @@ main="${SHIP_MAIN:-$(dirname "$(git -C "$here" rev-parse --path-format=absolute 
 [ -f "$main/dev.env" ] && . "$main/dev.env"
 
 wait_seconds="${SHIP_WAIT_SECONDS:-2700}"
+lock_seconds="${SHIP_LOCK_SECONDS:-1800}"
+gh_tries="${SHIP_GH_TRIES:-6}"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/garagebooks"
 log="${SHIP_LOG:-$cache/ship.log}"
 lock="${SHIP_LOCK:-$cache/ship.lock}"
 state="${SHIP_STATE:-$cache/ship.last}"
 
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+notified=""
 notify() {
+    [ "$1" = error ] && notified=1
     say "$1: $2"
     if [ -n "${SHIP_NOTIFY_CMD:-}" ]; then "$SHIP_NOTIFY_CMD" "$1" "$2" || true; fi
 }
 die() { echo "ship: $*" >&2; exit 1; }
 
-repo() { gh repo view --json nameWithOwner --jq .nameWithOwner; }
+# `gh`, tried again when it fails (a 503 from GitHub, a dropped connection): -> its output, or 1 once it has kept failing.
+gh_retry() {
+    local try=1 out err
+    err="$(mktemp)"
+    until out="$(gh "$@" 2>"$err")"; do
+        if [ "$try" -ge "$gh_tries" ]; then
+            say "gh $1 $2 failed $try times: $(head -c 300 "$err" | tr '\n' ' ')" >&2
+            rm -f "$err"
+            return 1
+        fi
+        sleep $((try * 5))
+        try=$((try + 1))
+    done
+    rm -f "$err"
+    printf '%s\n' "$out"
+}
+
+repo() { gh_retry repo view --json nameWithOwner --jq .nameWithOwner; }
 
 # The id of the edge image run for this commit, once it exists (it starts with the push; the image job waits for the tests).
 find_run() {
-    gh run list --workflow edge.yml --commit "$1" --limit 1 --json databaseId --jq '.[0].databaseId // empty'
+    gh_retry run list --workflow edge.yml --commit "$1" --limit 1 --json databaseId --jq '.[0].databaseId // empty'
 }
 
 # The commit of the newest edge run: when it isn't this one, a newer merge has replaced it.
 newest_run_sha() {
-    gh run list --workflow edge.yml --limit 1 --json headSha --jq '.[0].headSha // empty'
+    gh_retry run list --workflow edge.yml --limit 1 --json headSha --jq '.[0].headSha // empty'
 }
 
 wait_and_deploy() {
-    local sha="$1" short image run waited=0 conclusion last
+    local sha="$1" short image run waited=0 conclusion last name
     short="${sha:0:7}"
-    image="ghcr.io/$(repo | tr '[:upper:]' '[:lower:]'):sha-$short"
+    # Anything this function cannot recover from is told, once: `notified` stops a second message after a reported one.
+    trap '[ -n "$notified" ] || notify error "the waiter for $short stopped unexpectedly (line $LINENO); the dev stack may be unchanged"' ERR
+    name="$(repo)" || { notify error "could not ask GitHub for the repository; the dev stack is unchanged"; return 1; }
+    image="ghcr.io/$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]'):sha-$short"
     say "waiting for the edge image of $short"
     while :; do
-        run="$(find_run "$sha")"
+        run="$(find_run "$sha")" || { notify error "could not ask GitHub for the edge image run of $short; the dev stack is unchanged"; return 1; }
         [ -n "$run" ] && break
         if [ "$waited" -ge "$wait_seconds" ]; then
             notify error "no edge image run for $short after ${wait_seconds}s (CI failed, or never started)"
@@ -68,9 +96,20 @@ wait_and_deploy() {
         sleep 20
         waited=$((waited + 20))
     done
-    gh run watch "$run" --exit-status >/dev/null 2>&1 || true
-    conclusion="$(gh run view "$run" --json conclusion --jq .conclusion)"
-    if [ "$conclusion" = "cancelled" ] && [ "$(newest_run_sha)" != "$sha" ]; then
+    waited=0
+    while :; do
+        gh run watch "$run" --exit-status >/dev/null 2>&1 || true
+        conclusion="$(gh_retry run view "$run" --json conclusion --jq .conclusion)" || {
+            notify error "could not read the edge image run of $short; the dev stack is unchanged"; return 1; }
+        [ -n "$conclusion" ] && break          # empty: the run is not finished (the watch was cut off), so watch again
+        if [ "$waited" -ge "$wait_seconds" ]; then
+            notify error "the edge image run of $short did not finish within ${wait_seconds}s; the dev stack is unchanged"
+            return 1
+        fi
+        sleep 20
+        waited=$((waited + 20))
+    done
+    if [ "$conclusion" = "cancelled" ] && [ "$(newest_run_sha || true)" != "$sha" ]; then
         say "the edge image of $short was cancelled because a newer commit was pushed; that commit's image is deployed instead"
         return 0
     fi
@@ -80,7 +119,7 @@ wait_and_deploy() {
     fi
     mkdir -p "$(dirname "$lock")" "$(dirname "$state")"
     (
-        flock 9
+        flock -w "$lock_seconds" 9 || { notify error "the deploy of $short waited ${lock_seconds}s for the lock ($lock) and gave up; the dev stack is unchanged"; exit 1; }
         git -C "$main" fetch -q origin 2>/dev/null || true
         last="$(cat "$state" 2>/dev/null || true)"
         if [ -n "$last" ] && [ "$last" != "$sha" ] && git -C "$main" merge-base --is-ancestor "$sha" "$last" 2>/dev/null; then
@@ -95,7 +134,7 @@ wait_and_deploy() {
             notify error "deploying $image failed; see $log"
             exit 1
         fi
-    ) 9>"$lock"
+    ) 9>"$lock" || { notified=1; return 1; }       # the deploy said what went wrong itself
 }
 
 detach() {

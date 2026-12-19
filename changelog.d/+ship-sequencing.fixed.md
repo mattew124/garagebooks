@@ -1,0 +1,1 @@
+`make ship` no longer leaves the dev stack on an old image when GitHub answers with an error while a merge is being waited for: the waiter retries, watches the run again if the watch is cut off, and reports a failure instead of stopping silently. Deploys from merges close together still take turns on a lock, which now gives up with a message after `SHIP_LOCK_SECONDS`.
