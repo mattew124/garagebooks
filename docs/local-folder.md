@@ -207,8 +207,9 @@ form from what can be read in it. Nothing is copied or moved.
 
 ![The invoice folder window on the Add expense form, listing folders and PDFs](images/local-folder-picker.png)
 
-**Opening an invoice.** The **PDF** link in the expense list opens it in the browser's own PDF
-viewer. The edit page shows the file's name, with a **Download** link beside it, and a box to remove
+**Opening an invoice.** The **PDF** link in the expense list opens it in the app's own viewer, which
+draws the pages itself, so it shows even in a browser set to download PDFs (the viewer has zoom, **Download**
+and **Open in the browser's viewer**). The edit page shows the file's name, with a **Download** link beside it, and a box to remove
 it from the expense (the file stays in the folder). The Grafana dashboard's expense table links to
 it too, at the address under **Settings → This app's URL**, so set that. Whoever opens one goes
 through the app's forward-auth login first; there is no public or share link.

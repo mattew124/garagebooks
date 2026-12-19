@@ -2,6 +2,7 @@
 
 
 import io
+from urllib.parse import urlencode
 
 from flask import (abort, redirect, render_template, request,
                    send_file, url_for)
@@ -21,6 +22,23 @@ def register(app, ctx):
     app.jinja_env.globals["drive_served"] = lambda web_url: served_from_drive(ctx, web_url)
 
 
+def wants_viewer():
+    """Is this the browser going to the page (a click on a PDF link)? Then it gets the app's own viewer, which draws the
+    PDF with pdf.js, so the browser's PDF setting (some download every PDF) doesn't decide. The viewer fetches the
+    bytes from the same address (?raw=1), and ?download=1 saves them. A browser that doesn't say it is navigating
+    (Sec-Fetch-Dest, which every current one sends) is just sent the PDF."""
+    return (request.headers.get("Sec-Fetch-Dest") == "document" and not request.args.get("raw")
+            and not request.args.get("download"))
+
+
+def viewer(name):
+    """The viewer page for the file at this address."""
+    query = {**request.args.to_dict(), "raw": "1"}
+    raw = f"{request.script_root}{request.path}?{urlencode(query)}"
+    download = f"{request.script_root}{request.path}?{urlencode({**request.args.to_dict(), 'download': '1'})}"
+    return render_template("pdf_viewer.html", name=name, raw=raw, download=download)
+
+
 def send_invoice(ctx, ref):
     """A PDF from the invoice folder, shown in the browser's own viewer (?download=1 saves it
     instead). The folder is behind the same forward-auth as every other page."""
@@ -30,6 +48,8 @@ def send_invoice(ctx, ref):
     except storage.StorageError as exc:
         ctx.log.warning("invoice not served: %s", exc)
         return render_template("error.html", title="Invoice not found", text=exc.user_message), 404
+    if wants_viewer():
+        return viewer(path.name)
     resp = send_file(path, mimetype="application/pdf", download_name=path.name,
                      as_attachment=bool(request.args.get("download")))
     resp.headers["Cache-Control"] = "private, no-cache"   # the browser may keep it, but asks each time
@@ -48,6 +68,8 @@ def send_drive_invoice(ctx, web_url):
     file that isn't what its name says can't run as a page."""
     store = store_for(ctx, "onedrive")
     or_404(store)
+    if wants_viewer():           # the viewer fetches the file itself (?raw=1), so an error shows there
+        return viewer("Invoice")
     try:
         name, content = store.fetch(web_url)
     except onedrive.NotFound as exc:

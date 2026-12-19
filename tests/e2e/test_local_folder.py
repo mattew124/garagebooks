@@ -8,23 +8,11 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import OWNER, USER_HEADER
 from tests.e2e.test_forms import invoice_folder, readable_pdf  # noqa: F401 - the fixture is used by name
 from tests.e2e.test_layout import phone_font  # noqa: F401 - a fixture, used by name
 
 LOCAL_FOLDER = "Browser test"
 VENDOR = "E2E-LOCAL-FOLDER"
-
-
-@pytest.fixture()
-def pdf_page(playwright, invoice_folder):  # noqa: F811, ARG001 - a name from the fixture import; ordering only
-    """A tab in full Chromium: the built-in PDF viewer only exists there, not in the headless shell the rest use."""
-    browser = playwright.chromium.launch(channel="chromium")
-    context = browser.new_context(extra_http_headers={USER_HEADER: OWNER})
-    try:
-        yield context.new_page()
-    finally:
-        browser.close()
 
 
 def no_overflow(page):
@@ -94,7 +82,7 @@ def attach_to_is_readable(page, ui, car, path):
     assert spill == [], f"fields spill out of their column: {spill}"
 
 
-def test_local_folder(invoice_folder, page, pdf_page, demo, live_server, phone_font):  # noqa: F811
+def test_local_folder(invoice_folder, page, demo, live_server, phone_font):  # noqa: F811
     car = demo[0]
     ui = live_server
     try:
@@ -148,18 +136,30 @@ def test_local_folder(invoice_folder, page, pdf_page, demo, live_server, phone_f
         assert "default-src 'none'" in resp.headers["content-security-policy"]
         saved = page.request.get(ui + href + "?download=1")
         assert saved.headers["content-disposition"].startswith("attachment")
-        blocked, refused = [], []
-        pdf_page.on("console", lambda m: blocked.append(m.text) if m.type == "error" and "404" not in m.text else None)
-        # The browser also asks the site's root for a favicon: not the app's to answer.
-        pdf_page.on("response", lambda r: refused.append(f"{r.status} {r.url}")
-                    if r.status >= 400 and not r.url.endswith("/favicon.ico") else None)
-        shown = pdf_page.goto(ui + href)
-        assert shown.status == 200 and shown.headers["content-type"] == "application/pdf"
-        pdf_page.wait_for_timeout(2000)             # let the viewer draw
-        # Chromium shows a PDF in its own viewer, a built-in extension page framed inside the tab.
-        assert any(f.url.startswith("chrome-extension://") for f in pdf_page.frames), \
-            f"the PDF viewer didn't open: {[f.url for f in pdf_page.frames]}"
-        assert not blocked and not refused, f"the browser reported errors showing the PDF: {blocked + refused}"
+
+        # Clicking the link opens the app's own viewer, which draws the PDF with pdf.js under the app's CSP, so the
+        # browser's PDF setting doesn't matter (the headless shell used here downloads a PDF, as a browser set to can).
+        problems = []
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        page.on("response", lambda r: problems.append(f"{r.status} {r.url}")
+                if r.status >= 400 and not r.url.endswith("/favicon.ico") else None)
+        page.goto(ui + href)
+        canvas = page.locator("#pdf-viewer canvas").first
+        expect(canvas).to_be_visible(timeout=15000)
+        assert page.evaluate("""() => {
+            const c = document.querySelector('#pdf-viewer canvas');
+            const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            for (let i = 0; i < px.length; i += 4) if (px[i] < 128) return true;      // some dark text
+            return false;
+        }"""), "the page was drawn blank"
+        before = canvas.bounding_box()["width"]
+        page.click("[data-zoom='1']")
+        page.wait_for_function("w => document.querySelector('#pdf-viewer canvas').getBoundingClientRect().width > w", arg=before)
+        expect(page.locator("#pdf-status")).to_be_hidden()
+        assert page.get_by_role("link", name="Download").get_attribute("href").endswith("download=1")
+        assert not problems, f"the viewer reported errors: {problems}"
+        page.goto(ui + "/")
 
         # The edit page names the stored file and offers to remove it.
         page.locator("tbody tr", has_text=VENDOR).locator("a:has-text('Edit')").first.click()

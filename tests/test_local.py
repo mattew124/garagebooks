@@ -657,3 +657,25 @@ def test_the_chooser_starts_at_the_top_when_the_other_cars_folder_has_gone(clien
     (root / "Cars" / "Test car").rmdir()
     resp = client.get("/local/browse/0")
     assert resp.status_code == 200 and "📁 Cars" in resp.data.decode()
+
+
+# ---- the viewer page: drawn by the app, so the browser's own PDF setting doesn't matter ----------------------------
+
+NAVIGATE = {"Sec-Fetch-Dest": "document"}
+
+
+def test_clicking_a_stored_invoice_opens_the_apps_viewer_and_the_viewer_gets_the_file(client, admin):
+    row = saved(client, admin)
+    page = client.get(f"/invoice/{row['id']}", headers=NAVIGATE)
+    assert page.mimetype == "text/html" and "261107 Tyres - Tyre Shop.pdf" in page.data.decode()
+    assert f'data-src="/invoice/{row["id"]}?raw=1"' in page.data.decode()
+    raw = client.get(f"/invoice/{row['id']}?raw=1", headers=NAVIGATE)
+    assert raw.mimetype == "application/pdf" and raw.data == PDF
+    assert client.get(f"/invoice/{row['id']}?download=1", headers=NAVIGATE).headers["Content-Disposition"].startswith("attachment")
+
+
+def test_a_missing_file_is_explained_not_shown_in_an_empty_viewer(client, admin, root):
+    row = saved(client, admin)
+    (root / row["invoice_path"].lstrip("/")).unlink()
+    resp = client.get(f"/invoice/{row['id']}", headers=NAVIGATE)
+    assert resp.status_code == 404 and b"Invoice not found" in resp.data and b"pdf-viewer" not in resp.data
