@@ -45,7 +45,9 @@ an expense with a **Location** is saved, or a Tesla charging session is brought 
 sent, once for each place, kept until the app restarts). For a fuel expense the station's name (its vendor) goes with
 the street too, without the building number, and only an OpenStreetMap petrol station on that street is used as the
 point: the street's own point can be a kilometre from the pumps. When the address isn't found on the Add page, the
-station is searched for in the same way. Never faster than one request a second. OpenStreetMap sees
+station is searched for in the same way. A station OpenStreetMap tags with no suburb isn't matched by the suburb in the
+search, so it is then searched for by name in a box about 6 km each way around the suburb (the suburb's own name and point
+are sent), and the one on that street nearest the suburb is used. Never faster than one request a second. OpenStreetMap sees
 the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).

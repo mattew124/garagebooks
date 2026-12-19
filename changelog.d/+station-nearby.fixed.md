@@ -1,0 +1,1 @@
+A petrol station that OpenStreetMap has no suburb for (a Liberty on a highway, say) is now found: when the search with the suburb finds nothing, it is searched for by name in a box around the suburb. Before, such a fill-up was placed on the street's own point, which could be a long way from the pumps.

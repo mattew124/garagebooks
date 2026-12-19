@@ -217,3 +217,29 @@ def test_a_town_or_street_without_a_number_is_not_searched_for_a_station(text):
     fetch, asked = osm_with([fuel_station()], plain=[])
     geocode.Lookup("dev", fetch=fetch, pause=0).find_place(text, station="Ampol")
     assert not [q for q in asked if q.startswith("Ampol")]
+
+
+def test_a_station_openstreetmap_gives_no_suburb_is_found_near_the_suburb():
+    """The address's suburb is in the query, so a station tagged without one isn't matched by it: it is then searched
+    for by name in a box around the suburb, and the one nearest the suburb's point on that street is believed."""
+    far = [{"lat": "-30.9", "lon": "150.9", "category": "amenity", "type": "fuel", "name": "Ampol",
+            "address": {"road": "Sample Creek Road"}}]
+    near = [{"lat": "-30.2", "lon": "150.7", "category": "amenity", "type": "fuel", "name": "Ampol",
+             "address": {"road": "Sample Creek Road"}}, far[0]]
+    seen = []
+
+    def fetch(url, headers):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        seen.append(params)
+        if "viewbox" in params:
+            return json.dumps(near).encode()
+        if params["q"][0] == "Exampleton, QLD 4000":
+            return json.dumps([{"lat": "-30.19", "lon": "150.69", "address": {}}]).encode()
+        return b"[]"                                       # "Ampol, Sample Creek Road, Exampleton, QLD 4000": not matched
+
+    got = geocode.Lookup("dev", fetch=fetch, pause=0).find_place("12 Sample Creek Road, Exampleton, QLD 4000", station="Ampol")
+    assert got == (Decimal("-30.200000"), Decimal("150.700000"))
+    boxed = [p for p in seen if "viewbox" in p]
+    assert boxed and boxed[0]["q"] == ["Ampol"] and boxed[0]["bounded"] == ["1"]
+    west, north, east, south = (float(x) for x in boxed[0]["viewbox"][0].split(","))
+    assert west < 150.69 < east and south < -30.19 < north            # a box around the suburb's point
