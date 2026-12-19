@@ -418,7 +418,7 @@ def runnable(sql, cost_basis="Invoice"):
     """A panel's query with Grafana's variables filled in, so PostgreSQL itself can check it."""
     sql = sql.replace("'$cost_basis'", f"'{cost_basis}'")
     sql = re.sub(r"\$__timeFilter\(([^)]*)\)", r"\1 IS NOT NULL", sql)
-    for name, value in (("${app_url:sqlstring}", "'/'"), ("$car_id", "1"), ("$category", "'Charging', 'Tyres'"),
+    for name, value in (("${app_url:sqlstring}", "'/'"), ("${drive_viewer:sqlstring}", "'true'"), ("$car_id", "1"), ("$category", "'Charging', 'Tyres'"),
                         ("$period", "month"), ("$tz", "UTC")):
         sql = sql.replace(name, value)
     assert "$" not in sql, sql
