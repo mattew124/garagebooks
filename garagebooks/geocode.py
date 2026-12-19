@@ -27,6 +27,8 @@ TIMEOUT_SECONDS = 5
 PAUSE_SECONDS = 1.0
 MAX_QUERIES = 4
 STATION_RESULTS = 5          # a station search's answers looked through for a petrol station
+NEARBY = Decimal("0.06")      # degrees (about 6 km) each way around a suburb's point, for a station tagged without one
+NEARBY_RESULTS = 10
 MAX_BYTES = 256 * 1024
 _AU_STATE = re.compile(r", (?:QLD|NSW|VIC|SA|WA|TAS|NT|ACT)(?: \d{4})?$")
 
@@ -109,7 +111,9 @@ class Lookup:
 
     def _station(self, address, station):
         """The petrol station called `station` on the street of `address` ("12 Example Road, Suburb QLD") as
-        (latitude, longitude) Decimals, or None: only an amenity=fuel result on that street is believed."""
+        (latitude, longitude) Decimals, or None: only an amenity=fuel result on that street is believed. Asked with
+        the suburb first; a station OpenStreetMap tags with no suburb isn't matched that way, so it is then searched
+        for by name in a box around the suburb."""
         station = " ".join((station or "").split())[:60]
         street, _, rest = (part.strip() for part in address.partition(","))
         words = street.split()
@@ -119,13 +123,26 @@ class Lookup:
             words.pop(0)                     # the number (or range) is the building's; the station is what is asked for
         if not (self.enabled and station and words and rest):
             return None
-        query = f"{station}, {' '.join(words)}, {rest}"
+        name = _words(" ".join(words) + " x")
         try:
-            places = self._search(query, STATION_RESULTS)
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            log.info("station lookup failed: %s", exc)
+            found = self._fuel_on_street(self._search(f"{station}, {' '.join(words)}, {rest}", STATION_RESULTS), name, None)
+            if found:
+                return found
+            centre = self._ask(rest)
+            if centre is None:
+                return None
+            lat, lon = Decimal(str(centre["lat"])), Decimal(str(centre["lon"]))
+            box = f"{lon - NEARBY},{lat + NEARBY},{lon + NEARBY},{lat - NEARBY}"
+            return self._fuel_on_street(self._search(station, NEARBY_RESULTS, box), name, (lat, lon))
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            log.info("station lookup failed: %s", type(exc).__name__)
             return None
-        name = _words(words and " ".join(words) + " x")
+
+    @staticmethod
+    def _fuel_on_street(places, name, centre):
+        """The petrol station among `places` on the street whose words are `name`: the first, or with a `centre`
+        the one nearest it."""
+        best = None
         for place in places:
             try:
                 road = place["address"]["road"].lower()
@@ -133,19 +150,28 @@ class Lookup:
                 fuel = place["category"] == "amenity" and place["type"] == "fuel"
             except (KeyError, TypeError, ArithmeticError, AttributeError):
                 continue
-            if (fuel and name and all(re.search(rf"\b{re.escape(w)}\b", road) for w in name)
+            if not (fuel and name and all(re.search(rf"\b{re.escape(w)}\b", road) for w in name)
                     and lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
-                return lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
-        return None
+                continue
+            point = lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
+            if centre is None:
+                return point
+            away = (lat - centre[0]) ** 2 + (lon - centre[1]) ** 2
+            if best is None or away < best[0]:
+                best = (away, point)
+        return best[1] if best else None
 
-    def _search(self, query, limit):
-        """Up to `limit` of OpenStreetMap's answers to `query`, best first; kept for the process's life."""
+    def _search(self, query, limit, box=None):
+        """Up to `limit` of OpenStreetMap's answers to `query`, best first (only inside `box`, "west,north,east,south",
+        when given); kept for the process's life."""
         with self._lock:
-            if (query, limit) in self._lists:
-                return self._lists[(query, limit)]
+            if (query, limit, box) in self._lists:
+                return self._lists[(query, limit, box)]
             time.sleep(max(0.0, self._last + self._pause - time.monotonic()))
             params = {"q": query, "format": "jsonv2", "limit": str(limit), "addressdetails": "1"}
-            if _AU_STATE.search(query):
+            if box:
+                params.update(viewbox=box, bounded="1", countrycodes="au")
+            elif _AU_STATE.search(query):
                 params["countrycodes"] = "au"
             try:
                 body = (self._fetch or _get)(f"{SEARCH_URL}?{urllib.parse.urlencode(params)}",
@@ -155,7 +181,7 @@ class Lookup:
             places = json.loads(body)
             if not isinstance(places, list):
                 raise ValueError("unexpected reply")
-            self._lists[(query, limit)] = places
+            self._lists[(query, limit, box)] = places
             return places
 
     def _ask(self, query):
