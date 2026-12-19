@@ -136,8 +136,28 @@
     <label>Date <input type="date" name="date" value="{{ values.date }}" required>{{ err('date') }}</label>
     <label>Time <input type="time" name="time" value="{{ values.time }}" required></label>
   </div>
-  <label>Service date <small>(optional: the day the work was done, if not the invoice's date. Reminders count from it.)</small>
-    <input type="date" name="service_date" value="{{ values.service_date }}">{{ err('service_date') }}</label>
+  {% set visits = values.get('visits') or [] %}
+  <fieldset class="service-when" id="service-when">
+    <legend><small>When the work was done <span class="muted">(optional: only if not the invoice's date and time. Reminders and the odometer go by it.)</span></small></legend>
+    <div class="row">
+      <label>Service date <input type="date" name="service_date" value="{{ values.service_date }}">{{ err('service_date') }}</label>
+      <label>Service time <input type="time" name="service_time" value="{{ values.service_time }}"></label>
+    </div>
+    {% macro visit_row(n, v) %}<div class="visit-row row" data-visit>
+      <label>Also done on <input type="date" name="visit_date_{{ n }}" value="{{ v.date }}"></label>
+      <label>Time <input type="time" name="visit_time_{{ n }}" value="{{ v.time }}"></label>
+      <label>Odometer <input name="visit_odometer_{{ n }}" inputmode="decimal" value="{{ v.odometer_km }}"></label>
+      <span class="wheels">{{ choice.wheel_ticks('visit_wheels_' ~ n, v.wheels) }}</span>
+    </div>{% endmacro %}
+    <div id="visit-rows">
+      <small>Done again on another day (say, the other two tyres): add each time, with the wheels and odometer then.</small>
+      {% for v in visits %}{{ visit_row(loop.index0, v) }}{% endfor %}
+      {{ visit_row(visits|length, {'date': '', 'time': '', 'wheels': [], 'odometer_km': ''}) }}
+    </div>
+    <input type="hidden" name="visit_count" value="{{ visits|length + 1 }}">
+    <template id="visit-template">{{ visit_row('__N__', {'date': '', 'time': '', 'wheels': [], 'odometer_km': ''}) }}</template>
+    <button type="button" id="add-visit" class="secondary">Add another time</button>{{ err('visits') }}
+  </fieldset>
 
   <label>Amount paid <small>(negative for a rebate or refund)</small>
     <span class="affix"><span>$</span>

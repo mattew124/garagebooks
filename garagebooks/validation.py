@@ -405,6 +405,45 @@ def parse_fuel_type(raw, valid_ids):
 WHEELS = {"FL": "Front left", "FR": "Front right", "RL": "Rear left", "RR": "Rear right"}
 
 
+def parse_service_at(date_raw, time_raw, tz):
+    """When the work was done, apart from the invoice: a date and an optional time (noon without one). Blank -> None."""
+    if not (date_raw or "").strip():
+        if (time_raw or "").strip():
+            raise ValueError("Enter the service date too.")
+        return None
+    return parse_local_datetime(date_raw, (time_raw or "").strip() or "12:00", tz)
+
+
+MAX_VISITS = 20
+
+
+def visit_rows(getfirst, getlist, count):
+    """The further-visit rows a form holds, as typed (dicts of date, time, wheels, odometer_km), blank ones left out.
+    `getfirst(name)` and `getlist(name)` read the form; `count` is how many rows it sent."""
+    rows = []
+    for n in range(min(max(count, 0), MAX_VISITS)):
+        row = {"date": (getfirst(f"visit_date_{n}") or "").strip(), "time": (getfirst(f"visit_time_{n}") or "").strip(),
+               "wheels": parse_wheels(getlist(f"visit_wheels_{n}")) or [],
+               "odometer_km": (getfirst(f"visit_odometer_{n}") or "").strip()}
+        if row["date"] or row["wheels"] or row["odometer_km"]:
+            rows.append(row)
+    return rows
+
+
+def parse_visits(rows, tz):
+    """The visit rows read by visit_rows -> (visits ready to save, error text or None)."""
+    visits = []
+    for row in rows:
+        try:
+            if not row["date"]:
+                raise ValueError("Enter the date of each further visit.")
+            visits.append({"service_at": parse_local_datetime(row["date"], row["time"] or "12:00", tz),
+                           "wheels": row["wheels"] or None, "odometer_km": parse_odometer(row["odometer_km"])})
+        except ValueError as exc:
+            return [], str(exc)
+    return visits, None
+
+
 def parse_wheels(raw):
     """The wheels ticked, in the order above, once each; None for none. Anything else is ignored (a stale page)."""
     ticked = set(raw or [])
@@ -757,7 +796,6 @@ def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category
     attempt("vendor", _text, form.get("vendor"), MAX_TEXT_LEN, "Vendor")
     attempt("notes", _text, form.get("notes"), MAX_NOTES_LEN, "Notes")
     attempt("packaged", parse_paid_from, form.get("packaged"))
-    attempt("service_date", parse_optional_date, form.get("service_date"))
     attempt("period_start", parse_optional_date, form.get("period_start"))
     attempt("period_end", parse_optional_date, form.get("period_end"))
     attempt("gst_amount", parse_gst_amount, form.get("gst_amount"), values.get("amount"))
@@ -773,6 +811,10 @@ def parse_expense_form(form, tz, valid_car_ids, valid_category_ids, ref_category
         values["occurred_at"] = parse_local_datetime(form.get("date"), form.get("time"), tz)
     except ValueError as exc:
         errors["date"] = str(exc)
+    try:
+        values["service_at"] = parse_service_at(form.get("service_date"), form.get("service_time"), tz)
+    except ValueError as exc:
+        errors["service_date"] = str(exc)
     return values, errors
 
 

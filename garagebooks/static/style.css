@@ -642,3 +642,8 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 .pdf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 #pdf-viewer { overflow-x: auto; }
 #pdf-viewer canvas { display: block; margin: 0 auto 1rem; max-width: none; background: #fff; box-shadow: var(--shadow); }
+
+/* When the work was done: the service time and each further visit's row (date, time, odometer, wheels). */
+.service-when { border: 0; padding: 0; margin: .25rem 0; }
+.visit-row { margin-top: .4rem; }
+.visit-row .wheels { display: inline-flex; align-items: center; gap: .2rem; }

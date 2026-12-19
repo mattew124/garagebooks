@@ -75,6 +75,8 @@ GRANT SELECT, INSERT, DELETE ON garagebooks.expense_document TO :"app_role";
 -- The items a service covered, and which expense had which.
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.service_item, garagebooks.expense_service_item TO :"app_role";
 GRANT SELECT ON garagebooks.expense_service TO :"app_role";
+-- Further times an expense's work was done (the other two tyres, fitted later).
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.expense_service_visit TO :"app_role";
 -- The fuel types a fill-up can be.
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.fuel_type TO :"app_role";
 -- Claims sent to the salary packaging provider's connector, one per expense.

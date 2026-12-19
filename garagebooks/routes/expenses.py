@@ -111,6 +111,9 @@ def parse(ctx, form, check_duplicates=False, stored=None):
     car_ids, cat_ids = set(cars), set(cats)
     values, errors = validation.parse_expense_form(form, ctx.tz, car_ids, cat_ids, ref_category_ids(cats.values()))
     values["wheels"] = category_wheels(cats, values.get("category_id"), form.getlist("wheels"))
+    values["visits"], visit_error = validation.parse_visits(visit_rows_of(form), ctx.tz)
+    if visit_error:
+        errors["visits"] = visit_error
     try:
         values["fuel_type_id"] = validation.parse_fuel_type(form.get("fuel_type"), fuel_ids)
     except ValueError as exc:
@@ -223,13 +226,18 @@ def save_services(conn, expense_id, category_id, raw_ids, wheels=None):
                             {i: (wheels or {}).get(str(i)) for i in ids if i in per_wheel})
 
 
+def visit_rows_of(form):
+    """The further service visits typed on a form."""
+    return validation.visit_rows(form.get, form.getlist, form.get("visit_count", type=int) or 0)
+
+
 def form_values(form):
     """Echo the raw submission back into the form after a validation error."""
     items = form.getlist("service_item")
-    return {"service_item": items, "wheels": form.getlist("wheels"),
+    return {"service_item": items, "wheels": form.getlist("wheels"), "visits": visit_rows_of(form),
             "item_wheels": wheels_from(form.getlist, "service_item", items), **{k: form.get(k, "") for k in (
         "car_id", "category_id", "date", "time", "amount", "odometer_km",
-        "vendor", "notes", "invoice_url", "invoice_path", "packaged", "service_date", "period_start", "period_end", "gst_amount",
+        "vendor", "notes", "invoice_url", "invoice_path", "packaged", "service_date", "service_time", "period_start", "period_end", "gst_amount",
     "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "partial", "missed", "location", "fuel_type")}}
 
 
@@ -436,6 +444,7 @@ def create(ctx):
     locate(ctx, values)
     with ctx.connect() as conn:
         expense_id = db.insert_expense(conn, values)
+        db.set_expense_visits(conn, expense_id, values["visits"])
         chargelink.link(ctx, conn, expense_id)
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
                       wheels_from(request.form.getlist, "service_item", request.form.getlist("service_item")))
@@ -463,9 +472,16 @@ def view_expense(ctx, expense_id):
         after = after_tax_view(db.after_tax_facts(conn, ctx.tz, expense_ids=[expense_id]), db.any_tax_choice(conn))
         spans, _ = tesla_charge_view(conn, ctx, [row])
         page = {"e": row, "view": view, "after_cost": after["costs"].get(expense_id), "charge_times": spans,
-                "services": db.expense_services(conn, [expense_id]).get(expense_id, []),
+                "services": db.expense_services(conn, [expense_id]).get(expense_id, []), "visits": db.expense_visits(conn, expense_id),
                 "documents": db.documents(conn, expense_id), "claim": claim_summary(ctx, conn, row)}
     return render_template("expense_view.html", **page)
+
+
+def visit_rows_for_edit(conn, expense_id, zone):
+    """A saved expense's further visits as the form's rows."""
+    return [{"date": v["service_at"].astimezone(zone).strftime("%Y-%m-%d"), "time": v["service_at"].astimezone(zone).strftime("%H:%M"),
+             "wheels": v["wheels"] or [], "odometer_km": "" if v["odometer_km"] is None else f"{v['odometer_km']:.1f}"}
+            for v in db.expense_visits(conn, expense_id)]
 
 
 @routes.get("/<int:expense_id>/edit")
@@ -473,6 +489,7 @@ def edit(ctx, expense_id):
     with ctx.connect() as conn:
         row = load_or_404(conn, expense_id)
     local = row["occurred_at"].astimezone(ZoneInfo(ctx.tz))
+    service_local = row["service_at"] and row["service_at"].astimezone(ZoneInfo(ctx.tz))
     values = {
         "car_id": str(row["car_id"]), "category_id": str(row["category_id"]),
         "date": local.strftime("%Y-%m-%d"), "time": local.strftime("%H:%M"),
@@ -481,7 +498,8 @@ def edit(ctx, expense_id):
         "vendor": row["vendor"] or "", "notes": row["notes"] or "",
         "invoice_url": row["invoice_url"] or "", "invoice_path": row["invoice_path"] or "",
         "packaged": {None: "auto", True: "package", False: "personal"}[row["packaged"]],
-        "service_date": row["service_date"].isoformat() if row["service_date"] else "",
+        "service_date": service_local.strftime("%Y-%m-%d") if service_local else "",
+        "service_time": service_local.strftime("%H:%M") if service_local else "",
         "period_start": row["period_start"].isoformat() if row["period_start"] else "",
         "period_end": row["period_end"].isoformat() if row["period_end"] else "",
         "gst_amount": "" if row["gst_amount"] is None else f"{row['gst_amount']:.2f}",
@@ -501,6 +519,7 @@ def edit(ctx, expense_id):
         values["service_item"] = [str(i) for i in db.expense_service_ids(conn, expense_id)]
         values["item_wheels"] = {str(i): w for i, w in db.expense_service_wheels(conn, expense_id).items()}
         values["wheels"] = row["wheels"] or []
+        values["visits"] = visit_rows_for_edit(conn, expense_id, ZoneInfo(ctx.tz))
     return render_template("form.html", **form_context(ctx, values, expense_id=expense_id), reminder_offer=offer,
                            claim=claim, charge_id=row["teslamate_charge_id"], charge_car=row["teslamate_car_id"],
                            charge_when=span[0] if span else row["occurred_at"], charge_end=span and span[1],
@@ -519,6 +538,7 @@ def update(ctx, expense_id):
     locate(ctx, values, current)
     with ctx.connect() as conn:
         or_404(db.update_expense(conn, expense_id, values))
+        db.set_expense_visits(conn, expense_id, values["visits"])
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
                       wheels_from(request.form.getlist, "service_item", request.form.getlist("service_item")))
     ctx.refresh_dashboard()

@@ -62,7 +62,7 @@ def render_reminders(ctx, errors=None, values=None, status=200):
         items = open_items(ctx, conn)
         done, total = db.resolved_reminders(conn, reminders.RESOLVED_PAGE, (page - 1) * reminders.RESOLVED_PAGE)
         choices = {i["car_id"]: db.recent_expenses(conn, i["car_id"]) for i in items if i["reminder_id"]}
-        earlier = reminders.occurrences(conn, items, ctx.tz)
+        earlier = reminders.occurrences(conn, items)
         form = reminder_form_context(ctx, conn)
         suggested = reminders.suggestions(conn, today_here(ctx), tz=ZoneInfo(ctx.tz))
         map_cars = checkable_cars(conn)
@@ -277,10 +277,10 @@ def parse_for(ctx, conn, car, grouped):
     form = request.form.to_dict()
     item_id, category_id = request.form.get("service_item_id", type=int), request.form.get("category_id", type=int)
     if grouped and not (form.get("last_date") or form.get("last_km")):
-        last = db.last_done(conn, car["id"], category_id, item_id, tz=ctx.tz)
+        last = db.last_done(conn, car["id"], category_id, item_id)
         if last:
             form["last_date"] = last["resolved_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat()
-            form["last_km"] = "" if last["odometer_km"] is None else str(last["odometer_km"])
+            form["last_km"] = "" if last["resolved_km"] is None else str(last["resolved_km"])
     reading = sources.odometer_at(conn, ctx.teslamate(conn), car["id"], now)
     return validation.parse_reminder_form(form, {car["id"]}, {c["id"] for c in db.categories(conn)}, car["id"],
                                           {i["id"] for i in db.service_items(conn)},

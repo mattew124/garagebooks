@@ -1966,6 +1966,17 @@ CREATE TRIGGER note_signed_in AFTER INSERT OR UPDATE OF refresh_token ON garageb
 UPDATE garagebooks.setting SET onedrive_signed_in = EXISTS (SELECT 1 FROM garagebooks.onedrive_account
     WHERE refresh_token IS NOT NULL) WHERE id = 1 AND NOT onedrive_signed_in;
 
--- The day the work was actually done, when that isn't the invoice's date (occurred_at, which claims and financing go
--- by). NULL: the same day as the invoice. Reminders count from it, and "last done" shows it.
-ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS service_date date;
+-- When the work was actually done, if that isn't the invoice's moment (occurred_at, which claims and financing go by).
+-- NULL: when it was invoiced. Reminders and the odometer estimate go by it.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS service_at timestamptz;
+
+-- Further times the same expense's work was done: four tyres bought, two fitted now (the expense's own service_at and
+-- wheels) and two later (a visit). Each says when, which wheels, and optionally the odometer then.
+CREATE TABLE IF NOT EXISTS garagebooks.expense_service_visit (
+    id          bigserial PRIMARY KEY,
+    expense_id  bigint NOT NULL REFERENCES garagebooks.expense (id) ON DELETE CASCADE,
+    service_at  timestamptz NOT NULL,
+    wheels      text[] CHECK (wheels <@ ARRAY['FL', 'FR', 'RL', 'RR']),
+    odometer_km numeric(9, 1) CHECK (odometer_km IS NULL OR odometer_km >= 0)
+);
+CREATE INDEX IF NOT EXISTS expense_service_visit_expense_idx ON garagebooks.expense_service_visit (expense_id);
