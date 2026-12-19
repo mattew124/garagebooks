@@ -9,6 +9,7 @@
     <dt>Car</dt><dd>{{ e.car_name }}</dd>
     <dt>Category</dt><dd><span class="chip hue-{{ e.category_id % 10 }}">{{ e.category }}</span>{% if services %} · {{ services|join(', ') }}{% endif %}{% if e.wheels %} · {{ wheels_text(e.wheels) }}{% endif %}</dd>
     <dt>When</dt><dd>{{ e.occurred_at|when }}</dd>
+    {% if e.service_date %}<dt>Service date</dt><dd>{{ e.service_date|day }}</dd>{% endif %}
     <dt>Amount</dt><dd>{{ e.amount|money }}{% if after_cost is not none %} <small>({{ after_cost|money }} after tax)</small>{% endif %}{% if e.gst_amount is not none %} <small>· GST {{ e.gst_amount|money }}</small>{% endif %}</dd>
     {% if e.vendor %}<dt>Vendor</dt><dd>{{ e.vendor }}</dd>{% endif %}
     {% if e.place %}<dt>Location</dt><dd>{{ e.place }}</dd>{% endif %}

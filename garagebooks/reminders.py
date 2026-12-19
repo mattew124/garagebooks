@@ -195,10 +195,10 @@ def suggestions(conn, today, car_id=None, tz=None):
             if any((item and r["service_item_id"] == item) or (not item and not r["service_item_id"] and r["category_id"] == category)
                    for r in open_ones):
                 continue
-            last = db.last_done(conn, car["id"], category if not item else None, item)
+            last = db.last_done(conn, car["id"], category if not item else None, item, tz=str(tz) if tz else "UTC")
             if last is None:
                 continue
-            when = last["occurred_at"].astimezone(tz).date() if tz else last["occurred_at"].date()
+            when = last["resolved_at"].astimezone(tz).date() if tz else last["resolved_at"].date()
             km = None if last["odometer_km"] is None else float(last["odometer_km"])
             due_date, due_km = first_due(entry["months"], entry["km"], when, km, today, None)
             if due_date is None and due_km is None:
@@ -225,7 +225,7 @@ def suggested_reminder(suggestion, lead_days=DEFAULT_LEAD_DAYS, lead_km=DEFAULT_
 
 # ---- done before ---------------------------------------------------------------------------
 
-def occurrences(conn, open_ones):
+def occurrences(conn, open_ones, tz="UTC"):
     """{open reminder id: the earlier times it was done, newest first}: the resolved reminders it followed on from
     (which holds through a rename), the same car's with the same title (one deleted and added again), and the car's
     expenses for its service item or category that none of those already names."""
@@ -242,7 +242,7 @@ def occurrences(conn, open_ones):
         done = [r for r in resolved
                 if r["id"] in chain or (r["car_id"] == item["car_id"] and r["title"].casefold() == title)]
         named = {r["resolved_expense_id"] for r in done}
-        done += [e for e in db.done_expenses(conn, item["car_id"], item["category_id"], item["service_item_id"])
+        done += [e for e in db.done_expenses(conn, item["car_id"], item["category_id"], item["service_item_id"], tz=tz)
                  if e["id"] not in named]
         out[item["reminder_id"]] = sorted(done, key=lambda r: r["resolved_at"], reverse=True)
     return out
@@ -313,7 +313,7 @@ def resolve(conn, teslamate, reminder_id, tz, expense=None, resolved_at=None, en
         return Resolution("missing")
     if expense is not None and expense["car_id"] != row["car_id"]:
         return Resolution("wrong_car")
-    when = expense["occurred_at"] if expense is not None else resolved_at
+    when = db.done_at(expense, tz) if expense is not None else resolved_at
     km = None
     if expense is not None and expense["odometer_km"] is not None:
         km = float(expense["odometer_km"])

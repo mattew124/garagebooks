@@ -229,7 +229,7 @@ def form_values(form):
     return {"service_item": items, "wheels": form.getlist("wheels"),
             "item_wheels": wheels_from(form.getlist, "service_item", items), **{k: form.get(k, "") for k in (
         "car_id", "category_id", "date", "time", "amount", "odometer_km",
-        "vendor", "notes", "invoice_url", "invoice_path", "packaged", "period_start", "period_end", "gst_amount",
+        "vendor", "notes", "invoice_url", "invoice_path", "packaged", "service_date", "period_start", "period_end", "gst_amount",
     "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "unit_price", "partial", "missed", "location", "fuel_type")}}
 
 
@@ -481,6 +481,7 @@ def edit(ctx, expense_id):
         "vendor": row["vendor"] or "", "notes": row["notes"] or "",
         "invoice_url": row["invoice_url"] or "", "invoice_path": row["invoice_path"] or "",
         "packaged": {None: "auto", True: "package", False: "personal"}[row["packaged"]],
+        "service_date": row["service_date"].isoformat() if row["service_date"] else "",
         "period_start": row["period_start"].isoformat() if row["period_start"] else "",
         "period_end": row["period_end"].isoformat() if row["period_end"] else "",
         "gst_amount": "" if row["gst_amount"] is None else f"{row['gst_amount']:.2f}",
