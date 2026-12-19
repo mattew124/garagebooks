@@ -71,8 +71,10 @@ def ticked_items(row):
     return re.findall(r'value="\d+" checked> <small>([^<]+)</small>', row)
 
 
-def test_an_engine_only_service_item_is_not_ticked_on_an_electric_cars_row(stocked, admin):
-    assert ticked_items(read(stocked, "engine.pdf")) == []
+def test_an_engine_only_service_item_becomes_the_matching_one_that_suits_an_electric_car(stocked, admin):
+    """The invoice says "air filter": an electric car has no engine one, so the cabin air filter is ticked for the
+    owner to change if it was another kind."""
+    assert ticked_items(read(stocked, "engine.pdf")) == ["Cabin air filter"]
 
 
 def test_a_service_item_that_suits_the_car_is_ticked_and_the_category_is_service(stocked, admin):
