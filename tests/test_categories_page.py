@@ -128,3 +128,22 @@ def test_a_service_item_is_deleted_with_a_small_labelled_button(client, admin): 
 def test_the_gst_option_says_it_only_partly_applies(client):  # noqa: F811
     page = client.get("/categories").data.decode()
     assert "GST only partly applies" in page and "GST-free" not in page
+
+
+def test_a_rename_to_a_name_another_request_saved_meanwhile_is_refused_on_its_row_not_a_crash(client, admin, monkeypatch):
+    """The names are checked, then written on another connection: a request between the two can take the name. The
+    unique index refuses the write, and the page says so on the row, with nothing saved (the same race as the
+    fuel types and categories in tests/test_name_races.py)."""
+    from garagebooks import db
+    original = next(iter(items(admin)))
+    real = db.rename_service_items
+
+    def rival_then_rename(conn, names):
+        admin.execute("INSERT INTO garagebooks.service_item (name) VALUES ('Test Zap')")
+        return real(conn, names)
+
+    monkeypatch.setattr(db, "rename_service_items", rival_then_rename)
+    resp = save(client, admin, categories=(), item_names={original: "test zap"})
+    assert resp.status_code == 400
+    assert "“test zap” already exists." in resp.get_data(as_text=True)
+    assert original in items(admin)          # not renamed
