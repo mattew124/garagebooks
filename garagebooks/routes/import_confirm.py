@@ -9,6 +9,7 @@ from flask import redirect, request, url_for
 
 from .. import chargelink, db, docinfo, storage, validation
 from ..constants import LEARN_FIELDS
+from .common import offer_args
 from .expenses import category_wheels, powertrain_errors, ref_category_ids, save_services, wheels_from
 from .importing import CAR_KEYS, attach_rows, ctx_folder, import_row, keep_attachment, learn_from, new_car_spec, render_import
 
@@ -312,7 +313,8 @@ def finish(ctx, kind, car_id, sub, saver, kept):
     if kept:
         more.update(leases=kept)
     return redirect(url_for("index", msg="imported", n=len(saver.imported), attached=counts.attached,
-                            renamed=counts.renamed, rename_failed=counts.rename_failed, **more), 303)
+                            renamed=counts.renamed, rename_failed=counts.rename_failed, **offer_args(ctx, saver.expense_ids),
+                            **more), 303)
 
 
 # ---- the whole confirmation --------------------------------------------------------------------------------------

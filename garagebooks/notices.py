@@ -18,6 +18,9 @@ Told so far:
     tells each one itself.
   * a new invoice found in a car's mailbox or OneDrive folder (invoicewatch), once: what was read from it, an
     Accept that imports it as it is, and an Open (also the tap) that shows the import page for it alone to check
+  * a new expense that can be claimed from the provider (claims connector), once the provider's history has been looked at
+    since it was saved, so one the provider already holds is never offered. Only for an expense saved in the last
+    CLAIMABLE_DAYS days. It is told, never claimed: Submit is the owner's, on the Claim page.
 Still to come, with the roadmap item that makes it: a lease budget heading for a shortfall (L3).
 """
 
@@ -25,7 +28,7 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
-from . import db, jobs, notify, reminders
+from . import claims, db, jobs, notify, reminders
 
 MAX_PER_PASS = 10               # the rest next time, so a first run on a long list isn't a flood
 KEEP = "1 year"                 # how long a sent notice is remembered
@@ -34,6 +37,7 @@ SECRET_LEAD_DAYS = (30, 7)      # before the client secret's expiry date
 TITLE_LENGTH = 300              # the column's limit
 
 SOON, OVERDUE = "soon", "overdue"
+CLAIMABLE_DAYS = 30             # a new expense is told as claimable for this long after it was saved
 FOUND_FOR = "14 days"           # a new invoice not told by then (notices off, say) is left to the import page
 
 # Where a notice is dealt with: (the link's label, the path under the app's address).
@@ -47,6 +51,9 @@ KINDS = {
     "map_downloaded": ("Map downloaded", "A map download on the Reminders page finishes."),
     "new_invoice": ("New invoice found", "The scheduled scan finds a new invoice in a car's mailbox or OneDrive folder: "
                     "what was read from it, Accept to import it as it is, and Open to check it first."),
+    "claimable": ("Expense ready to claim", "A new expense can be claimed from the salary packaging provider and its "
+                  "history shows no claim for it yet. Only with a claims connector. Nothing is sent: Review claim opens "
+                  "the page where you submit it."),
     "mail_waiting": ("Emails waiting to import", "A car's mailbox folder has invoices not yet imported. Only while "
                      "New invoice found is off, which tells each one itself."),
     "microsoft": ("Microsoft sign-in and secret", "A OneDrive or mailbox sign-in is lost, or the client secret nears its expiry."),
@@ -235,6 +242,25 @@ def invoice_notices(conn, heard=False):
     return found
 
 
+def claimable_notices(conn, tz):
+    """Each recent expense that can be claimed and that the provider's history, looked at since it was saved, doesn't
+    hold (db.history_looked_at: before that, it may simply not have been fetched yet)."""
+    looked = db.history_looked_at(conn)
+    if looked is None:
+        return []
+    rows = [r for r in db.recent_unclaimed(conn, CLAIMABLE_DAYS) if r["created_at"] < looked]
+    ready = claims.ready_ids(rows, db.lease_spans(conn), tz)
+    found = []
+    for r in reversed([r for r in rows if r["id"] in ready]):
+        what = " ".join(x for x in (r["vendor"], _money(r["amount"])) if x)
+        car = r["car_name"] or f"Car {r['car_id']}"
+        page = ("Review claim", f"/{r['id']}/claim")
+        found.append(Notice(f"claimable:{r['id']}", f"Ready to claim: {what} ({car})",
+                            f"{r['category']}, {_day(r['occurred_at'].astimezone(tz).date())}. The provider's history doesn't "
+                            "show a claim for it. Review claim opens it; nothing is sent until you press Submit.", "info", page))
+    return found
+
+
 def teslamate_notices(teslamate):
     """TeslaMate has moved past what this release was tested with, so its figures are held back."""
     if teslamate.state != "untested" or teslamate.migration is None:
@@ -253,9 +279,9 @@ def forget_resolved(conn, open_ids):
             conn.execute("DELETE FROM garagebooks.notification WHERE key = %s", (row["key"],))
 
 
-def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
+def run(conn, send, teslamate, now, onedrive=False, signin_check=None, claiming=False):
     """One pass. `send(url, fmt, title, message, tags=..., priority=..., link=...)` is notify.send (or a stand-in), `now` is aware,
-    `onedrive` says whether OneDrive is set up in this install, and `signin_check()` is how to find out
+    `onedrive` says whether OneDrive is set up in this install, `claiming` whether a claims connector is, and `signin_check()` is how to find out
     whether the saved sign-in still works (it records a loss itself). -> a few words for the Settings page;
     raises jobs.JobError when the very first send of the pass failed."""
     url, fmt = db.get_notify(conn)
@@ -277,6 +303,8 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
             wanted += invoice_notices(conn, heard=fmt == "ntfy" and db.get_notify_accept(conn))
         elif "mail_waiting" not in off:      # each new invoice is told itself while that is on
             wanted += mail_notices(conn)
+    if claiming and "claimable" not in off:
+        wanted += claimable_notices(conn, now.tzinfo)
     if db.get_notify_teslamate(conn):
         wanted += teslamate_notices(teslamate)
     found, open_ids = reminder_notices(conn, teslamate, now)

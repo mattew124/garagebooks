@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import claims as claim_lib, db, onedrive, storage
+from .. import claims as claim_lib, db, jobs, notices, onedrive, storage
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import local_day, or_404
@@ -333,6 +333,30 @@ def finish_sync(ctx, since, cars):
     with ctx.connect() as conn:
         db.end_sync(conn, outcome, message)
     return outcome, message
+
+
+def watch_claims(ctx, conn):
+    """The `claims_watch` job: look at the provider's history when an expense saved since the last look could be
+    claimed, so it is known whether the provider already holds a claim for it (the notice, notices.claimable_notices,
+    waits for that). Nothing new to look for, no sign-in, or a sync already running: it does nothing and says so.
+    -> a few words for the Settings page; raises jobs.JobError when the sync fails."""
+    if ctx.connector is None:
+        return "off"
+    looked = db.history_looked_at(conn)
+    fresh = [r for r in db.recent_unclaimed(conn, notices.CLAIMABLE_DAYS) if looked is None or r["created_at"] >= looked]
+    if not claim_lib.ready_ids(fresh, db.lease_spans(conn), ZoneInfo(ctx.tz)):
+        return "nothing new to look for"
+    if provider_status(ctx)["state"] != "signed_in":
+        return "the provider is not signed in: the history can't be looked at"
+    cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+    since = db.history_since(conn, ctx.tz, datetime.now(ZoneInfo(ctx.tz)).date())
+    with ctx.connect() as own:         # its own transaction: the sync's state is seen by the Claims page while it runs
+        if not db.begin_sync(own, since):
+            return "a sync is already running"
+    outcome, message = finish_sync(ctx, since, cars)
+    if outcome != "synced":
+        raise jobs.JobError(message or "The provider needs signing in again.")
+    return "synced"
 
 
 @routes.post("/claims/sync")

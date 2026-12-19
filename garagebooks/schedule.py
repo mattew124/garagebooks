@@ -21,6 +21,7 @@ from . import (
     storage,
     tax,
 )
+from .routes import claims as claims_routes
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -51,7 +52,8 @@ def _sender(ctx, conn):
 
 def run_notices(ctx, conn):
     return notices.run(conn, _sender(ctx, conn), ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
-                       onedrive=ctx.drive is not None, signin_check=lambda: check_signin(ctx))
+                       onedrive=ctx.drive is not None, signin_check=lambda: check_signin(ctx),
+                       claiming=ctx.connector is not None)
 
 
 def _count_waiting(ctx, conn, store, car_id, folder, budget):
@@ -117,6 +119,10 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
     scheduler.add("claims_session", timedelta(hours=1), lambda conn: claims_session.keep(ctx, conn),
                   "Keeps the claims connector's saved provider sign-in, encrypted, and gives it back if the connector "
                   "loses it, so a restart doesn't need another emailed code. Does nothing while claims aren't set up.")
+    scheduler.add("claims_watch", timedelta(minutes=20), lambda conn: claims_routes.watch_claims(ctx, conn),
+                  "Fetches the claims provider's history when an expense saved lately could be claimed, so the "
+                  "Expense ready to claim notice is only sent for one the provider doesn't already hold. Does nothing "
+                  "while claims aren't set up, nothing is new, or the provider isn't signed in.")
     scheduler.add("places", timedelta(minutes=10), lambda conn: places.locate_places(conn, ctx.stations),
                   "Finds the map point of expenses saved with a Location but no point yet (an import, say), on "
                   "OpenStreetMap: a few at a time, never faster than a request a second. Does nothing if address lookup is off.")
