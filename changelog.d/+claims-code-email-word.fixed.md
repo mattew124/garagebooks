@@ -1,0 +1,1 @@
+Signing in to the claims provider by email found no code because the provider's emails now say "Smart" rather than "Smartsalary" in the sender and subject. The word to look for now defaults to `smart`, and a saved `smartsalary` is treated the same.

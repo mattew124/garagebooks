@@ -12,14 +12,16 @@ import re
 import shutil
 import subprocess  # nosec B404 - runs poppler and tesseract, list arguments only
 import tempfile
+import time
 import calendar
 from collections import Counter
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 from PIL import Image
 
+from . import docinfo
 from .docinfo import Timer
 import contextlib
 
@@ -30,9 +32,16 @@ OCR_TIMEOUT = 120
 OCR_MAX_PAGES = 3
 # Fewer characters than this per document means a scan with no text layer.
 MIN_TEXT_CHARS = 40
+# At LOG_LEVEL=debug the document each read was made from is kept here, in memory (tmpfs: gone when the container
+# restarts), newest DEBUG_KEEP_MAX only, so a read that found nothing can be reproduced.
+DEBUG_KEEP_DIR = Path("/dev/shm/garagebooks-debug")  # nosec B108 - the container's one writable in-memory place
+DEBUG_KEEP_MAX = 20
 
 # A label must be confirmed by the owner this many times before it is trusted.
 LEARN_AFTER = 2
+# How the text of a PDF is read (extract_text: pdftotext, OCR, the photo reading). The import remembers each reading
+# with this number; raise it when a change would read a file better, and every file is read again once.
+READ_VERSION = 1
 LEARNABLE = ("amount", "date", "odometer_km")
 _LABEL_OK = re.compile(r"[a-z][a-z &/'()-]{1,38}[a-z)]")
 _DATE_FORMATS = ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%d %b %Y", "%d %B %Y")
@@ -77,9 +86,33 @@ def extract_text(pdf):
             else:
                 method = "none"
                 log.warning("extract: no text layer and OCR isn't installed (pdftoppm, tesseract)")
-    log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d", method, len(text.strip()), ocr_pages,
-              len(pdf), timer.ms)
+    log.debug("extract method=%s chars=%d ocr_pages=%d bytes=%d ms=%d%s", method, len(text.strip()), ocr_pages,
+              len(pdf), timer.ms, _kept(keep_for_debug(pdf, ".pdf")))
     return text
+
+
+def _kept(path):
+    return f" kept={path}" if path else ""
+
+
+def keep_for_debug(data, suffix):
+    """At debug, keep `data` in DEBUG_KEEP_DIR as <hash><suffix> (so one document is kept once) and return its path;
+    None otherwise. A failure here never breaks the read."""
+    if not log.isEnabledFor(logging.DEBUG):
+        return None
+    try:
+        DEBUG_KEEP_DIR.mkdir(mode=0o700, exist_ok=True)
+        kept = DEBUG_KEEP_DIR / f"{docinfo.sha12(data)}{suffix}"
+        if not kept.exists():
+            kept.write_bytes(data)
+        now = time.time_ns()
+        os.utime(kept, ns=(now, now))    # newest last, whatever the clock's granularity
+        for old in sorted(DEBUG_KEEP_DIR.iterdir(), key=lambda p: p.stat().st_mtime_ns)[:-DEBUG_KEEP_MAX]:
+            old.unlink()
+        return kept
+    except OSError as exc:
+        log.debug("couldn't keep a document for debugging: %s", exc)
+        return None
 
 
 def _ocr_pages(path):
@@ -747,6 +780,21 @@ def fuel_figures(text):
             if cost >= 1 and any(abs(cost - figure) <= Decimal("0.02") for figure in printed):
                 return litres.quantize(Decimal("0.01")), price.quantize(Decimal("0.001"))
     return None
+
+
+def complete_fuel_figures(guess):
+    """Of the amount, the litres and the price per litre, work out the one missing from the other two, in `guess`.
+    A fill-up's three figures say the same thing, so any two give the third; with fewer, or all three, nothing
+    changes."""
+    amount, litres, price = guess.get("amount"), guess.get("litres"), guess.get("unit_price")
+    if [amount, litres, price].count(None) != 1 or any(v is not None and v <= 0 for v in (amount, litres, price)):
+        return
+    if amount is None:
+        guess["amount"] = (litres * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    elif litres is None:
+        guess["litres"] = (amount / price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        guess["unit_price"] = (amount / litres).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
 def _fuel_brand(text):

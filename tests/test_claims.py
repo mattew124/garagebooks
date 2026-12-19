@@ -427,7 +427,7 @@ def test_a_bad_code_is_refused_before_it_reaches_the_connector(client, fake, pay
 def test_the_sign_in_status_is_cleaned_before_it_reaches_the_page(client, fake):
     fake.config["signin"] = {"state": "code_needed", "message": "Enter it", "secret": "x", "error": 7}
     assert client.get("/claims/signin/status").get_json() == {
-        "ok": True, "provider": "Example Salary Packaging", "mail_connected": False,
+        "ok": True, "provider": "Example Salary Packaging", "mail_connected": False, "from_mailbox": False,
         "signin": {"state": "code_needed", "message": "Enter it"}}
     fake.config["signin"] = {"state": "bogus"}
     assert client.get("/claims/signin/status").get_json()["signin"] == {"state": "idle"}
@@ -573,6 +573,17 @@ def test_the_claims_page_lists_claims_and_the_unclaimed_expenses_to_do(client, a
     assert "Refresh claim statuses" in page and "REF0001" in page
     assert f"/{tyres}/claim" in page                         # still to claim
     assert f"/{other}/claim" not in page                     # already claimed
+
+
+def test_every_button_at_the_top_of_the_claims_page_says_what_it_does(client):
+    import re
+    page = client.get("/claims").data.decode()
+    head = page.split('<div class="row">', 1)[1].split("</div>", 1)[0]
+    buttons = re.findall(r"<button[^>]*>([^<]+)</button>", head)
+    assert buttons == ["Sync provider history", "Full resync", "Refresh claim statuses"]
+    for tag in re.findall(r"<button[^>]*>", head):
+        title = re.search(r'title="([^"]{30,})"', tag)
+        assert title, f"no tooltip on {tag}"
 
 
 # ---- deleting -------------------------------------------------------------------------------------------

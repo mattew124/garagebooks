@@ -15,6 +15,7 @@ PAGES = [
     ("/reminders", "Renew registration"),
     ("/history", "Demo Model 3"),
     ("/learned", "learned"),
+    ("/settings/vendors", "Vendor names"),
     ("/storage", "Invoice storage"),
     ("/settings", "Grafana dashboard URL"),
     ("/settings/invoices", "Invoice file name"),
@@ -69,3 +70,16 @@ def test_menu_leads_with_cars_and_keeps_it_on_a_phone(page, demo, live_server):
     expect(menu.get_by_role("link", name="History")).to_be_hidden()
     page.click(".menu-toggle")
     expect(menu.get_by_role("link", name="Expenses")).to_be_visible()
+
+
+def test_new_invoice_notices_can_be_chosen_and_start_on(page, demo, live_server):
+    """The New invoice notice (from the mailbox and OneDrive scans) is one of the notices to choose, ticked at first."""
+    page.goto(live_server + "/settings/notifications")
+    expect(page.locator("label[for=kind-new_invoice]")).to_contain_text("New invoice found")
+    expect(page.locator("#kind-new_invoice")).to_be_checked()
+
+
+@pytest.mark.parametrize("path", ["/new-invoices/999999", "/new-invoices/999999/accept?token=x"], ids=["open", "accept"])
+def test_a_notice_button_for_an_invoice_never_found_is_a_404(page, live_server, path):
+    page.problems.expected.append("404")      # the browser logs a failed load as a console error
+    assert page.goto(live_server + path).status == 404

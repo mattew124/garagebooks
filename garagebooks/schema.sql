@@ -1829,3 +1829,122 @@ END $fn$;
 CREATE TABLE IF NOT EXISTS garagebooks.mail_folder (LIKE garagebooks.drive_item INCLUDING ALL);
 CREATE TABLE IF NOT EXISTS garagebooks.mail_folder_sync (LIKE garagebooks.drive_sync INCLUDING ALL);
 ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_signed_in_at timestamptz;
+
+-- Reading a photo with the LLM when the text read from it gave no amount (Settings, off unless ticked), and a limit on
+-- what is asked, because the free tiers allow few requests a day.
+--   llm_image        also send the photo itself (card numbers can't be taken out of a picture)
+--   llm_daily_limit  the most requests the app sends the provider in a day, text and photo together
+--   llm_use          how many it has sent each day
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_image boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS llm_daily_limit integer NOT NULL DEFAULT 20
+    CHECK (llm_daily_limit BETWEEN 1 AND 1000);
+CREATE TABLE IF NOT EXISTS garagebooks.llm_use (
+    day      date PRIMARY KEY,
+    requests integer NOT NULL DEFAULT 0
+);
+
+-- What the import page read of each file or email (the slow part: a download, then OCR for a scan), so a later session
+-- that is offered the same file again doesn't read it again. Only the reading is kept, never the proposal: what to
+-- propose is worked out again from it every time, so a change to those rules shows at once.
+--   ref      the file's link or path, or the email's link (with its attachment)
+--   version  invoices.READ_VERSION when it was read: a newer reading method (OCR, say) reads again
+--   size     the size the listing gave, so a file replaced by another is read again
+--   text     the text read (the subject and body, for an email with no PDF)
+--   email    for an email: {subject, sender, received, text, web_url}
+CREATE TABLE IF NOT EXISTS garagebooks.import_read (
+    ref     text PRIMARY KEY CHECK (ref <> '' AND length(ref) <= 4000),
+    version integer NOT NULL,
+    size    bigint,
+    text    text NOT NULL CHECK (length(text) <= 1000000),
+    email   jsonb,
+    read_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- New invoices the scheduled scans find (the mail job in a car's mailbox folder, the onedrive_folders job in its
+-- OneDrive folder), read once so a notice can say what each is and offer to import it (notices.invoice_notices).
+--   invoice_watch  the folder of each car and kind that is watched, and since when: a folder looked at for the first
+--                  time (or chosen anew) only notes what it already holds, so old invoices are never a flood of notices
+--   found_invoice  each file or email found, by its link (ref). quiet: noted on a first look, or not an invoice (a
+--                  lease form, a brochure), so never told. occurred_on, category, vendor, amount: what was read from it
+--                  (blank when it couldn't be). Imported or skipped is not kept here: the expense and import_skip say.
+CREATE TABLE IF NOT EXISTS garagebooks.invoice_watch (
+    car_id     smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    kind       text NOT NULL CHECK (kind IN ('mail', 'onedrive')),
+    folder_id  text NOT NULL CHECK (folder_id <> ''),
+    started_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (car_id, kind)
+);
+CREATE TABLE IF NOT EXISTS garagebooks.found_invoice (
+    id          bigserial PRIMARY KEY,
+    car_id      smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    kind        text NOT NULL CHECK (kind IN ('mail', 'onedrive')),
+    ref         text NOT NULL CHECK (ref <> '' AND length(ref) <= 4000),
+    name        text NOT NULL CHECK (length(name) <= 400),
+    quiet       boolean NOT NULL DEFAULT false,
+    occurred_on date,
+    category    text CHECK (length(category) <= 100),
+    vendor      text CHECK (length(vendor) <= 200),
+    amount      numeric(12, 2),
+    found_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (car_id, kind, ref)
+);
+--   found_invoice.token  the secret in a New invoice notice's Accept link, so only the notice can import it at a tap
+ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS token text CHECK (token IS NULL OR length(token) <= 100);
+
+-- The bytes of the PDFs the import has read or the app has stored, so the same document is recognised whatever its name,
+-- folder, link or source (OneDrive, the mailbox, the invoice folder, the Add form).
+--   ref         the file's link or path
+--   sha384      a SHA-384 hash of the PDF's bytes (an ISM-approved algorithm)
+--   expense_id  the expense the file was imported to, attached to or uploaded with; empty until then, and again if that
+--               expense is deleted (the file is then offered like any other)
+CREATE TABLE IF NOT EXISTS garagebooks.file_hash (
+    ref        text PRIMARY KEY CHECK (ref <> '' AND length(ref) <= 4000),
+    sha384     text NOT NULL CHECK (sha384 ~ '^[0-9a-f]{96}$'),
+    expense_id bigint REFERENCES garagebooks.expense (id) ON DELETE SET NULL,
+    read_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS file_hash_sha384_idx ON garagebooks.file_hash (sha384) WHERE expense_id IS NOT NULL;
+
+-- Accept on a New invoice notice, answered through ntfy (noticeaccept).
+--   setting.notify_accept        Accept posts to the notices' ntfy topic, which the app listens to; off: it opens the app
+--   found_invoice.answered_at    when the last tap that has been answered was sent, so none is answered twice
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_accept boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS answered_at timestamptz;
+
+-- The claims connector's saved provider session, kept here so a connector that loses it (a restart, a rebuilt
+-- container) can be given it back without another email-code sign-in. One row, encrypted by secretbox.py: the
+-- session is as sensitive as the provider password.
+--   session   the encrypted session text (never read back to a page or a log)
+--   saved_at  when it last changed
+CREATE TABLE IF NOT EXISTS garagebooks.claims_session (
+    id       boolean PRIMARY KEY DEFAULT true CHECK (id),
+    session  text NOT NULL CHECK (length(session) <= 600000),
+    saved_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Names that are one business under another name over the years (Woolworths Caltex, EG Club and Ampol are one;
+-- Coles Express and Shell are one): an alias, in lower case, and the name it stands for. vendor_group() gives a
+-- vendor's group for the dashboard; the Add page names a fuel receipt's vendor the same way.
+--   vendor_alias          the owner's own names (Settings, Vendor names). One for an alias the built-in list also has wins.
+--   vendor_alias_builtin  the names this app ships, made again on each start (the owner never edits it)
+CREATE TABLE IF NOT EXISTS garagebooks.vendor_alias (
+    alias   text PRIMARY KEY CHECK (alias = lower(alias) AND length(alias) BETWEEN 1 AND 100),
+    vendor  text NOT NULL CHECK (length(vendor) BETWEEN 1 AND 100)
+);
+CREATE TABLE IF NOT EXISTS garagebooks.vendor_alias_builtin (
+    alias   text PRIMARY KEY CHECK (alias = lower(alias)),
+    vendor  text NOT NULL
+);
+DELETE FROM garagebooks.vendor_alias_builtin;
+INSERT INTO garagebooks.vendor_alias_builtin (alias, vendor) VALUES
+    ('caltex', 'Ampol'), ('caltex woolworths', 'Ampol'), ('woolworths caltex', 'Ampol'),
+    ('ampol woolworths', 'Ampol'), ('woolworths ampol', 'Ampol'), ('eg ampol', 'Ampol'),
+    ('eg club', 'Ampol'), ('eg australia', 'Ampol'),
+    ('coles express', 'Shell'), ('shell coles express', 'Shell'), ('shell coles', 'Shell'),
+    ('coles shell', 'Shell'), ('reddy express', 'Shell');
+
+CREATE OR REPLACE FUNCTION garagebooks.vendor_group(name text) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT COALESCE((SELECT a.vendor FROM garagebooks.vendor_alias a WHERE a.alias = lower(btrim(name))),
+                    (SELECT b.vendor FROM garagebooks.vendor_alias_builtin b WHERE b.alias = lower(btrim(name))),
+                    NULLIF(btrim(name), ''))
+$$;

@@ -12,12 +12,14 @@ self-hosted ntfy) is allowed; only http and https are.
 """
 
 import base64
+import http.client
 import json
 import logging
 import re
 import time
 import urllib.error
 import urllib.request
+from collections import namedtuple
 from urllib.parse import urlsplit, urlunsplit
 
 from cryptography.fernet import InvalidToken
@@ -29,10 +31,19 @@ log = logging.getLogger("garagebooks.notify")
 FORMATS = {"ntfy": "ntfy", "json": "JSON (Apprise API, Home Assistant)"}
 TIMEOUT_SECONDS = 10
 READ_CAP = 1024              # of the answer: enough to finish the exchange, never kept or shown
+SINCE = "12h"                # how far back a topic is read on connecting: what ntfy keeps unless told otherwise
+LINE_CAP = 64 * 1024         # of one event
+LISTEN_SECONDS = 120         # of silence before a connection is taken as lost: ntfy sends a keepalive every 45
+ACCEPT = "Accept"            # what the button posts
 ATTEMPTS = 3                 # for a scheduled notice: a server restarting or a blip is tried again
 RETRY_SECONDS = 2
+MAX_ACTIONS = 3              # the most buttons ntfy shows on a notice
 # What a notice's level means to ntfy: (priority, tag).
 LEVELS = {"info": ("min", "white_check_mark"), "warn": ("default", "warning"), "error": ("high", "rotating_light")}
+
+
+# A button that posts ACCEPT to the notices' own topic, under the reference of the notice it is on (see _action).
+Reply = namedtuple("Reply", "label ref")
 
 
 def host_of(url):
@@ -62,6 +73,13 @@ def _post(url, headers, body):
         return exc.code
 
 
+def _open(url, headers):
+    """The real GET of a topic's events. -> the open response. Raises OSError (or a subclass) when nothing answered, or
+    it answered with an error."""
+    request = urllib.request.Request(url, headers=headers)  # nosec B310 - scheme checked in _login()
+    return urllib.request.build_opener(_NoRedirects).open(request, timeout=LISTEN_SECONDS)  # nosec B310 - the same
+
+
 def _header_text(text):
     """A value fit for an HTTP header: one line, and ASCII (RFC 2047 encoded words when it is not, which
     is what ntfy documents for a non-ASCII title)."""
@@ -87,22 +105,71 @@ def open_token(box, stored):
     raise JobError("The saved access token can't be read: check GARAGEBOOKS_ENCRYPTION_KEY, or enter the token again.")
 
 
-def _request(url, fmt, title, message, tags, priority, token, link):
-    """-> (url, headers, body) for one notice."""
+def _action_address(address):
+    """A link fit for an ntfy action: a comma or semicolon would be read as the next part of the action."""
+    return _header_text(address).replace(",", "%2C").replace(";", "%3B")
+
+
+def _login(url):
+    """-> (the address without any login in it, the headers that log in): https://user:password@host/topic is sent as
+    Basic auth."""
     try:
         parts = urlsplit(url or "")
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("scheme")
-        headers = {}
-        if parts.username is not None:      # https://user:password@host/topic: sent as Basic auth, not in the address
-            login = f"{parts.username}:{parts.password or ''}".encode()
-            headers["Authorization"] = "Basic " + base64.b64encode(login).decode()
-            url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+        if parts.username is None:
+            return url, {}
+        login = f"{parts.username}:{parts.password or ''}".encode()
+        return (urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2])),
+                {"Authorization": "Basic " + base64.b64encode(login).decode()})
     except ValueError:
         raise JobError("The notification address is not a full http:// or https:// address.") from None
+
+
+def _event(line):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def events(url, token=None, poll=False):
+    """The events of the ntfy topic at `url`, as they happen: dicts, from the last hours' messages on, with a keepalive
+    now and then (one that can't be read is empty). It goes on until ntfy ends it; with `poll`, only what there is now.
+    Raises jobs.JobError, in words for the owner, when the topic can't be read or the connection is lost."""
+    address, login = _login(url)
+    headers = {"Authorization": f"Bearer {token}"} if token else login
+    try:
+        with _open(f"{address}/json?{'poll=1&' if poll else ''}since={SINCE}", headers) as response:
+            while line := response.readline(LINE_CAP):
+                yield _event(line)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        hint = ": check that the access token's user may read this topic" if exc.code in (401, 403) else ""
+        raise JobError(f"The notification service answered HTTP {exc.code} when asked for the topic's messages{hint}.") from None
+    except (OSError, ValueError, http.client.HTTPException):       # an error's text can hold the address: say only that it failed
+        raise JobError("The notification service could not be reached, or the connection to it was lost.") from None
+
+
+def _action(link, address, token):
+    """One ntfy button. (label, address) opens that. A Reply posts ACCEPT from the phone to the notices' own topic,
+    `address`, opening nothing. The app adds no login to a button, so it carries the token the notices are sent with;
+    never a password."""
+    if not isinstance(link, Reply):
+        return f"view, {_header_text(link[0])}, {_action_address(link[1])}"
+    login = f"headers.Authorization=Bearer {token}, " if token else ""
+    return (f"http, {_header_text(link.label)}, {_action_address(address)}, method=POST, {login}headers.X-Sequence-ID={link.ref}, "
+            f"headers.Title=Accepted: importing it now, headers.Priority=min, body={ACCEPT}")
+
+
+def _request(url, fmt, title, message, tags, priority, token, links, click, ref):
+    """-> (url, headers, body) for one notice. `links` are (label, address) or a Reply: buttons in ntfy. `click` is where
+    tapping the notice goes (the first that opens when None)."""
+    url, headers = _login(url)
+    opens = [link[1] for link in links if not isinstance(link, Reply)]
     if fmt == "json":
-        if link:
-            message = f"{message}\n{link[1]}"
+        message = "\n".join([message, *opens])
         headers["Content-Type"] = "application/json"
         return url, headers, json.dumps({"title": title, "message": message, "body": message}).encode()
     headers["Content-Type"] = "text/plain; charset=utf-8"
@@ -114,10 +181,13 @@ def _request(url, fmt, title, message, tags, priority, token, link):
     clean = [t for t in (_tag(t) for t in tags) if t]
     if clean:
         headers["Tags"] = ",".join(clean)
-    if link:       # a comma or semicolon would be read as the next part of the action
-        address = _header_text(link[1]).replace(",", "%2C").replace(";", "%3B")
-        headers["Click"] = address
-        headers["Actions"] = f"view, {link[0]}, {address}"
+    click = click or next(iter(opens), None)
+    if click:
+        headers["Click"] = _action_address(click)
+    if links:
+        headers["Actions"] = "; ".join(_action(link, url, token) for link in links[:MAX_ACTIONS])
+    if ref:
+        headers["X-Sequence-ID"] = ref
     return url, headers, message.encode()
 
 
@@ -130,13 +200,19 @@ def _failure(status):
     return f"The notification service answered HTTP {status}{hint}."
 
 
-def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None):
+def send(url, fmt, title, message, tags=(), priority=None, token=None, attempts=1, fetch=None, link=None, more=(), click=None,
+         ref=None):
     """Post one notice. `fetch(url, headers, body) -> status` stands in for the network in tests. Nothing
     answering, or a server error, is tried `attempts` times; a refusal is not.
-    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere.
+    `link` is (label, address): a button and a tap-through in ntfy, a line of the message elsewhere. `more` are
+    further links: more buttons in ntfy (three at most, as ntfy allows), more lines elsewhere.
+    In ntfy a link can also be a Reply: a button the app hears about (noticeaccept). `ref` names the notice there, and a
+    later one with the same `ref` takes its place.
+    `click` is where tapping the notice in ntfy goes, when that isn't the first link.
     Raises jobs.JobError, in words for the owner, when it didn't arrive."""
     fetch = fetch or _post
-    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, link)
+    links = ([link] if link else []) + list(more)
+    url, headers, body = _request(url, fmt, str(title), str(message), tags, priority, token, links, click, ref)
     host = host_of(url)
     for attempt in range(1, attempts + 1):
         try:

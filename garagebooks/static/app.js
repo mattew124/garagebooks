@@ -33,6 +33,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   document.querySelectorAll("form:not([data-live]) [data-autosubmit]").forEach((el) =>
     el.addEventListener("change", () => el.form.submit()));
+  // Accept on a New invoice notice: the owner's tap was the go, so the page sends itself (a second send imports nothing).
+  const acceptForm = document.querySelector("form[data-send-now]");
+  if (acceptForm) acceptForm.requestSubmit();
 
   // Header: the menu button (phones). Without this file the links wrap, so nothing is out of reach.
   const header = document.querySelector("header");
@@ -309,7 +312,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return stop("Couldn't look in the folder. Reload the page to try again.");
     }
     if (!scan.files.length) {
-      return stop(scan.listed ? "Every PDF in the folder already has an expense." : "No PDFs found in that folder.");
+      return stop(scan.notice || (scan.listed ? "Every PDF in the folder already has an expense." : "No PDFs found in that folder."));
     }
 
     const total = scan.files.length;
@@ -1132,7 +1135,14 @@ document.addEventListener("DOMContentLoaded", () => {
     form.setAttribute("aria-busy", "true");
     saves.forEach(([b]) => { b.disabled = true; });
     try {
-      const res = await fetch(form.dataset.prefillUrl, { method: "POST", body });
+      let res;
+      try {
+        res = await fetch(form.dataset.prefillUrl, { method: "POST", body });
+      } catch (e) {
+        // fetch only throws when the request itself failed (a dropped connection): an answer, even an error, is shown below.
+        prefillHint.textContent = "The file didn't upload. Check the connection and choose it again.";
+        return;
+      }
       const data = await res.json();
       showPreview(data.preview);
       if (!res.ok) {

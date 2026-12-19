@@ -10,7 +10,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, jobs
+from garagebooks import create_app, jobs, noticeaccept
 from tests.test_tax_years import pages as ato_pages
 
 NOW = datetime(2026, 11, 16, 2, 0, tzinfo=UTC)
@@ -265,10 +265,11 @@ def test_a_real_start_runs_the_jobs_in_the_background_only_where_scheduler_says(
     if setting:
         monkeypatch.setenv("SCHEDULER", setting)
     threads = []
-    monkeypatch.setattr(jobs.Scheduler, "start_thread", lambda self: threads.append(self))
+    monkeypatch.setattr(jobs.Scheduler, "start_thread", lambda self: threads.append(self) or "stop")
+    monkeypatch.setattr(noticeaccept.Listener, "start_thread", lambda self, stop: threads.append((self, stop)))
     with caplog.at_level(logging.INFO):
         app = create_app(background_jobs=background_jobs)
-    assert (threads == [app.extensions["scheduler"]]) is started
+    assert threads == ([app.extensions["scheduler"], (app.extensions["accept_listener"], "stop")] if started else [])
     assert app.extensions["scheduler_mode"] == ("app" if setting in (None, "cron") else setting)
     assert ("SCHEDULER must be one of" in caplog.text) is (setting == "cron")
     assert "scheduled jobs: " in caplog.text
@@ -296,8 +297,12 @@ def test_the_worker_command_runs_the_apps_scheduler_until_stopped(monkeypatch, c
             seen["ran"] = True
             assert not stop.is_set()
 
+    class FakeListener:
+        def start_thread(self, stop):
+            seen["listens"] = not stop.is_set()
+
     class FakeApp:
-        extensions = {"scheduler": FakeScheduler()}
+        extensions = {"scheduler": FakeScheduler(), "accept_listener": FakeListener()}
 
     def fake_create_app(**kwargs):
         seen["kwargs"] = kwargs
@@ -305,7 +310,7 @@ def test_the_worker_command_runs_the_apps_scheduler_until_stopped(monkeypatch, c
 
     monkeypatch.setattr(cli, "create_app", fake_create_app)
     assert cli.main(["worker"]) == 0
-    assert seen == {"ran": True, "kwargs": {"background_jobs": False}}
+    assert seen == {"ran": True, "listens": True, "kwargs": {"background_jobs": False}}
 
 
 def test_the_command_line_explains_itself(capsys):

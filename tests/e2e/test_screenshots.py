@@ -29,6 +29,7 @@ SHOTS = [
     ("categories-page", "/categories", True),
     ("reminders-page", "/reminders", True),
     ("history-page", "/history", False),
+    ("vendor-names", "/settings/vendors", True),
 ]
 
 

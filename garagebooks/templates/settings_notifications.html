@@ -25,6 +25,11 @@
            placeholder="{{ 'Saved: ••••••' if notify.has_token else 'tk_…' }}">
     {% if notify.errors.notify_token %}<span class="error">{{ notify.errors.notify_token }}</span>{% endif %}
     {% if not notify.can_encrypt %}<small>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to save a token: it is kept encrypted.</small>{% endif %}</label>
+  <label class="check ntfy-only" for="notify-accept"><input id="notify-accept" type="checkbox" name="notify_accept" value="1" {{ 'checked' if (notify.sent.get('notify_accept') if notify.errors else notify.accept) }}>
+    <span>Accept a new invoice straight from its notice<br><small>Pressing <strong>Accept</strong> imports it on the server, and the
+      notice changes to say so: no browser and no sign-in. Off: Accept opens the app.
+      <a href="{{ docs_url }}notifications/#accept-without-opening-the-browser" target="_blank" rel="noopener noreferrer">How to set it up, and who can accept</a></small>
+      {% if notify.errors.notify_accept %}<br><span class="error">{{ notify.errors.notify_accept }}</span>{% endif %}</span></label>
   <label class="json-only">Notification address
     <input type="text" inputmode="url" name="notify_url" maxlength="500" autocomplete="off" spellcheck="false" autocapitalize="none"
            value="{{ notify.sent.get('notify_url', '') }}"

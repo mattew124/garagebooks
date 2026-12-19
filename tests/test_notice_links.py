@@ -28,6 +28,7 @@ def linked(world):  # noqa: F811
         set_app_url(before)
         with connect(url) as conn:
             conn.execute("DELETE FROM garagebooks.car_mail_folder")
+            conn.execute("UPDATE garagebooks.setting SET notify_off = '{}'")
 
 
 def reminder_due(url):
@@ -48,6 +49,7 @@ def mailbox_lost(url):
 
 def mail_waiting(url):
     with connect(url) as conn:
+        conn.execute("UPDATE garagebooks.setting SET notify_off = '{new_invoice}'")    # else each is told itself
         conn.execute("INSERT INTO garagebooks.car_mail_folder (car_id, folder_id, folder_path, waiting, newest_at) "
                      "VALUES (1500, 'f', '/Invoices', 2, %s)", (TODAY,))
 
