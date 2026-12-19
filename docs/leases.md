@@ -224,6 +224,13 @@ on the **Categories** page (shown only while budgets are on); your choice is kep
 
 ## Claiming an expense
 
+**New expenses are offered for claiming.** After you add an expense, or import invoices, the list opens with
+**Ready to claim** and a link to each expense (or, for more than three, a link to the Claims page filtered to those
+ready) that can be claimed. The link only opens the Claim page: nothing is sent to the provider until you press
+**Submit claim** there. An expense that can't be claimed (no pool, a refund, no lease for its date) isn't mentioned.
+An invoice accepted from a [notification](notifications.md) has no screen to offer on, so it gets the **Expense ready
+to claim** notice instead, once the provider's history has been looked at.
+
 Running costs that the provider reimburses (fuel or charging, tyres, maintenance, insurance,
 registration and other costs, but not the lease payments themselves) are claimed back from the
 provider. If you run a [claims connector](claims-connector.md) for your provider, GarageBooks can send

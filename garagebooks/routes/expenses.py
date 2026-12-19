@@ -13,7 +13,7 @@ from psycopg import errors as pg_errors
 from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
 from ..constants import MESSAGES
 from .registry import Routes
-from .common import claim_summary, local_day, or_404, today_here
+from .common import claim_offer, claim_summary, local_day, offer_args, or_404, today_here
 from .stores import store_for, upload_ready
 
 routes = Routes()
@@ -339,7 +339,8 @@ def sort_link(ctx, column):
 def index(ctx):
     view = list_view(ctx)
     with ctx.connect() as conn:
-        page = {**list_context(ctx, conn, view), "message": MESSAGES.get(request.args.get("msg", ""))}
+        page = {**list_context(ctx, conn, view), "message": MESSAGES.get(request.args.get("msg", "")),
+                "claim_offer": claim_offer(ctx, conn, request.args.get("offer", ""))}
     if request.args.get("msg") == "imported":
         page["message"] = import_message()
     if request.args.get("msg") == "claimed":
@@ -446,7 +447,7 @@ def create(ctx):
                                                                          tz=ZoneInfo(ctx.tz)))
     if offer:       # the car has open reminders, or this serviced item merits one: offer to resolve and to set them (a bill's are on the Reminders page, never in the way of saving)
         return redirect(url_for("expense_reminders", expense_id=expense_id, msg=saved_msg("saved")), 303)
-    return redirect(url_for("index", **list_view(ctx), msg=saved_msg("saved")), 303)
+    return redirect(url_for("index", **list_view(ctx), msg=saved_msg("saved"), **offer_args(ctx, [expense_id])), 303)
 
 
 def load_or_404(conn, expense_id):

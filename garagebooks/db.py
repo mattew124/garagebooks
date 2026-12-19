@@ -712,7 +712,8 @@ _SELECT = """
            cl.status AS claim_status, cl.paid_date AS claim_paid_date, cl.approved_amount AS claim_approved,
            cl.fields ->> 'method' AS claim_method,
            (EXISTS (SELECT 1 FROM garagebooks.provider_claim pc WHERE pc.expense_id = e.id)
-            OR EXISTS (SELECT 1 FROM garagebooks.provider_transaction pt WHERE pt.expense_id = e.id AND pt.kind = 'direct_payment')) AS provider_matched
+            OR EXISTS (SELECT 1 FROM garagebooks.provider_transaction pt WHERE pt.expense_id = e.id AND pt.kind = 'direct_payment')) AS provider_matched,
+           e.created_at
     FROM garagebooks.expense e
     JOIN garagebooks.car c ON c.id = e.car_id
     JOIN garagebooks.category cat ON cat.id = e.category_id
@@ -794,6 +795,24 @@ def totals(conn, category_id=None, car_id=None, start=None, end=None, tz="UTC"):
     return conn.execute(
         f"SELECT COALESCE(SUM(e.amount), 0) AS total, COUNT(*) AS n FROM garagebooks.expense e {where}", params,
     ).fetchone()
+
+
+def expenses_by_id(conn, ids):
+    """The expenses with these ids, as the list shows them."""
+    return conn.execute(f"{_SELECT} WHERE e.id = ANY(%s) ORDER BY e.occurred_at DESC, e.id DESC", (list(ids),)).fetchall()
+
+
+def recent_unclaimed(conn, days):
+    """Expenses saved in the last `days` days that have no claim recorded, newest first."""
+    return conn.execute(f"{_SELECT} WHERE cl.expense_id IS NULL AND e.created_at > now() - make_interval(days => %s)"
+                        " ORDER BY e.id DESC", (days,)).fetchall()
+
+
+def history_looked_at(conn):
+    """When the last finished sync of the provider's history began, or None if none has finished well. An expense
+    saved before then was in that history's reach, so a claim for it would have been found."""
+    row = conn.execute("SELECT started_at FROM garagebooks.provider_sync WHERE id = 1 AND outcome = 'synced'").fetchone()
+    return row["started_at"] if row else None
 
 
 def get_expense(conn, expense_id):

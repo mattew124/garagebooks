@@ -21,10 +21,27 @@ def claim_open_ids(ctx, conn, rows):
     """Ids of the listed expenses that can be claimed now (none when claiming is off)."""
     if ctx.connector is None:
         return set()
-    spans = db.lease_spans(conn)
-    return {r["id"] for r in rows
-            if claim_lib.claimable(r["budget_pool"], r["amount"], claim_lib.covered(spans, r["car_id"], local_day(ctx, r)),
-                                   r["claim_provider_id"] is not None or r["provider_matched"])}
+    return claim_lib.ready_ids(rows, db.lease_spans(conn), ZoneInfo(ctx.tz))
+
+
+OFFER_MAX = 40       # expenses one offer can name: it rides in the address
+
+
+def offer_args(ctx, ids):
+    """The address arguments that make the list offer to claim these new expenses (none when claiming is off)."""
+    ids = list(ids)[:OFFER_MAX]
+    return {"offer": ",".join(str(i) for i in ids)} if ids and ctx.connector is not None else {}
+
+
+def claim_offer(ctx, conn, raw):
+    """The expenses a list's `offer` argument names that can be claimed now, newest first: what was just saved.
+    Anything in it that isn't an id, or isn't found, or has been claimed, is left out."""
+    if ctx.connector is None or not raw:
+        return []
+    ids = [int(x) for x in raw.split(",")[:OFFER_MAX] if x.isdigit() and int(x) < 2 ** 31]
+    rows = db.expenses_by_id(conn, ids) if ids else []
+    ready = claim_open_ids(ctx, conn, rows)
+    return [r for r in rows if r["id"] in ready]
 
 
 def claim_summary(ctx, conn, row):

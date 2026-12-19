@@ -6,6 +6,12 @@
   {% if reminder_attention.overdue %}{{ reminder_attention.overdue }} overdue{% endif %}{% if reminder_attention.overdue and later %}, {% endif %}{% if later %}{{ later }} due soon or to check{% endif %}.
   <a href="{{ url_for('reminders_page') }}">See them</a></p>
 {% endif %}
+{% if claim_offer %}
+<p class="claim-offer" role="status"><strong>Ready to claim:</strong>
+  {% if claim_offer|length <= 3 %}{% for e in claim_offer %}{{ ', ' if not loop.first }}<a href="{{ url_for('claim_page', expense_id=e.id) }}">{{ e.vendor or e.category }} {{ e.amount|money }}</a>{% endfor %}.
+  The claim is only sent when you press Submit on its page.
+  {% else %}{{ claim_offer|length }} of the expenses just saved. <a href="{{ url_for('claims_page', state='ready') }}">Review them on the Claims page</a>; nothing is sent until you press Submit on each.{% endif %}</p>
+{% endif %}
 {% set filtered = categories|selectattr('id', 'equalto', category_id)|first %}
 <div class="page-head">
   <h1>{{ filtered.name if filtered else 'All expenses' }}</h1>

@@ -150,7 +150,7 @@ input[type=checkbox] { width: auto; accent-color: var(--accent); }
 .row > label { flex: 1 1 8rem; }
 .row > a { align-self: center; }
 .error { color: var(--bad); font-weight: 400; font-size: .9rem; }
-.notice { background: var(--good-soft); border-left: 4px solid var(--good); border-radius: var(--r-small); padding: .7rem .9rem; margin: 0 0 1rem; }
+.notice, .claim-offer { background: var(--good-soft); border-left: 4px solid var(--good); border-radius: var(--r-small); padding: .7rem .9rem; margin: 0 0 1rem; }
 .notice.bad { background: var(--bad-soft); border-color: var(--bad); }
 .notice > :first-child { margin-top: 0; }
 .notice > :last-child { margin-bottom: 0; }

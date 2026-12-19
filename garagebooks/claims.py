@@ -343,6 +343,15 @@ def claimable(pool, amount, has_lease, claimed):
     return pool in CLAIMABLE_POOLS and amount is not None and amount > 0 and has_lease and not claimed
 
 
+def ready_ids(rows, spans, tz):
+    """Ids of the expenses among `rows` (as db.list_expenses gives them) that can be claimed now: in a claimable pool,
+    money spent, inside a lease of the car, and neither claimed from here nor found in the provider's history.
+    `spans` is db.lease_spans(); `tz` is the time zone an expense's day is read in."""
+    return {r["id"] for r in rows
+            if claimable(r["budget_pool"], r["amount"], covered(spans, r["car_id"], r["occurred_at"].astimezone(tz).date()),
+                         r["claim_provider_id"] is not None or r["provider_matched"])}
+
+
 def expense_payload(row, local_day, fields=None):
     """The EXPENSE object of the protocol, from an expense row (db.get_expense). `local_day` is the date
     in APP_TZ. Only fields the owner or the connector asked for are sent."""
