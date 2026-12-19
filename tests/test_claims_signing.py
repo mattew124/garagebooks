@@ -198,3 +198,17 @@ def test_public_keys_are_read_from_a_folder(tmp_path):
     (tmp_path / "a.pub").write_bytes(public)
     (tmp_path / "ignored.txt").write_text("x")
     assert list(load_public_keys(tmp_path)) == [thumbprint(serialization.load_pem_public_key(public))]
+
+
+def test_signing_with_an_ed25519_key_warns_once_to_replace_it(server, keypair, caplog):
+    """After the P-384 changeover an Ed25519 key is a leftover: say so in the log, once, naming the setting."""
+    claims.warned_ed25519.clear()
+    connector = claims.Connector(server.url, key_file=str(keypair[0]))
+    with caplog.at_level("WARNING", logger="garagebooks.claims"):
+        assert connector.health().ok and connector.health().ok
+    lines = [r.getMessage() for r in caplog.records if "Ed25519" in r.getMessage()]
+    if isinstance(keypair[1], ec.EllipticCurvePublicKey):
+        assert lines == []
+    else:
+        assert len(lines) == 1 and "P-384" in lines[0] and "CLAIMS_CONNECTOR_KEY_FILE" in lines[0]
+        assert "BEGIN" not in lines[0]

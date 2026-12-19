@@ -203,6 +203,10 @@ class Connector:
             algorithm = "EdDSA"
         else:
             raise not_usable
+        if algorithm == "EdDSA" and not warned_ed25519:
+            warned_ed25519.append(True)
+            log.warning("The claims connector's signing key (CLAIMS_CONNECTOR_KEY_FILE) is Ed25519, which the ISM does "
+                        "not approve: replace it with a P-384 key (docs: Claims connector, Authorising requests).")
         self.kid = thumbprint(key.public_key())
         now = int(time.time())
         return jwt.encode({"iss": TOKEN_ISSUER, "aud": TOKEN_AUDIENCE, "iat": now, "exp": now + TOKEN_LIFETIME,
@@ -303,6 +307,7 @@ class Connector:
 
 
 warned_legacy = []   # the deprecation is logged once per process
+warned_ed25519 = []  # so is the Ed25519 key's
 
 
 def from_env(environ=os.environ):
