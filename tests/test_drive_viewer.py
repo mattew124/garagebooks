@@ -63,6 +63,17 @@ def test_a_lapsed_sign_in_is_explained(drive_client, admin, ms, monkeypatch):
     assert resp.status_code == 502 and "OneDrive sign-in has expired" in said(resp)
 
 
+@pytest.mark.parametrize("preamble", [b"", b"\n\n", b"\xef\xbb\xbf", b"junk " * 100], ids=["none", "newlines", "bom", "500 bytes"])
+def test_a_pdf_with_bytes_before_its_header_still_opens_in_the_browser(drive_client, admin, monkeypatch, preamble):
+    """Uploads accept %PDF- anywhere in the first 1 KiB (some generators and scanners write a preamble), so the viewer
+    must too: it used to send these as a download."""
+    eid = drive_expense(admin)
+    monkeypatch.setattr("tests.test_onedrive.PDF", preamble + PDF)
+    resp = drive_client.get(f"/invoice/{eid}")
+    assert resp.mimetype == "application/pdf" and resp.headers["Content-Disposition"].startswith("inline")
+    assert resp.data == preamble + PDF
+
+
 def test_a_file_that_is_not_a_pdf_is_never_shown_as_a_page(drive_client, admin, monkeypatch):
     eid = drive_expense(admin)
     monkeypatch.setattr("tests.test_onedrive.PDF", b"<script>alert(1)</script>")

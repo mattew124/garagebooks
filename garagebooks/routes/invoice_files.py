@@ -6,7 +6,7 @@ import io
 from flask import (abort, redirect, render_template, request,
                    send_file, url_for)
 
-from .. import db, onedrive, storage
+from .. import db, onedrive, storage, validation
 from .registry import Routes
 from .common import or_404
 from .expenses import list_view, load_or_404
@@ -55,7 +55,7 @@ def send_drive_invoice(ctx, web_url):
     except storage.StorageError as exc:
         ctx.log.warning("OneDrive invoice not served: %s", exc.user_message)
         return render_template("error.html", title="Invoice unavailable", text=exc.user_message), 502
-    is_pdf = content.startswith(b"%PDF")
+    is_pdf = validation.looks_like_pdf(content)
     resp = send_file(io.BytesIO(content), mimetype="application/pdf" if is_pdf else "application/octet-stream",
                      download_name=name, as_attachment=bool(request.args.get("download")) or not is_pdf)
     resp.headers["Cache-Control"] = "private, no-cache"
