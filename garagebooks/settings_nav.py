@@ -17,6 +17,7 @@ PAGES = (
     Page("Expenses", "Invoice files", "settings_invoices"),
     Page("Expenses", "Invoice storage", "storage_page", ("storage", "onedrive", "local")),
     Page("Expenses", "Learned corrections", "learned_page", ("learned",)),
+    Page("Expenses", "Vendor names", "vendor_names_page", ("vendor_name",)),
     Page("Expenses", "Tax", "settings_tax"),
     Page("Connections", "Tesla invoices and service history", "tesla_page", ("tesla",)),
     Page("Connections", "Linkt toll import", "linkt_import_page", ("linkt_",)),

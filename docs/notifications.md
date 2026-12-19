@@ -51,12 +51,65 @@ folder that has no expense yet and wasn't skipped, it reads it the way the impor
 - **Open**, and tapping the notice itself, opens the car's import page with that invoice alone, filled in as read,
   with a link to the PDF or email: check it, correct it, and press **Import ticked**.
 
+An invoice whose category doesn't suit the car (charging in a petrol car's folder, fuel in an electric car's) is told as
+*Invoice in the wrong car's folder?*, with Open only, since it may belong to another car.
+
 Accept never imports anything it can't be sure of. If the invoice looks like an expense already saved, doesn't look
 like an invoice, or has been imported or skipped since, it opens the invoice to check instead, saying why, and saves
 nothing. Pressing it twice imports once. Its link holds a secret that only the notice has, so a link from anywhere
 else can't import anything, and opening it shows a page that sends itself: a link preview imports nothing. In ntfy
 these are two buttons; other services get both addresses as the last lines of the message. Both need the app's
 address set in Settings.
+
+### Accept without opening the browser
+
+By default Accept opens the app, so you may have to sign in first. With ntfy the tap itself can do it: tick **Accept a new
+invoice straight from its notice** under Settings → Notifications.
+
+1. Pressing **Accept** makes the ntfy app post to the topic the notice came from. Nothing opens.
+2. GarageBooks keeps a connection open to that topic, so it hears the tap at once, and imports the invoice on the server.
+3. The notice changes to *Imported: …* with a link to the expense, or to *Not imported: …* with the reason and a link to
+   the invoice. The same checks apply as above.
+
+It works away from home wherever the ntfy app itself reaches your server: the Android app uses the client certificate you
+added for that server for its buttons too. GarageBooks itself need not be reachable.
+
+#### Turning it on
+
+You need ntfy server 2.16 and Android app 1.22.2 or later.
+
+1. Let the access token's user read the topic as well as write to it. On a server open to everyone there is nothing to
+   do. On your own server, put your names at the top of this script and run it on the machine that runs ntfy:
+
+    ```bash title="allow-accept.sh"
+    #!/usr/bin/env bash
+    # Let GarageBooks read its ntfy topics as well as write to them, so it hears Accept.
+    set -euo pipefail
+
+    NTFY="docker exec ntfy ntfy"    # "ntfy" is the container's name; without Docker, use: NTFY="sudo ntfy"
+    NTFY_USER="garagebooks"         # the ntfy user your access token belongs to
+    TOPICS="garagebooks"            # its topics, with spaces between them
+
+    for topic in $TOPICS; do
+        $NTFY access "$NTFY_USER" "$topic" read-write
+    done
+    $NTFY access "$NTFY_USER"       # shows what it may do now
+    ```
+
+    It can be run again safely. To undo it, change `read-write` to `write-only` and untick the box.
+
+2. Under **Settings → Notifications**, tick **Accept a new invoice straight from its notice** and save. The app reads the
+   topic once to check, and saves nothing if it is refused.
+
+!!! warning "Who can accept"
+    The ntfy app adds no login to a button, so the button holds the access token, and the secret of that one invoice.
+    Anyone who can read the topic can accept an invoice; on an open server that is anyone who knows its name. Use a token
+    made for GarageBooks whose user reaches only this topic. A login written in the server's address
+    (`https://user:password@…`) can't be used for this: a password is never put in a notice.
+
+Each tap is answered once, and after a failure that may pass the notice offers Accept again. ntfy keeps messages for 12
+hours by default: a tap made while the app is down is answered when it is back, within that time. Only notices sent after
+you tick the box have the new button. The app listens wherever its scheduled jobs run (`SCHEDULER`).
 
 **What a folder already holds is not told.** The first time a car's folder is looked at, and again when you choose
 another folder, what is in it is only noted: those files wait on the import page as before. Only what arrives after
@@ -81,7 +134,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
-| New invoice | **Accept**: imports it, then the expense list; **Open** (and the tap): that car's import page, for that invoice alone |
+| New invoice | **Accept**: imports it, then the expense list (or [opens nothing](#accept-without-opening-the-browser)); **Open** (and the tap): that car's import page, for that invoice alone |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |
 | TeslaMate newer than tested | The front page |
@@ -123,7 +176,8 @@ Format: **ntfy**.
 - **Topic**: letters, digits, `_` and `-`, such as `garagebooks`. On a public server pick one that is hard
   to guess.
 - **Access token**: needed if your server denies anonymous publishing. It is sent as a Bearer token. A
-  token for a user who may only write to this one topic is the safest.
+  token for a user who may only write to this one topic (and read it, for
+  [Accept without opening the browser](#accept-without-opening-the-browser)) is the safest.
 
 ntfy makes a topic the first time something is published to it. **Save and create topic** saves the three
 and publishes that first message; then subscribe to the topic in the ntfy app. Changing the server drops
@@ -181,4 +235,4 @@ With `SCHEDULER=off` no notices are sent.
 The app adds the table and columns it needs itself. If you use the restricted database role
 (`scripts/provision-db.sh`), run that script again so the role can use the new `notification`, `invoice_watch` and
 `found_invoice` tables.
-(The `notify_token` column needs nothing more: the role already has the `setting` table.)
+(The `notify_token` and `notify_accept` columns need nothing more: the role already has the `setting` table.)

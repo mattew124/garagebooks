@@ -1,6 +1,7 @@
 """All SQL lives here. One short-lived connection per request — traffic is one
 person entering the odd invoice, a pool would be machinery for nothing."""
 
+import hashlib
 import logging
 import os
 import re
@@ -364,6 +365,28 @@ def get_notify_token(conn):
     """The ntfy access token as stored (encrypted), or None."""
     row = conn.execute("SELECT notify_token FROM garagebooks.setting WHERE id = 1").fetchone()
     return row["notify_token"] if row else None
+
+
+def get_notify_accept(conn):
+    """Whether Accept on a New invoice notice is posted to the notices' ntfy topic (noticeaccept)."""
+    row = conn.execute("SELECT notify_accept FROM garagebooks.setting WHERE id = 1").fetchone()
+    return bool(row and row["notify_accept"])
+
+
+def save_notify_accept(conn, on):
+    conn.execute("UPDATE garagebooks.setting SET notify_accept = %s WHERE id = 1", (bool(on),))
+
+
+def get_claims_session(conn):
+    """The connector's saved provider session as stored (encrypted), or None."""
+    row = conn.execute("SELECT session FROM garagebooks.claims_session").fetchone()
+    return row["session"] if row else None
+
+
+def save_claims_session(conn, session):
+    """Keep the encrypted session, the only one."""
+    conn.execute("INSERT INTO garagebooks.claims_session (session) VALUES (%s) ON CONFLICT (id) DO UPDATE"
+                 " SET session = EXCLUDED.session, saved_at = now()", (session,))
 
 
 def save_notify(conn, url, fmt, token=None):
@@ -782,11 +805,15 @@ _DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longit
 
 
 def insert_expense(conn, v):
-    return conn.execute(
+    expense_id = conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "
         f"VALUES ({', '.join('%(' + f + ')s' for f in _FIELDS)}) RETURNING id",
         {**_DEFAULTS, **v},
     ).fetchone()["id"]
+    for ref in (v.get("invoice_url"), v.get("invoice_path")):      # a PDF stored by the app has its hash noted already
+        if ref:
+            link_file_hash(conn, ref, expense_id)
+    return expense_id
 
 
 def set_expense_charge(conn, expense_id, charge_id):
@@ -854,6 +881,27 @@ def delete_label(conn, field, label):
 
 def delete_vendor(conn, vendor):
     conn.execute("DELETE FROM garagebooks.learned_vendor WHERE vendor = %s", (vendor,))
+
+
+def vendor_aliases(conn):
+    """Every name and the one it stands for, built-in and the owner's (the owner's wins an alias both have):
+    [{alias, vendor, builtin}], by the vendor."""
+    return conn.execute(
+        "SELECT * FROM (SELECT alias, vendor, false AS builtin FROM garagebooks.vendor_alias UNION ALL "
+        "SELECT alias, vendor, true FROM garagebooks.vendor_alias_builtin b "
+        "WHERE NOT EXISTS (SELECT 1 FROM garagebooks.vendor_alias a WHERE a.alias = b.alias)) names "
+        "ORDER BY lower(vendor), alias").fetchall()
+
+
+def save_vendor_alias(conn, alias, vendor):
+    """The owner's name for `alias` (it wins over a built-in one)."""
+    conn.execute("INSERT INTO garagebooks.vendor_alias (alias, vendor) VALUES (%s, %s) "
+                 "ON CONFLICT (alias) DO UPDATE SET vendor = EXCLUDED.vendor", (alias, vendor))
+
+
+def delete_vendor_alias(conn, alias):
+    """Remove one of the owner's names (a built-in one is not theirs to remove; it comes back if it was replaced)."""
+    conn.execute("DELETE FROM garagebooks.vendor_alias WHERE alias = %s", (alias,))
 
 
 DUPLICATE_WINDOW_DAYS = 14
@@ -1082,6 +1130,38 @@ def remember_read(conn, ref, version, size, text, email=None):
                  "ON CONFLICT (ref) DO UPDATE SET version = EXCLUDED.version, size = EXCLUDED.size, "
                  "text = EXCLUDED.text, email = EXCLUDED.email, read_at = now()",
                  (ref, version, size, text, None if kept is None else Jsonb(kept)))
+
+
+def file_digest(pdf):
+    """The hash a PDF is known by: SHA-384, as hex."""
+    return hashlib.sha384(pdf).hexdigest()
+
+
+def record_file_hash(conn, ref, sha384):
+    """Note the hash of the PDF at `ref`. A file whose bytes have changed since forgets the expense it was linked to."""
+    if not ref or len(ref) > MAX_READ_REF:
+        return
+    conn.execute("INSERT INTO garagebooks.file_hash (ref, sha384) VALUES (%s, %s) ON CONFLICT (ref) DO UPDATE SET "
+                 "expense_id = CASE WHEN file_hash.sha384 = EXCLUDED.sha384 THEN file_hash.expense_id END, "
+                 "sha384 = EXCLUDED.sha384, read_at = now()", (ref, sha384))
+
+
+def file_hash(conn, ref):
+    row = conn.execute("SELECT sha384 FROM garagebooks.file_hash WHERE ref = %s", (ref,)).fetchone()
+    return row["sha384"] if row else None
+
+
+def link_file_hash(conn, ref, expense_id):
+    """The PDF at `ref` now belongs to this expense (a file never read has no hash to link: nothing happens)."""
+    conn.execute("UPDATE garagebooks.file_hash SET expense_id = %s WHERE ref = %s", (expense_id, ref))
+
+
+def expense_with_file(conn, car_id, sha384, ref):
+    """The car's expense that an identical PDF (same bytes) went to, other than the file at `ref` itself: its row, or None."""
+    return conn.execute(
+        f"{_SELECT} WHERE e.id = (SELECT h.expense_id FROM garagebooks.file_hash h "
+        "JOIN garagebooks.expense x ON x.id = h.expense_id WHERE h.sha384 = %s AND h.ref <> %s AND x.car_id = %s "
+        "ORDER BY h.read_at LIMIT 1)", (sha384, ref, car_id)).fetchone()
 
 
 def clear_skipped_imports(conn, car_id):

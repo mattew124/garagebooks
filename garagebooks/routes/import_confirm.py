@@ -174,7 +174,7 @@ class Saver:
         self.ctx, self.kind, self.store, self.car, self.sub, self.look = ctx, kind, store, car, sub, look
         self.ref_field = sub.ref_field
         self.counts = SimpleNamespace(renamed=0, rename_failed=0, attached=0, copied=0, copy_failed=0)
-        self.imported = []
+        self.imported, self.expense_ids = [], []
 
     def _target_name(self, when, category, vendor, amount):
         settings = self.look.settings
@@ -219,10 +219,12 @@ class Saver:
                 else:
                     db.add_document(conn, target_id, row["name"], field, ref)
                     self.counts.attached += 1
+                db.link_file_hash(conn, row["url"], target_id)
                 if self.kind == "mail":
                     db.record_mail_import(conn, car_id, row["url"], target_id)
                 for extra in self.sub.attachments.get(row["n"], []):
                     db.add_document(conn, target_id, extra["name"], self.ref_field, extra["url"])
+                    db.link_file_hash(conn, extra["url"], target_id)
 
     def _attach_file(self, row, existing, bare):
         """-> (field, reference) the saved expense will point at. An email's PDF is copied into the car's storage;
@@ -258,6 +260,7 @@ class Saver:
     def _insert(self, car_id, row, values, attachments):
         with self.ctx.connect() as conn:
             expense_id = db.insert_expense(conn, values)
+            db.link_file_hash(conn, row["url"], expense_id)
             chargelink.link(self.ctx, conn, expense_id)
             if self.kind == "mail":
                 db.record_mail_import(conn, car_id, row["url"], expense_id)
@@ -266,6 +269,8 @@ class Saver:
                 db.fill_car_details(conn, car_id, row["car_details"])
             for extra in attachments.get(row["n"], []):         # the other PDFs of this expense
                 db.add_document(conn, expense_id, extra["name"], self.ref_field, extra["url"])
+                db.link_file_hash(conn, extra["url"], expense_id)
+        self.expense_ids.append(expense_id)
 
     def create(self, car_id, known):
         """Make an expense of each chosen row not already imported."""
@@ -287,14 +292,20 @@ def save_import(ctx, kind, store, car, car_id, sub, look):
     return saver
 
 
-def finish(ctx, kind, car_id, sub, saver, kept):
-    """The redirect after a save, saying what happened; and the log line, the dashboard and the learning."""
+def settle(ctx, car_id, sub, saver):
+    """What follows a save: the log line, the dashboard and the learning."""
     counts = saver.counts
     ctx.log.debug("import confirm car=%d rows=%d imported=%d attached=%d skipped_known=%d renamed=%d rename_failed=%d", car_id,
                   len(sub.chosen) + len(sub.attaches), len(saver.imported), counts.attached,
                   len(sub.chosen) - len(saver.imported), counts.renamed, counts.rename_failed)
     ctx.refresh_dashboard()
     learn_from(ctx, saver.store, saver.imported)
+
+
+def finish(ctx, kind, car_id, sub, saver, kept):
+    """What follows a save, and the redirect that says what happened."""
+    settle(ctx, car_id, sub, saver)
+    counts = saver.counts
     more = {"store": kind} if kind == "local" else {}
     if counts.copied or counts.copy_failed:
         more.update(copied=counts.copied, copy_failed=counts.copy_failed)

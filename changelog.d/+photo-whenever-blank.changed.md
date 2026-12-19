@@ -1,0 +1,1 @@
+With "Also send the photo" ticked (Settings, Reading with AI), a photo you add is sent to Gemini whenever a field is still blank, not only when the amount couldn't be read: OCR rarely gets everything (the fuel type, a handwritten odometer).

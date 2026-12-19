@@ -51,7 +51,7 @@ litres, see `garagebooks/schema.sql`), so the figures are the ones the app shows
 | L/100 km per fill-up, Average L/100 km per week, month or year | economy over time |
 | Price per litre, Fuel cost and Litres per week, month or year | each fill-up's pump price where you entered it, else amount ÷ litres; and what you spent and filled |
 | Distance between fill-ups | the distance since the previous fuel-up, partial or not |
-| Fuel by vendor | a pie of each vendor's share of the fuel cost in the time range; fill-ups with no vendor are "Unknown" |
+| Fuel by vendor | a pie of each vendor's share of the fuel cost in the time range; fill-ups with no vendor are "Unknown", and a business's old names are added to it (see [Vendor names](index.md#vendor-names)) |
 | Fill-ups | each one with its vendor, fuel type, litres, price, odometer, distance, L/100 km, and whether it was partial or a fuel-up was missed, with an **Open expense** link to the expense in GarageBooks |
 | Where fuel was bought | a heat map, like TeslaMate's charging heat map, of the fill-ups with a [location](index.md#fuel) (read from the receipt, or entered), weighted by litres, with a dot for each. The map tiles come from Grafana's default basemap, which your browser fetches |
 

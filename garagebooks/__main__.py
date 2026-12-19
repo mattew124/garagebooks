@@ -22,6 +22,7 @@ def main(argv):
     stop = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stop.set())
+    app.extensions["accept_listener"].start_thread(stop)
     app.extensions["scheduler"].run_forever(stop)
     return 0
 

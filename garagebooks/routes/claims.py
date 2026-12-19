@@ -249,7 +249,9 @@ def claim_forget(ctx, expense_id):
 
 
 def provider_status(ctx):
-    """-> {state: 'signed_in'|'signed_out'|'unreachable', provider, message}: asked of the connector now, briefly."""
+    """-> {state: 'signed_in'|'signed_out'|'unreachable', provider, message, refused, checked}: asked of the
+    connector now, briefly. `refused`: it holds a session the provider no longer accepts; `checked`: when it last
+    looked, and `expires`: when its login ends (aware datetimes), if it says."""
     try:
         reply = ctx.connector.health(timeout=5)
     except claim_lib.ConnectorError as exc:
@@ -257,7 +259,19 @@ def provider_status(ctx):
     if not reply.ok:
         return {"state": "unreachable", "provider": None, "message": reply.error}
     saved = reply.body.get("session_saved") is True
-    return {"state": "signed_in" if saved else "signed_out", "message": None,
+    # The connector checks the saved session about daily: false is a session the provider no longer accepts.
+    refused = saved and reply.body.get("session_valid") is False
+    try:
+        checked = datetime.fromisoformat(str(reply.body.get("session_checked_at") or ""))
+    except ValueError:
+        checked = None
+    try:
+        expires = datetime.fromisoformat(str(reply.body.get("session_expires") or ""))
+    except ValueError:
+        expires = None
+    return {"state": "signed_in" if saved and not refused else "signed_out", "message": None, "refused": refused,
+            "checked": checked if checked and checked.tzinfo else None,
+            "expires": expires if expires and expires.tzinfo else None,
             "provider": claim_lib.text(reply.body.get("provider"), 100)}
 
 

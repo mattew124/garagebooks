@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from flask import (redirect, render_template, request,
                    url_for)
 
-from .. import ato, db, jobs, lease, llm, mapcard, notices, notify, tax, validation
+from .. import ato, db, jobs, lease, llm, mapcard, notices, notify, places, tax, validation, vendors
 from ..constants import MESSAGES, TAX_PEOPLE
 from .registry import Routes
 from .reminders import open_items
@@ -113,7 +113,20 @@ def settings_tax(ctx):
 def settings_jobs(ctx):
     with ctx.connect() as conn:
         job_list = ctx.scheduler.status(conn)
-    return page("settings_jobs.html", job_list=job_list, jobs_mode=ctx.jobs_mode)
+    return page("settings_jobs.html", job_list=job_list, jobs_mode=ctx.jobs_mode, stations=None)
+
+
+@routes.post("/settings/jobs/stations")
+def settings_jobs_stations(ctx):
+    """Move saved fill-ups to their petrol station's own point, `places.BATCH` at a time (see places.relocate_stations)."""
+    after = request.form.get("after_id", type=int, default=0)
+    with ctx.connect() as conn:
+        done = places.relocate_stations(conn, ctx.stations, vendors.alias_map(conn), max(after, 0))
+        job_list = ctx.scheduler.status(conn)
+    message = (f"{done['moved']} moved to their petrol station, {done['same']} already there, {done['not_found']} not found."
+               + (" More are left: run it again." if done["more"] else " That was the last."))
+    return render_template("settings_jobs.html", errors={}, message=message, job_list=job_list, jobs_mode=ctx.jobs_mode,
+                           stations=done)
 
 
 @routes.get("/settings/notifications")
@@ -127,6 +140,7 @@ def render_notifications(ctx, errors=None, fmt=None, test=None):
         address, saved_format = db.get_notify(conn)
         teslamate = db.get_notify_teslamate(conn)
         has_token = bool(db.get_notify_token(conn))
+        accept = db.get_notify_accept(conn)
         off = db.get_notify_off(conn) | (set() if teslamate else {"teslamate"})
         recent = db.recent_notices(conn)
         coming = open_items(ctx, conn)
@@ -134,7 +148,7 @@ def render_notifications(ctx, errors=None, fmt=None, test=None):
     return page("settings_notifications.html", status=400 if errors else 200,
                 notify={"host": notify.host_of(address) if address else None, "errors": errors or {},
                         "format": fmt or saved_format, "formats": notify.FORMATS, "test": test, "teslamate": teslamate,
-                        "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
+                        "accept": accept, "has_token": has_token, "can_encrypt": ctx.secret_box is not None,
                         "sent": request.form if errors else {}},
                 kinds=notices.KINDS, off=off, recent=recent, coming=coming,
                 card_helper=bool(folder) and mapcard.helper_running(folder))
@@ -250,6 +264,22 @@ def _notify_address(errors, fmt, saved):
     return None
 
 
+def _notify_accept(ctx, errors, address, token, unchanged):
+    """Whether Accept on a notice is to be heard through ntfy. Turning it on (or changing where it goes) reads the topic
+    once: were that refused, a tap would go nowhere."""
+    if not request.form.get("notify_accept") or not address or errors:
+        return False
+    if urlsplit(address).username is not None:
+        errors["notify_accept"] = "This needs an access token, not a login in the server's address: a button never holds a password."
+    elif not unchanged:
+        try:
+            for _ in notify.events(address, notify.open_token(ctx.secret_box, token), poll=True):
+                break
+        except jobs.JobError as exc:
+            errors["notify_accept"] = f"{exc} Nothing was saved: the link above says how to allow it."
+    return "notify_accept" not in errors
+
+
 def _notify_token(ctx, errors, address, saved_address, saved_token):
     """The token to keep (encrypted): the one typed, else the saved one, but only for the same server."""
     typed = _field(errors, "notify_token", validation.parse_notify_token)
@@ -288,13 +318,17 @@ def notifications_save(ctx):
     with ctx.connect() as conn:
         saved_address, saved_token = db.get_notify(conn)[0], db.get_notify_token(conn)
         address = token = None
+        accept = False
         if not request.form.get("notify_clear"):
             address = _notify_address(errors, fmt, saved_address)
             if fmt == "ntfy":
                 token = _notify_token(ctx, errors, address, saved_address, saved_token)
+                accept = _notify_accept(ctx, errors, address, token, unchanged=db.get_notify_accept(conn)
+                                        and (address, token) == (saved_address, saved_token))
         if errors:
             return render_notifications(ctx, errors=errors, fmt=fmt or "ntfy")
         db.save_notify(conn, address, fmt, token)
+        db.save_notify_accept(conn, accept)
         if request.form.get("notify_kinds_shown"):
             on = set(request.form.getlist("notify_kind"))
             db.save_notify_off(conn, set(notices.KINDS) - on - {"teslamate"})

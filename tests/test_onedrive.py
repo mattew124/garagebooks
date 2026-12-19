@@ -21,7 +21,7 @@ import pytest
 from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
 
-from garagebooks import create_app, drivestore, onedrive
+from garagebooks import create_app, drivestore, onedrive, secretbox
 from tests.test_app import ORIGIN, form, rows
 from tests.test_validation import PDF
 
@@ -293,7 +293,7 @@ def test_credentials_are_validated_and_secret_encrypted(client, admin):
     row = account(admin)
     assert row["client_id"] == CLIENT_ID and row["secret_expires"] == date(2027, 6, 30)
     assert SECRET not in json.dumps(row, default=str)
-    assert Fernet(KEY.encode()).decrypt(row["client_secret"].encode()).decode() == SECRET
+    assert secretbox.SecretBox(KEY).decrypt(row["client_secret"].encode()).decode() == SECRET
     page = client.get("/storage").data.decode()
     assert SECRET not in page and CLIENT_ID in page and "Connect OneDrive" in page
 
@@ -325,7 +325,7 @@ def test_web_sign_in(client, ms, admin):
     row = account(admin)
     assert row["account"] == "Test Owner" and row["auth_state"] is None
     assert "RT-1" not in json.dumps(row, default=str)
-    assert Fernet(KEY.encode()).decrypt(row["refresh_token"].encode()) == b"RT-1"
+    assert secretbox.SecretBox(KEY).decrypt(row["refresh_token"].encode()) == b"RT-1"
 
 
 def test_callback_with_wrong_state_is_refused(client, ms, admin):
@@ -465,7 +465,7 @@ def test_refresh_token_rotation_is_saved(client, ms, admin):
     used = sent[before:]
     # each refresh spends the newest token: no token is ever sent twice
     assert len(used) == len({u[0] for u in used}) >= 2
-    stored = Fernet(KEY.encode()).decrypt(account(admin)["refresh_token"].encode())
+    stored = secretbox.SecretBox(KEY).decrypt(account(admin)["refresh_token"].encode())
     assert stored == f"RT-{ms.refresh_count + 1}".encode()
 
 

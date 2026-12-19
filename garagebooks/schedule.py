@@ -5,7 +5,22 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import ato, db, invoicewatch, jobs, mapupdates, notices, notify, onedrive, outlook, places, storage, tax
+from . import (
+    ato,
+    claims_session,
+    db,
+    invoicewatch,
+    jobs,
+    mapupdates,
+    noticeaccept,
+    notices,
+    notify,
+    onedrive,
+    outlook,
+    places,
+    storage,
+    tax,
+)
 from .routes.stores import check_signin, store_for
 from .routes.tesla_routes import job as tesla_job
 
@@ -24,12 +39,18 @@ def sync_drive_listing(ctx, conn):
     return f"{said}; {found} new invoice{'' if found == 1 else 's'} found" if found else said
 
 
-def run_notices(ctx, conn):
-    def send(url, fmt, title, message, **kw):
-        token = notify.open_token(ctx.secret_box, db.get_notify_token(conn))
-        ctx.send_notice(url, fmt, title, message, token=token, attempts=notify.ATTEMPTS, **kw)
+def _notify_token(ctx, conn):
+    return notify.open_token(ctx.secret_box, db.get_notify_token(conn))
 
-    return notices.run(conn, send, ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
+
+def _sender(ctx, conn):
+    def send(url, fmt, title, message, **kw):
+        ctx.send_notice(url, fmt, title, message, token=_notify_token(ctx, conn), attempts=notify.ATTEMPTS, **kw)
+    return send
+
+
+def run_notices(ctx, conn):
+    return notices.run(conn, _sender(ctx, conn), ctx.teslamate(conn), datetime.now(ZoneInfo(ctx.tz)),
                        onedrive=ctx.drive is not None, signin_check=lambda: check_signin(ctx))
 
 
@@ -71,7 +92,8 @@ def check_mail(ctx, conn):
 
 
 def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
-    """Make the scheduler with every job, and start its thread where this process is the one to run them."""
+    """Make the scheduler with every job and the listener for Accept on a notice, and start their threads where this
+    process is the one to run them."""
     log = ctx.log
     scheduler = ctx.scheduler = jobs.Scheduler(ctx.connect, log)
     scheduler.add("teslamate", timedelta(hours=1), lambda conn: f"TeslaMate: {ctx.teslamate(conn, fresh=True).state}",
@@ -92,6 +114,9 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "Looks in each car's mailbox folder for emails not yet imported, for the Invoice storage page and "
                   "a notice, and reads each new one for the New invoice notice. It only reads: importing is done on the "
                   "import page.")
+    scheduler.add("claims_session", timedelta(hours=1), lambda conn: claims_session.keep(ctx, conn),
+                  "Keeps the claims connector's saved provider sign-in, encrypted, and gives it back if the connector "
+                  "loses it, so a restart doesn't need another emailed code. Does nothing while claims aren't set up.")
     scheduler.add("places", timedelta(minutes=10), lambda conn: places.locate_places(conn, ctx.stations),
                   "Finds the map point of expenses saved with a Location but no point yet (an import, say), on "
                   "OpenStreetMap: a few at a time, never faster than a request a second. Does nothing if address lookup is off.")
@@ -105,6 +130,8 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "Asks Škoda's update portal for new infotainment maps for the cars switched on at the Reminders page, "
                   "and adds a reminder for a new release. This sends the car's VIN to Škoda.")
     ctx.app.extensions["scheduler"] = scheduler
+    listener = ctx.app.extensions["accept_listener"] = noticeaccept.Listener(
+        ctx, lambda conn: _sender(ctx, conn), lambda conn: _notify_token(ctx, conn))
     try:
         ctx.jobs_mode = jobs.mode(os.environ)
     except ValueError as exc:
@@ -112,7 +139,7 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
         ctx.jobs_mode = "app"
     ctx.app.extensions["scheduler_mode"] = ctx.jobs_mode
     if real_start and background_jobs and ctx.jobs_mode == "app":
-        scheduler.start_thread()
+        listener.start_thread(scheduler.start_thread())
     log.info("scheduled jobs: %s", {"app": "run by this process", "off": "switched off (SCHEDULER=off)",
                                     "worker": "left to a worker (SCHEDULER=worker)"}[ctx.jobs_mode]
              if background_jobs else "this is the worker")

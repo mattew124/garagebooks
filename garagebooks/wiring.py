@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import abort, has_request_context, jsonify, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from . import (claims as claim_lib, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, sources,
+from . import (claims as claim_lib, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, secretbox, sources,
                storage, tesla, updates, validation, settings_nav)
 from .routes.stores import access_token
 
@@ -187,6 +187,19 @@ def setup_llm(ctx, transport):
     ctx.llm_transport = transport
 
 
+def upgrade_secrets(ctx):
+    """Save the secrets an older version encrypted (Fernet) again in the current format (secretbox.py). Needs
+    the key; a value it can't read is left and named in the log, never a reason to stop."""
+    if not ctx.secret_box:
+        return
+    with ctx.connect() as conn:
+        moved, unreadable = secretbox.upgrade_stored_secrets(conn, ctx.secret_box)
+    if moved:
+        ctx.log.info("saved sign-ins re-encrypted with AES-256-GCM: %d", moved)
+    if unreadable:
+        ctx.log.warning("%d saved secret(s) can't be read with GARAGEBOOKS_ENCRYPTION_KEY and were left as they are", unreadable)
+
+
 def setup_tesla(ctx, transport):
     """Tesla's Fleet API, on with the same encryption key as OneDrive (its sign-in is kept encrypted too)."""
     key = os.environ.get("GARAGEBOOKS_ENCRYPTION_KEY") or os.environ.get("EXPENSES_ENCRYPTION_KEY")
@@ -311,7 +324,7 @@ def add_static_versions(app):
             return
         key = (values["filename"], stat.st_mtime_ns, stat.st_size)
         if key not in static_versions:
-            static_versions[key] = hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+            static_versions[key] = hashlib.sha384(path.read_bytes()).hexdigest()[:10]
         values["v"] = static_versions[key]
 
 

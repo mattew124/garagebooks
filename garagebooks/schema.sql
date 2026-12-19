@@ -1891,6 +1891,64 @@ CREATE TABLE IF NOT EXISTS garagebooks.found_invoice (
 --   found_invoice.token  the secret in a New invoice notice's Accept link, so only the notice can import it at a tap
 ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS token text CHECK (token IS NULL OR length(token) <= 100);
 
+-- The bytes of the PDFs the import has read or the app has stored, so the same document is recognised whatever its name,
+-- folder, link or source (OneDrive, the mailbox, the invoice folder, the Add form).
+--   ref         the file's link or path
+--   sha384      a SHA-384 hash of the PDF's bytes (an ISM-approved algorithm)
+--   expense_id  the expense the file was imported to, attached to or uploaded with; empty until then, and again if that
+--               expense is deleted (the file is then offered like any other)
+CREATE TABLE IF NOT EXISTS garagebooks.file_hash (
+    ref        text PRIMARY KEY CHECK (ref <> '' AND length(ref) <= 4000),
+    sha384     text NOT NULL CHECK (sha384 ~ '^[0-9a-f]{96}$'),
+    expense_id bigint REFERENCES garagebooks.expense (id) ON DELETE SET NULL,
+    read_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS file_hash_sha384_idx ON garagebooks.file_hash (sha384) WHERE expense_id IS NOT NULL;
+
+-- Accept on a New invoice notice, answered through ntfy (noticeaccept).
+--   setting.notify_accept        Accept posts to the notices' ntfy topic, which the app listens to; off: it opens the app
+--   found_invoice.answered_at    when the last tap that has been answered was sent, so none is answered twice
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS notify_accept boolean NOT NULL DEFAULT false;
+ALTER TABLE garagebooks.found_invoice ADD COLUMN IF NOT EXISTS answered_at timestamptz;
+
+-- The claims connector's saved provider session, kept here so a connector that loses it (a restart, a rebuilt
+-- container) can be given it back without another email-code sign-in. One row, encrypted by secretbox.py: the
+-- session is as sensitive as the provider password.
+--   session   the encrypted session text (never read back to a page or a log)
+--   saved_at  when it last changed
+CREATE TABLE IF NOT EXISTS garagebooks.claims_session (
+    id       boolean PRIMARY KEY DEFAULT true CHECK (id),
+    session  text NOT NULL CHECK (length(session) <= 600000),
+    saved_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Names that are one business under another name over the years (Woolworths Caltex, EG Club and Ampol are one;
+-- Coles Express and Shell are one): an alias, in lower case, and the name it stands for. vendor_group() gives a
+-- vendor's group for the dashboard; the Add page names a fuel receipt's vendor the same way.
+--   vendor_alias          the owner's own names (Settings, Vendor names). One for an alias the built-in list also has wins.
+--   vendor_alias_builtin  the names this app ships, made again on each start (the owner never edits it)
+CREATE TABLE IF NOT EXISTS garagebooks.vendor_alias (
+    alias   text PRIMARY KEY CHECK (alias = lower(alias) AND length(alias) BETWEEN 1 AND 100),
+    vendor  text NOT NULL CHECK (length(vendor) BETWEEN 1 AND 100)
+);
+CREATE TABLE IF NOT EXISTS garagebooks.vendor_alias_builtin (
+    alias   text PRIMARY KEY CHECK (alias = lower(alias)),
+    vendor  text NOT NULL
+);
+DELETE FROM garagebooks.vendor_alias_builtin;
+INSERT INTO garagebooks.vendor_alias_builtin (alias, vendor) VALUES
+    ('caltex', 'Ampol'), ('caltex woolworths', 'Ampol'), ('woolworths caltex', 'Ampol'),
+    ('ampol woolworths', 'Ampol'), ('woolworths ampol', 'Ampol'), ('eg ampol', 'Ampol'),
+    ('eg club', 'Ampol'), ('eg australia', 'Ampol'),
+    ('coles express', 'Shell'), ('shell coles express', 'Shell'), ('shell coles', 'Shell'),
+    ('coles shell', 'Shell'), ('reddy express', 'Shell');
+
+CREATE OR REPLACE FUNCTION garagebooks.vendor_group(name text) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT COALESCE((SELECT a.vendor FROM garagebooks.vendor_alias a WHERE a.alias = lower(btrim(name))),
+                    (SELECT b.vendor FROM garagebooks.vendor_alias_builtin b WHERE b.alias = lower(btrim(name))),
+                    NULLIF(btrim(name), ''))
+$$;
+
 -- Invoices in OneDrive open through the app when it can fetch them, which the Grafana dashboard's Invoice column
 -- needs to know (it can't see the encrypted sign-in). setting.onedrive_signed_in is true while OneDrive has a saved
 -- sign-in; a trigger keeps it so whichever code changes the sign-in, and the app clears it at start when it has no

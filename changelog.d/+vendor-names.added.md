@@ -1,0 +1,1 @@
+**Settings, Vendor names** lists the names that are one business (Woolworths Caltex, EG Club and Ampol; Coles Express and Shell) and lets you add your own. A fuel receipt's vendor on the Add page is now the business it has become (a station called "Liberty Exampleton" gives Liberty), and the dashboard's *Fuel by vendor* adds old names to it. Saved expenses are not rewritten.

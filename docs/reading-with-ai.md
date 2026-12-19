@@ -1,7 +1,7 @@
 # Reading documents with AI
 
 The Add page reads a chosen invoice or receipt with built-in rules. When those rules leave the **date**, **amount**,
-**vendor**, **category** or, for a fuel receipt, the **time**, **litres** or **price per litre** blank, GarageBooks
+**vendor**, **category** or, for a fuel receipt, the **time**, **litres**, **price per litre**, **fuel type** or **odometer** blank, GarageBooks
 can ask an LLM for just those fields. It is off unless you turn it on, and today the provider is Google Gemini.
 
 ## What is sent, and what is believed
@@ -12,7 +12,7 @@ can ask an LLM for just those fields. It is off unless you turn it on, and today
   the like), masked card numbers, any run of nine or more digits (card, account, phone and ABN numbers), long codes
   and email addresses.
 - **Checked before it is used:** a figure (amount, litres, price, odometer) only if it is printed in the document's
-  text; litres and price only if they multiply out to the amount; a date only if it isn't in the future; a category
+  text; litres and price only if they multiply out to the amount (a litres or price figure alone, with nothing to check it against, is kept); a fuel type only if it is one in your list; a date only if it isn't in the future; a category
   only if it is one of yours. Anything else is dropped, and the field stays blank for you.
 - **Never replaces** a field the built-in rules read.
 - **Shown apart:** the box under the file names what the AI read ("Read by Gemini (marked): amount, date"), and
@@ -20,11 +20,12 @@ can ask an LLM for just those fields. It is off unless you turn it on, and today
 
 Importing from storage or Outlook doesn't use it yet.
 
-## A photo the text can't be read from
+## Sending the photo too
 
-A small or blurred photo, such as one from an older phone, can leave OCR with nothing to read. Tick **Also send a photo
-when its text can't be read** and, for a photo whose amount the rules and the text both missed, GarageBooks sends the
-photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPEG) and asks for the blank fields.
+OCR rarely reads everything on a photo: a small or blurred one can leave it nothing, and even a clear one misses the fuel
+type or a handwritten odometer. Tick **Also send the photo** and, whenever a photo you add leaves a field blank,
+GarageBooks sends the photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPEG) and asks for
+the blank fields.
 
 - **Off by default.** A picture can't have card or account numbers taken out of it the way text can, so this is your
   choice to make.
@@ -33,7 +34,7 @@ photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPE
 - **Checked as far as a photo allows.** The printed-figure check needs text, so it is skipped; the other checks
   (litres times price must equal the amount, a date not in the future, a category of yours) still apply, and every
   field it fills is outlined for you to check.
-- **A photo is never sent** when the rules read the amount, or for a PDF.
+- **A photo is never sent** when every field is read (a fuel receipt always lacks an odometer unless it printed one), or for a PDF.
 
 ## Turning it on
 
@@ -65,3 +66,10 @@ costs a fraction of a cent per document, and the free tier's few requests a minu
 
 When Gemini refuses (a wrong key, the quota used up, the model unknown) or can't be reached, the form keeps what the
 rules read and the box says why. The app's log notes each request's fields and time, never the text or the key.
+
+## The station's name and address
+
+On a fuel receipt the AI is also asked for the station's **street address** (when the rules didn't read one), so
+its map point can be searched for, and for the station's **brand only**: "Liberty Exampleton" becomes "Liberty",
+and the suburb of the address is taken off the end of any other name, so each station's fill-ups group together.
+The address is used for the lookup only and isn't shown as an AI-filled field.

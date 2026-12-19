@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 
 import jwt
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 log = logging.getLogger("garagebooks.claims")
 
@@ -142,8 +142,12 @@ def b64url(raw):
 
 
 def thumbprint(public_key):
-    """An Ed25519 public key's RFC 7638 JWK thumbprint: the `kid` of the tokens it verifies, which the
-    connector works out for itself from its copy of the key."""
+    """A public key's RFC 7638 JWK thumbprint: the `kid` of the tokens it verifies, which the connector works out for
+    itself from its copy of the key. SHA-384 for a P-384 key (the ISM's minimum), SHA-256 for Ed25519 (RFC 8037)."""
+    if isinstance(public_key, ec.EllipticCurvePublicKey):
+        numbers = public_key.public_numbers()
+        x, y = (b64url(n.to_bytes(48, "big")) for n in (numbers.x, numbers.y))
+        return b64url(hashlib.sha384(f'{{"crv":"P-384","kty":"EC","x":"{x}","y":"{y}"}}'.encode()).digest())
     raw = public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return b64url(hashlib.sha256(b'{"crv":"Ed25519","kty":"OKP","x":"' + b64url(raw).encode() + b'"}').digest())
 
@@ -169,7 +173,8 @@ def number(value):
 
 
 class Connector:
-    """The client. `url` has no trailing /v1. With `key_file` (an Ed25519 private key in PEM form, read at each
+    """The client. `url` has no trailing /v1. With `key_file` (a P-384 private key in PEM form, or an Ed25519 one
+    while keys are rotated, read at each
     request so it can be rotated without a restart) every request carries a fresh signed token. Otherwise
     (deprecated) it sends the shared `token`, or the one in the file `token_file`."""
 
@@ -186,18 +191,22 @@ class Connector:
         except OSError as exc:
             raise ConnectorError("The claims connector's signing key file can't be read. "
                                  "Check CLAIMS_CONNECTOR_KEY_FILE.") from exc
-        not_ed25519 = ConnectorError("The claims connector's signing key file isn't an unencrypted Ed25519 "
-                                     "private key in PEM form. Check CLAIMS_CONNECTOR_KEY_FILE.")
+        not_usable = ConnectorError("The claims connector's signing key file isn't an unencrypted P-384 private key "
+                                    "in PEM form (or an Ed25519 one). Check CLAIMS_CONNECTOR_KEY_FILE.")
         try:
             key = serialization.load_pem_private_key(pem, password=None)
         except (ValueError, TypeError) as exc:
-            raise not_ed25519 from exc
-        if not isinstance(key, ed25519.Ed25519PrivateKey):
-            raise not_ed25519
+            raise not_usable from exc
+        if isinstance(key, ec.EllipticCurvePrivateKey) and isinstance(key.curve, ec.SECP384R1):
+            algorithm = "ES384"
+        elif isinstance(key, ed25519.Ed25519PrivateKey):
+            algorithm = "EdDSA"
+        else:
+            raise not_usable
         self.kid = thumbprint(key.public_key())
         now = int(time.time())
         return jwt.encode({"iss": TOKEN_ISSUER, "aud": TOKEN_AUDIENCE, "iat": now, "exp": now + TOKEN_LIFETIME,
-                           "jti": secrets.token_urlsafe(16)}, key, algorithm="EdDSA", headers={"kid": self.kid})
+                           "jti": secrets.token_urlsafe(16)}, key, algorithm=algorithm, headers={"kid": self.kid})
 
     def _token(self):
         if self.key_file:
@@ -277,6 +286,14 @@ class Connector:
 
     def status(self, provider_ids):
         return self.call("POST", "status", {"provider_ids": list(provider_ids)})
+
+    def session(self):
+        """The connector's saved provider session (an opaque string, as sensitive as the password): never log it."""
+        return self.call("GET", "session", timeout=30)
+
+    def restore_session(self, session):
+        """Give the connector a session it kept before. It is installed only when asked, and never over a live one."""
+        return self.call("PUT", "session", {"session": session}, timeout=30)
 
     def signin(self, channel="sms"):
         return self.call("POST", "signin", {"channel": channel})

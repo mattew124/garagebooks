@@ -61,7 +61,8 @@ class Notice:
     message: str
     level: str = "warn"          # info, warn or error (notify.LEVELS)
     page: tuple = HOME
-    buttons: tuple = ()          # (label, path) buttons, when they are not just `page` (which tapping the notice opens)
+    buttons: tuple = ()          # (label, path) buttons, when they are not just `page` (which tapping the notice opens); or a notify.Reply
+    ref: str | None = None       # what ntfy knows it by, when a later notice is to take its place
 
 
 def link_to(app_url, page):
@@ -175,10 +176,35 @@ def _money(amount):
     return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
 
 
-def invoice_notices(conn):
+def summary(found):
+    """A found invoice in a title: its vendor and amount, or the file's name when neither was read."""
+    amount = None if found["amount"] is None else _money(found["amount"])
+    return " ".join(x for x in (found["vendor"], amount) if x) or found["name"]
+
+
+def car_name(conn, car_id):
+    name = next((c["name"] for c in db.cars(conn) if c["id"] == car_id), None)
+    return name or f"Car {car_id}"
+
+
+def invoice_ref(found):
+    """What ntfy knows a found invoice's notice by: its Accept comes back under it, and the answer takes its place."""
+    return f"invoice-{found['id']}-{found['token']}"
+
+
+def _accept_button(found, heard):
+    """Accept: posted to the notices' topic when the app listens to it (`heard`, see noticeaccept), else a page of the app
+    that imports it, in the browser."""
+    if heard:
+        return notify.Reply("Accept", invoice_ref(found))
+    return "Accept", f"/new-invoices/{found['id']}/accept?token={found['token']}"
+
+
+def invoice_notices(conn, heard=False):
     """Each new invoice the scans found (invoicewatch) and that is still waiting: not imported, not skipped."""
     rows = conn.execute(
-        "SELECT f.*, c.name AS car_name FROM garagebooks.found_invoice f JOIN garagebooks.car c ON c.id = f.car_id "
+        "SELECT f.*, c.name AS car_name, c.kind AS car_kind, g.applies_to FROM garagebooks.found_invoice f "
+        "JOIN garagebooks.car c ON c.id = f.car_id LEFT JOIN garagebooks.category g ON g.name = f.category "
         f"WHERE NOT f.quiet AND f.found_at > now() - interval '{FOUND_FOR}' ORDER BY f.id").fetchall()
     done = db.known_invoices(conn, [r["ref"] for r in rows])
     skipped = {car_id: db.skipped_import_urls(conn, car_id) for car_id in {r["car_id"] for r in rows}}
@@ -187,20 +213,25 @@ def invoice_notices(conn):
         if r["ref"] in done or r["ref"] in skipped[r["car_id"]]:
             continue
         car = r["car_name"] or f"Car {r['car_id']}"
-        what = " ".join(x for x in (r["vendor"], None if r["amount"] is None else _money(r["amount"])) if x)
         read = [x for x in (r["occurred_on"] and _day(r["occurred_on"]), r["category"], r["vendor"],
                             None if r["amount"] is None else _money(r["amount"])) if x]
         missing = [k for k, v in (("date", r["occurred_on"]), ("category", r["category"]), ("amount", r["amount"]))
                    if v is None]
         lines = [" · ".join(read)] if read else []
         lines.append(f"From {SOURCE_NAMES[r['kind']]}: {r['name']}.")
-        lines.append(f"Couldn't read the {', '.join(missing)}: open it to fill them in." if missing
-                     else "Accept imports it as it is; Open shows it with the invoice to check first.")
+        wrong_car = r["applies_to"] is not None and not db.applies(r["applies_to"], r["car_kind"])
+        if wrong_car:
+            lines.append(f"{r['category']} doesn't suit {car} ({db.CAR_KINDS[r['car_kind']].lower()}), so this may be "
+                         "another car's invoice. Nothing is imported; Open shows it to check.")
+        else:
+            lines.append(f"Couldn't read the {', '.join(missing)}: open it to fill them in." if missing
+                         else "Accept imports it as it is; Open shows it with the invoice to check first.")
+        heading = "Invoice in the wrong car's folder?" if wrong_car else "New invoice"
         page = ("Open", f"/new-invoices/{r['id']}")
-        sure = not missing and r["token"]
-        buttons = ((("Accept", f"/new-invoices/{r['id']}/accept?token={r['token']}"),) if sure else ()) + (page,)
-        found.append(Notice(f"invoice:{r['id']}", f"New invoice: {what or r['name']} ({car})", "\n".join(lines),
-                            "info", page, buttons))
+        sure = not missing and not wrong_car and r["token"]
+        buttons = ((_accept_button(r, heard),) if sure else ()) + (page,)
+        found.append(Notice(f"invoice:{r['id']}", f"{heading}: {summary(r)} ({car})", "\n".join(lines),
+                            "info", page, buttons, invoice_ref(r) if sure and heard else None))
     return found
 
 
@@ -243,7 +274,7 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
         if "microsoft" not in off:
             wanted += signin_notices(account, now) + secret_notices(account, now.date()) + mail_signin_notices(account, now)
         if "new_invoice" not in off:
-            wanted += invoice_notices(conn)
+            wanted += invoice_notices(conn, heard=fmt == "ntfy" and db.get_notify_accept(conn))
         elif "mail_waiting" not in off:      # each new invoice is told itself while that is on
             wanted += mail_notices(conn)
     if db.get_notify_teslamate(conn):
@@ -260,9 +291,9 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None):
         try:
             priority, tag = notify.LEVELS[notice.level]
             click = link_to(app_url, notice.page)
-            buttons = [b for b in (link_to(app_url, p) for p in notice.buttons or (notice.page,)) if b]
+            buttons = [b for b in (p if isinstance(p, notify.Reply) else link_to(app_url, p) for p in notice.buttons or (notice.page,)) if b]
             send(url, fmt, notice.title, notice.message, tags=(tag,), priority=priority,
-                 link=buttons[0] if buttons else None, more=tuple(buttons[1:]), click=click and click[1])
+                 link=buttons[0] if buttons else None, more=tuple(buttons[1:]), click=click and click[1], ref=notice.ref)
         except jobs.JobError as exc:
             if not done:
                 raise

@@ -1,0 +1,1 @@
+The claims page now shows when the connector last checked the provider's sign-in, and says "Not signed in: the provider no longer accepts the saved sign-in" (with the sign-in card) as soon as the connector's daily check finds it has expired, instead of only when a sync or claim fails.

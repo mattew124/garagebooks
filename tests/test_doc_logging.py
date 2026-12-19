@@ -30,7 +30,7 @@ def test_prefill_logs_the_document_and_what_was_found(client, caplog):
     client.post("/api/prefill", headers=ORIGIN, data={
         "invoice_file": (io.BytesIO(b"%PDF-tyres"), "261024 - Tyres.pdf", "application/pdf")})
     (line,) = lines(caplog, "prefill")
-    assert 'file="261024 - Tyres.pdf"' in line and "bytes=10" in line and "sha256=" in line
+    assert 'file="261024 - Tyres.pdf"' in line and "bytes=10" in line and "sha384=" in line
     assert "found=" in line and "date" in line and "amount" in line and "missing=" in line and "ms=" in line
 
 
