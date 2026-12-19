@@ -233,6 +233,23 @@ def test_rows_on_a_phone_show_whole_values(page, demo, live_server, marker, phon
     assert not re.search(r"\d\d:\d\d", page.locator(f"tr:has-text('{marker}') td.date").first.inner_text())
 
 
+def test_rows_keep_the_edit_link_in_line_with_the_row(page, demo, live_server, marker):
+    """Rows view: the Edit cell is a table cell like the rest, so it spans the row and its link lines up with the
+    date beside it. (A `display: flex` meant for button groups once turned it into a box that sat off the row.)"""
+    page.set_viewport_size(DESKTOP)
+    add_expense(page, live_server, marker, "1180.00", "Tyres")
+    page.goto(live_server + "/")
+    page.click("[data-view-choice=rows]")
+    row = page.locator(f"tr:has-text('{marker}')").first
+    expect(row).to_be_visible()
+    assert row.locator("td.actions").evaluate("e => getComputedStyle(e).display") == "table-cell"
+    cell, date = row.locator("td.actions").bounding_box(), row.locator("td.date").bounding_box()
+    assert (cell["y"], cell["height"]) == (date["y"], date["height"]), f"Edit cell {cell} is off the row {date}"
+    link, text = row.locator("td.actions a").bounding_box(), row.locator("td.date").evaluate(
+        "e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().toJSON(); }")
+    assert abs((link["y"] + link["height"] / 2) - (text["y"] + text["height"] / 2)) <= 2, f"Edit {link} vs date {text}"
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_desktop_look(page, demo, live_server, marker, scheme):
     """The list and the form at desktop width, light and dark."""
