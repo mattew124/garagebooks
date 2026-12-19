@@ -120,16 +120,21 @@ def parse_invoice_path(raw):
     return path
 
 
+def looks_like_pdf(data):
+    """Is this a PDF? Its %PDF- header is in the first 1 KiB (some generators and scanners write bytes before it)."""
+    return b"%PDF-" in data[:1024]
+
+
 def parse_invoice_pdf(filename, data):
     """Optional upload. -> the bytes, or None when no file was chosen. Checks the
-    content, not just the name: a PDF has its %PDF- header in the first 1 KiB."""
+    content, not just the name (see looks_like_pdf)."""
     if not filename and not data:
         return None
     if not data:
         raise ValueError("That file is empty.")
     if len(data) > MAX_PDF_BYTES:
         raise ValueError("Invoice file is too large (max 20 MB).")
-    if b"%PDF-" not in data[:1024]:
+    if not looks_like_pdf(data):
         raise ValueError("Only PDF invoices can be uploaded.")
     return data
 
@@ -139,7 +144,7 @@ def parse_invoice_upload(filename, data, tidy=True):
     bytes, or None when no file was chosen. The kind is read from the bytes, never the name. Other places
     that take an invoice (a storage folder, Outlook, the lease) use parse_invoice_pdf and stay PDF-only."""
     if images.kind_of(data or b"") is None:
-        if data and len(data) <= MAX_PDF_BYTES and b"%PDF-" not in data[:1024]:
+        if data and len(data) <= MAX_PDF_BYTES and not looks_like_pdf(data):
             raise ValueError("Only a PDF or a photo (JPEG, PNG, WebP or HEIC) can be uploaded as an invoice.")
         return parse_invoice_pdf(filename, data)
     if len(data) > MAX_PDF_BYTES:
