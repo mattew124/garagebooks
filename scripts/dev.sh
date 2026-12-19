@@ -432,6 +432,9 @@ setup() {
         .venv/bin/pip install -q -r requirements-dev.txt
         touch "$stamp"
     fi
+    # pytest-playwright doesn't pin playwright, and each playwright release wants its own Chromium build, so a
+    # venv can be newer than the browsers on disk. This is a no-op when the right build is already there.
+    .venv/bin/playwright install chromium >/dev/null
     echo "dev: .venv ready"
     [ -f dev.env ] || echo "dev: no dev.env, so this stack is on localhost with defaults (see dev.env.example)"
     [ -e CLAUDE.local.md ] || [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] \

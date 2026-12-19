@@ -250,6 +250,33 @@ def test_rows_keep_the_edit_link_in_line_with_the_row(page, demo, live_server, m
     assert abs((link["y"] + link["height"] / 2) - (text["y"] + text["height"] / 2)) <= 2, f"Edit {link} vs date {text}"
 
 
+def test_every_cell_of_a_row_sits_in_the_row(page, demo, live_server, marker):
+    """Rows view: each cell of each row is a table cell that spans the row, and what is in it stays inside it.
+    A stray `display` (a `flex` meant for button groups once hit the Edit cell) takes a cell out of the table
+    layout, so it sits off its row."""
+    page.set_viewport_size(DESKTOP)
+    add_expense(page, live_server, marker, "1180.00", "Tyres")
+    add_expense(page, live_server, marker, "-300.00", "Insurance")
+    page.goto(live_server + "/")
+    page.click("[data-view-choice=rows]")
+    expect(page.locator(f"tr:has-text('{marker}')")).to_have_count(2)
+    off = page.evaluate("""() => [...document.querySelectorAll('.expense-table tbody tr')].flatMap(row => {
+        const top = row.getBoundingClientRect(), cells = [...row.children];
+        return cells.flatMap(td => {
+            const box = td.getBoundingClientRect(), name = td.className || td.tagName, problems = [];
+            if (getComputedStyle(td).display !== 'table-cell') problems.push('display ' + getComputedStyle(td).display);
+            if (Math.abs(box.top - top.top) > 1 || Math.abs(box.height - top.height) > 1)
+                problems.push(`box y ${box.top}+${box.height} vs row ${top.top}+${top.height}`);
+            for (const el of td.children) {
+                const inner = el.getBoundingClientRect();
+                if (inner.top < box.top - 1 || inner.bottom > box.bottom + 1) problems.push(el.tagName + ' outside the cell');
+            }
+            return problems.map(p => name + ': ' + p);
+        });
+    })""")
+    assert off == [], f"cells out of line with their row: {off}"
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_desktop_look(page, demo, live_server, marker, scheme):
     """The list and the form at desktop width, light and dark."""

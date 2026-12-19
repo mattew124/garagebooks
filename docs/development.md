@@ -53,7 +53,7 @@ forward-auth proxy does) so the change history's "who" is tested, and fails a te
 error, uncaught page exception, HTTP 5xx or failed request, and when a page lacks the core layout.
 
 ```bash
-.venv/bin/playwright install chromium    # once
+.venv/bin/playwright install chromium    # make setup does this; run it after upgrading playwright
 ```
 
 ```bash
