@@ -12,7 +12,8 @@ from ..constants import SOURCES
 from .registry import KindRoutes
 from .common import car_or_404, or_404
 from .import_confirm import confirm_import
-from .importing import car_or_new, file_entry, import_context, import_page, import_row, pending_files, read_file, render_browse, render_import
+from .importing import (car_or_new, file_entry, import_context, import_page, import_row, not_accepted_notice, pending_files,
+                        read_file, render_browse, render_import)
 from .onedrive_routes import render_storage
 from .stores import car_folder, connected, store_for
 
@@ -128,7 +129,7 @@ def import_start(ctx, kind, car_id):
         with ctx.connect() as conn:
             skipped = len(db.skipped_import_urls(conn, car_id))
         return import_page(store, car, rows=[], remaining=0, errors={}, scanning=True, skipped=skipped,
-                           categories=imp["categories"], notice=None)
+                           categories=imp["categories"], notice=not_accepted_notice())
     try:
         files, pending, skipped = pending_files(ctx, store, imp, car_id)
         ctx.log.debug("import scan car=%d listed=%d already_imported=%d pending=%d batch=%d", car_id, len(files),
@@ -146,8 +147,15 @@ def import_start(ctx, kind, car_id):
     except storage.StorageError as exc:
         return render_storage(ctx, status=502, notice=exc.user_message)
     return render_import(ctx, store, car, rows, remaining=len(pending) - len(rows), skipped=skipped, status=200,
-                         notice=None if files else ("No emails found in that folder." if kind == "mail"
-                                                    else "No PDFs found in that folder."))
+                         notice=gone_notice(pending) or not_accepted_notice() or (None if files else ("No emails found in that folder." if kind == "mail"
+                                                                             else "No PDFs found in that folder.")))
+
+
+def gone_notice(pending):
+    """What the page says when it was opened for one new invoice (?found=) that is no longer waiting."""
+    if request.args.get("found", type=int) and not pending:
+        return "That invoice has already been imported or skipped, or is no longer in the folder."
+    return None
 
 
 @kinds.get("/{kind}/import/<int:car_id>/scan", endpoint="{kind}_import_scan")
@@ -171,7 +179,7 @@ def import_scan(ctx, kind, car_id):
     ctx.log.debug("import scan car=%d listed=%d already_imported=%d skipped=%d pending=%d", car_id, len(files),
               len(files) - len(pending) - skipped, skipped, len(pending))
     return jsonify(listed=len(files), already_imported=len(files) - len(pending) - skipped, skipped=skipped,
-                   remaining=0, files=[file_entry(f) for f in pending])
+                   remaining=0, files=[file_entry(f) for f in pending], notice=gone_notice(pending))
 
 
 @kinds.post("/{kind}/import/<int:car_id>/read", endpoint="{kind}_import_read")

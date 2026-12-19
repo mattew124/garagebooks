@@ -1,0 +1,1 @@
+The claims page now says when the provider's saved sign-in ends, and GarageBooks keeps a copy of the connector's saved sign-in, encrypted, giving it back if the connector loses it (a restart, a rebuilt container) so another emailed code isn't needed. Needs a connector that supports `GET`/`PUT /v1/session`; others work as before.

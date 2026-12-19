@@ -5,6 +5,7 @@ The addresses and coordinates are invented. Nothing here reaches the network.
 import io
 import json
 import urllib.parse
+from decimal import Decimal
 
 import psycopg
 import pytest
@@ -12,7 +13,7 @@ from psycopg.rows import dict_row
 
 from garagebooks import create_app, geocode, invoices
 from tests.test_app import ORIGIN
-from tests.test_fuel import client  # noqa: F401 - fixture
+from tests.test_fuel import client, ute  # noqa: F401 - fixtures
 from tests.test_fuel_receipt import RECEIPT
 
 pytestmark = pytest.mark.usefixtures("admin")
@@ -128,3 +129,91 @@ def test_the_lookup_can_be_switched_off(pg, admin, monkeypatch):
     app = create_app(connect=lambda: psycopg.connect(pg.app_url, row_factory=dict_row))
     got, asked = prefill(app.test_client(), monkeypatch, HEADED, found())
     assert got["location"] is None and asked == []
+
+
+# ---- the station itself: a fuel station of that name on that street, not the street's middle -------------
+
+def fuel_station(road="Sample Creek Road", name="Example Fuel", lat="-30.2", lon="150.7", kind="fuel", category="amenity"):
+    return {"lat": lat, "lon": lon, "category": category, "type": kind, "name": name,
+            "address": {"road": road, "suburb": "Exampleton"}}
+
+
+def street_only():
+    """The street's own point, a kilometre from the station: what a plain address search gives."""
+    return {"lat": "-30.1", "lon": "150.6", "category": "highway", "type": "primary",
+            "address": {"road": "Sample Creek Road", "suburb": "Exampleton"}}
+
+
+def osm_with(station_replies, plain=None):
+    """A fetch that answers a search naming the station from `station_replies` and any other from `plain`; and
+    the queries asked."""
+    asked = []
+
+    def fetch(url, headers):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["q"][0]
+        asked.append(q)
+        return json.dumps(station_replies if "Ampol" in q else (plain or [])).encode()
+
+    return fetch, asked
+
+
+def test_a_saved_fuel_receipts_point_is_the_petrol_station_not_the_streets_middle():
+    fetch, asked = osm_with([street_only(), fuel_station()], plain=[street_only()])
+    got = geocode.Lookup("dev", fetch=fetch, pause=0).find_place("12 - 14 Sample Creek Road, Exampleton QLD", station="Ampol")
+    assert got == (Decimal("-30.200000"), Decimal("150.700000"))       # the amenity=fuel result, skipping the street's
+    assert asked == ["Ampol, Sample Creek Road, Exampleton QLD"]       # the number is dropped: the station is what is asked for
+
+
+@pytest.mark.parametrize("replies, why", [
+    ([fuel_station(road="Other Street")], "a station on another street"),
+    ([fuel_station(kind="restaurant")], "not a petrol station"),
+    ([fuel_station(category="shop", kind="convenience")], "a shop, not a petrol station"),
+    ([], "nothing"),
+])
+def test_only_a_petrol_station_on_that_street_is_believed(replies, why):
+    fetch, asked = osm_with(replies, plain=[street_only()])
+    got = geocode.Lookup("dev", fetch=fetch, pause=0).find_place("12 Sample Creek Road, Exampleton QLD", station="Ampol")
+    assert got == (Decimal("-30.100000"), Decimal("150.600000")), why     # back to the street's point, as before
+    assert asked[0].startswith("Ampol,")
+
+
+def test_with_no_station_name_the_address_is_asked_as_before():
+    fetch, asked = osm_with([fuel_station()], plain=[street_only()])
+    geocode.Lookup("dev", fetch=fetch, pause=0).find_place("12 Sample Creek Road, Exampleton QLD")
+    assert asked == ["12 Sample Creek Road, Exampleton QLD"]
+
+
+def test_when_the_address_isnt_found_the_station_is_searched_for():
+    fetch, asked = osm_with([fuel_station()], plain=[])
+    lookup = geocode.Lookup("dev", fetch=fetch, pause=0)
+    assert lookup.find(["12 Sample Creek Road, Exampleton, QLD"]) is None                    # the old way: nothing
+    got = lookup.find(["12 Sample Creek Road, Exampleton, QLD"], station="Ampol")
+    assert got == {"location": "-30.200000, 150.700000", "query": "12 Sample Creek Road, Exampleton, QLD", "exact": True}
+    assert "Ampol, Sample Creek Road, Exampleton, QLD" in asked
+
+
+def test_a_station_search_is_asked_once_per_station_and_street():
+    fetch, asked = osm_with([fuel_station()])
+    lookup = geocode.Lookup("dev", fetch=fetch, pause=0)
+    for _ in range(3):
+        lookup.find_place("12 Sample Creek Road, Exampleton QLD", station="Ampol")
+    assert len(asked) == 1
+
+
+def test_a_saved_fuel_expense_is_located_by_its_vendor(client, admin, ute, monkeypatch):
+    fetch, asked = osm_with([fuel_station()], plain=[street_only()])
+    monkeypatch.setattr(geocode, "_get", fetch)
+    monkeypatch.setattr(geocode.time, "sleep", lambda s: None)
+    form = {"car_id": "2", "category_id": admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Fuel'").fetchone()["id"],
+            "date": "2026-10-08", "time": "09:00", "amount": "81.00", "litres": "40", "vendor": "Ampol",
+            "location": "12 Sample Creek Road, Exampleton QLD"}
+    assert client.post("/new", data=form, headers=ORIGIN).status_code == 303
+    row = admin.execute("SELECT latitude, longitude FROM garagebooks.expense").fetchone()
+    assert (row["latitude"], row["longitude"]) == (Decimal("-30.200000"), Decimal("150.700000")) and asked[0].startswith("Ampol,")
+
+
+@pytest.mark.parametrize("text", ["Exampleton, QLD", "Sample Creek Road, Exampleton QLD", "Exampleton"])
+def test_a_town_or_street_without_a_number_is_not_searched_for_a_station(text):
+    fetch, asked = osm_with([fuel_station()], plain=[])
+    geocode.Lookup("dev", fetch=fetch, pause=0).find_place(text, station="Ampol")
+    assert not [q for q in asked if q.startswith("Ampol")]

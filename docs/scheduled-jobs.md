@@ -11,9 +11,10 @@ move it to a container of its own.
 | `teslamate` | every hour | Looks at TeslaMate again: adds its new cars, and holds its figures back or lets them through (see [TeslaMate version](reference.md#teslamate-version)). With no TeslaMate it records that, and nothing else. |
 | `dashboard` | every 6 hours | Rewrites the Grafana dashboard file, so its time range and panels follow the data. |
 | `ato_rates` | every 7 days | Reads the income tax brackets and the home charging rate for an electric car from the ATO's pages (see [Live rates from the ATO](lease-calculations.md#live-rates-from-the-ato)). If a page can't be read (an install with no internet) or has changed shape, it fails and keeps the rates it has. |
-| `onedrive_folders` | every hour | Brings the app's listing of your [OneDrive](onedrive.md) folders and PDFs up to date; the first one lists the whole drive and takes a few minutes if it is large. Says *no OneDrive connected* until OneDrive is. |
-| `mail` | every 30 minutes | Looks in each car's [mailbox folder](mailbox.md) and counts the emails not yet imported, for the Invoice storage page and a notice. It only reads. Says *no mailbox connected* until the mailbox is. |
+| `onedrive_folders` | every hour | Brings the app's listing of your [OneDrive](onedrive.md) folders and PDFs up to date; the first one lists the whole drive and takes a few minutes if it is large. Then reads each new PDF in a car's OneDrive folder for a [New invoice notice](notifications.md#new-invoices). Says *no OneDrive connected* until OneDrive is. |
+| `mail` | every 30 minutes | Looks in each car's [mailbox folder](mailbox.md) and counts the emails not yet imported, for the Invoice storage page and a notice, and reads each new one for a [New invoice notice](notifications.md#new-invoices). It only reads. Says *no mailbox connected* until the mailbox is. |
 | `tesla_charging` | every hour | Brings in new Tesla charging sessions with their invoices, adds each as a charging expense and sets the matching TeslaMate charge's cost (see [Tesla invoices](tesla.md)). Says *no Tesla connected* until Tesla is. |
+| `claims_session` | every hour | Keeps the [claims connector](claims-connector.md#get-v1session-and-put-v1session-optional)'s saved provider sign-in, encrypted, and gives it back if the connector loses it, so a restart doesn't need another emailed code. Does nothing while claims aren't set up or no encryption key is set. |
 | `places` | every 10 minutes | Finds the map point of expenses saved with a Location but no point yet (an import, say) on OpenStreetMap, a few at a time and never faster than a request a second (see [Address lookup](reference.md#address-lookup)). Does nothing if `ADDRESS_LOOKUP=0`. |
 | `map_updates` | every 7 days | Asks Škoda's update portal about each car switched on for [map updates](reminders.md#infotainment-map-updates), and adds a reminder for a new release. It sends the car's VIN to Škoda; with no car switched on it sends nothing. |
 | `tesla_service` | every 12 hours | Brings in Tesla's finished service visits as Service expenses. Says *no Tesla connected* until Tesla is. |
@@ -93,3 +94,12 @@ waits for its next turn, so a fault does not turn into a loop.
 If you use the least-privilege role from `scripts/provision-db.sh` with `SKIP_MIGRATE=1`, run the script
 again after upgrading: the scheduler needs the grant on the `garagebooks.job` table that this
 version adds.
+
+## Fuel station points
+
+Fill-ups saved before a station's own point was searched for sit on the middle of their street, which can be a
+kilometre from the pumps. **Settings, Scheduled jobs, Fuel station points** has a button, **Move fill-ups to their
+station**, that fixes them 25 at a time: each fill-up with an address is looked up as a petrol station on its street
+(under its vendor's name, then its business's name, then its old names from **Vendor names**), and moved only if
+OpenStreetMap knows that station. A fill-up it can't find keeps its point. The page says how many it moved and, if
+there are more, the button goes on with the next 25. It never asks faster than a request a second.

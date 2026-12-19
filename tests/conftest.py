@@ -83,6 +83,15 @@ def no_map_portal_network(monkeypatch):
     monkeypatch.setattr(mapupdates, "http", refuse)
 
 
+@pytest.fixture(autouse=True)
+def llm_starts_fresh():
+    """The AI reader remembers a photo it was asked about and pauses after a quota refusal, in module state: a test
+    must not inherit either from another."""
+    from garagebooks import llm
+    llm.PAUSED.clear()
+    llm.PHOTO_ANSWERS.clear()
+
+
 def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("teslamate") and not TESLAMATE:
@@ -183,8 +192,9 @@ def admin(pg):
         # One round trip, not a dozen: this runs before every test. (No parameters, so psycopg sends it as one script.)
         script = [
             "TRUNCATE garagebooks.expense, garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
-            " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip, garagebooks.linkt_vehicle,"
-            " garagebooks.odometer_reading, garagebooks.map_download, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync, garagebooks.mail_folder, garagebooks.mail_folder_sync RESTART IDENTITY CASCADE",
+            " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip, garagebooks.import_read, garagebooks.file_hash, garagebooks.linkt_vehicle,"
+            " garagebooks.odometer_reading, garagebooks.map_download, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync, garagebooks.mail_folder, garagebooks.mail_folder_sync,"
+            " garagebooks.invoice_watch, garagebooks.found_invoice, garagebooks.notification, garagebooks.claims_session RESTART IDENTITY CASCADE",
         ]
         if TESLAMATE:
             # CASCADE: real TeslaMate tables (drives...) reference them

@@ -5,12 +5,14 @@ from zoneinfo import ZoneInfo
 
 from flask import jsonify, request
 
-from .. import claims as claim_lib, db, docinfo, fuel, images, invoices, llm, sources, storage, validation
+from .. import claims as claim_lib, db, docinfo, fuel, images, invoices, llm, sources, storage, validation, vendors
 from ..constants import STORES
 from .registry import Routes
 from .expenses import dup_view
 from .stores import store_for
 from .common import today_here
+
+PHOTO_SUFFIX = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "heic": ".heic"}   # the debug copy of a photo
 
 routes = Routes()
 
@@ -70,6 +72,14 @@ def api_reminder_last(ctx):
                    km=None if row["odometer_km"] is None else float(row["odometer_km"]))
 
 
+def keep_photo_as_taken(ctx, data):
+    """At debug, keep a photo as it was sent (not the PDF made from it), so a crop or straightening that went wrong
+    can be reproduced."""
+    kind = images.kind_of(data)
+    if kind and (kept := invoices.keep_for_debug(data, PHOTO_SUFFIX[kind])):
+        ctx.log.debug("prefill original kept=%s", kept)
+
+
 @routes.post("/api/prefill")
 def api_prefill(ctx):
     """Read an invoice (a PDF, or a photo of one) and propose the form's fields, for the Add page: the one just chosen
@@ -89,6 +99,7 @@ def api_prefill(ctx):
     try:
         # A chosen file may be a photo; one already in a storage is a PDF, or it wouldn't be there.
         if upload:
+            keep_photo_as_taken(ctx, data)
             pdf = validation.parse_invoice_upload(filename, data, tidy=not request.form.get("photo_as_taken"))
         else:
             pdf = validation.parse_invoice_pdf(filename, data)
@@ -97,7 +108,7 @@ def api_prefill(ctx):
         return jsonify(error=str(exc)), 400
     if pdf is None:
         ctx.log.debug("prefill refused: no file sent")
-        return jsonify(error="Choose a PDF or a photo first."), 400
+        return jsonify(error="The file didn't arrive. Check the connection and choose it again."), 400
     with ctx.connect() as conn:
         categories = db.categories(conn)
         fuel_types = db.fuel_types(conn)
@@ -109,11 +120,23 @@ def api_prefill(ctx):
     guess = invoices.propose("", filename, text, [c["name"] for c in categories], learned, multi_amount,
                              fuel_category=next((c["name"] for c in categories if c["has_litres"]), None),
                              fuel_text=again)
-    ai = ask_ai(ctx, text + again, guess, categories)
+    ai = ask_ai(ctx, text + again, guess, categories, photo=data if upload and images.kind_of(data) else None,
+                fuel_types=[t["name"] for t in fuel_types])
+    invoices.complete_fuel_figures(guess)       # any two of the amount, litres and price give the third
+    with ctx.connect() as conn:
+        names = vendors.alias_map(conn)
+    fuel_names = {c["name"] for c in categories if c["has_litres"]}
+    if guess["litres"] is not None or guess["category"] in fuel_names:      # a fuel receipt: its heading's brand, as it is now
+        guess["vendor"] = vendors.from_heading(text + again, names) or vendors.canonical(guess["vendor"], names, fuel=True)
+    else:
+        guess["vendor"] = vendors.canonical(guess["vendor"], names)
     # A fuel receipt says where it was bought: its station's address, looked up for the heat map.
     location, location_note = None, None
     if guess["time"] or guess["litres"] is not None:
-        place = ctx.stations.find(invoices.station_queries(text + again))
+        queries = invoices.station_queries(text + again) or ([guess["address"]] if guess.get("address") else [])
+        if guess["vendor"] and queries:             # a station's suburb is not part of its name
+            guess["vendor"] = vendors.without_suburb(guess["vendor"], queries[0])
+        place = ctx.stations.find(queries, station=guess["vendor"])
         if place:
             location = place["query"]
             location_note = (f"From the receipt's address{'' if place['exact'] else ' (the street, not the exact spot)'}. "
@@ -121,7 +144,7 @@ def api_prefill(ctx):
         else:
             location_note = "The receipt's address wasn't looked up or found: type the station's town or address. "
     have, missing = docinfo.found(guess)
-    ctx.log.debug("prefill file=%s bytes=%d sha256=%s found=%s missing=%s ms=%d", docinfo.quote(filename), len(pdf),
+    ctx.log.debug("prefill file=%s bytes=%d sha384=%s found=%s missing=%s ms=%d", docinfo.quote(filename), len(pdf),
               docinfo.sha12(pdf), have, missing, timer.ms)
     by_name = {c["name"]: c["id"] for c in categories}
     # The form shows any period it holds, so it is only given one its category has.
@@ -159,30 +182,51 @@ _AI_ALWAYS = ("date", "amount", "vendor", "category")
 _AI_FUEL = ("time", "litres", "unit_price")
 
 
-def ask_ai(ctx, text, guess, categories):
+def ask_ai(ctx, text, guess, categories, photo=None, fuel_types=()):
     """Fill what the rules left blank in `guess` from the LLM set up in Settings, believing only what llm.checked
-    does. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
+    does. `photo` is the upload as taken, when it is a photo: it is sent whenever Settings allows it and any field is
+    still blank, because OCR rarely reads everything (the fuel type, a handwritten odometer). Every request counts
+    against the daily limit. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
     done = {"fields": [], "by": None, "note": None}
     with ctx.connect() as conn:
-        reader = llm.reader(db.get_llm(conn), ctx.secret_box, ctx.llm_transport)
+        settings = db.get_llm(conn)
+        reader = llm.reader(settings, ctx.secret_box, ctx.llm_transport)
+    use_photo = bool(photo) and settings["image"]
     fuel_names = {c["name"] for c in categories if c["has_litres"]}
     wanted = [f for f in _AI_ALWAYS if guess[f] is None]
-    if guess["category"] is None or guess["category"] in fuel_names:
+    fuel = guess["category"] is None or guess["category"] in fuel_names
+    if fuel:
         wanted += [f for f in _AI_FUEL if guess[f] is None]
-    if reader is None or not wanted or not text.strip():
+        wanted += ["fuel_grade"] if guess["fuel_grade"] is None and fuel_types else []
+        wanted += ["address"] if not invoices.station_queries(text) else []     # the rules read none: for the station's point
+    # A receipt rarely prints the odometer, so it is asked for alongside others, or on a fuel receipt (written by hand).
+    wanted += ["odometer_km"] if guess["odometer_km"] is None and (wanted or fuel) else []
+    if reader is None or not wanted or not (text.strip() or use_photo):
         return done
-    wanted += ["odometer_km"] if guess["odometer_km"] is None else []
+    names = [c["name"] for c in categories]
+    with ctx.connect() as conn:
+        allowed = db.take_llm_request(conn, today_here(ctx), settings["daily_limit"])
+    if not allowed:
+        return {**done, "note": f"Not asked: today's limit of {settings['daily_limit']} requests to {reader.name} is used. "
+                                "Change it under Settings, Reading with AI."}
     timer = docinfo.Timer()
     try:
-        found = llm.checked(reader.read(text, wanted, [c["name"] for c in categories]), text,
-                            [c["name"] for c in categories], today_here(ctx), guess["amount"])
-    except llm.LlmError as exc:
+        if use_photo:
+            found = llm.checked(reader.read_photo(images.for_reading(photo), wanted, names, fuel_types), None, names,
+                                today_here(ctx), guess["amount"], fuel_types)
+        else:
+            found = llm.checked(reader.read(text, wanted, names, fuel_types), text, names, today_here(ctx), guess["amount"],
+                                fuel_types)
+    except (llm.LlmError, images.ImageRefused) as exc:
         ctx.log.warning("prefill ai=%s failed: %s", reader.name, exc)
         return {**done, "note": f"{reader.name} couldn't help: {exc}."}
     for field, value in found.items():
         guess[field] = str(int(value)) if field == "odometer_km" else value
-    ctx.log.info("prefill ai=%s asked=%s filled=%s ms=%d", reader.name, ",".join(wanted), ",".join(found), timer.ms)
-    return {**done, "by": reader.name, "fields": ["category_id" if f == "category" else f for f in found]}
+    found.pop("address", None)          # the station's address is looked up for the map, not shown as an AI-filled field
+    ctx.log.info("prefill ai=%s photo=%d asked=%s filled=%s ms=%d", reader.name, use_photo,
+                 ",".join(wanted), ",".join(found), timer.ms)
+    form_name = {"category": "category_id", "fuel_grade": "fuel_type"}
+    return {**done, "by": reader.name, "fields": [form_name.get(f, f) for f in found]}
 
 
 @routes.get("/api/duplicates")

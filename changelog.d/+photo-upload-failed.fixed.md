@@ -1,0 +1,1 @@
+**A photo that fails to upload says so.** A dropped connection while a photo is sent to the Add form now reads "The file didn't upload", and a request that arrives with no file says it didn't arrive, instead of "Couldn't read the invoice" and "Choose a PDF or a photo first".

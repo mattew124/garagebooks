@@ -189,6 +189,25 @@ def charging_cost(conn, teslamate, car_id, start=None, end=None, include_manual=
     return Answer(manual + Decimal(str(row["total"])))
 
 
+def charge_on_day(conn, teslamate, car_id, start, end):
+    """The id of TeslaMate's one charge for this car that started between `start` and `end` (aware datetimes) and that
+    no expense is linked to yet, or None: no TeslaMate, none that day, or several (a wrong link is worse than none)."""
+    if not (teslamate.usable and teslamate.charging):
+        return None
+    try:
+        with conn.transaction():
+            found = conn.execute(
+                "SELECT id FROM public.charging_processes "
+                f"WHERE car_id = {_LINK} AND start_date >= (%(start)s AT TIME ZONE 'UTC') "
+                "AND start_date < (%(end)s AT TIME ZONE 'UTC') "
+                "AND id NOT IN (SELECT teslamate_charge_id FROM garagebooks.expense WHERE teslamate_charge_id IS NOT NULL) "
+                "ORDER BY id LIMIT 2", {"car": car_id, "start": start, "end": end}).fetchall()
+    except psycopg.Error as exc:
+        log.warning("TeslaMate's charges could not be read: %s", exc)
+        return None
+    return found[0]["id"] if len(found) == 1 else None
+
+
 def first_activity(conn, teslamate):
     """The earliest thing the dashboard can show: the first expense (the purchase, usually), odometer
     reading or TeslaMate position. None when there is nothing yet."""

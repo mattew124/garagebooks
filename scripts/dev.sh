@@ -158,12 +158,20 @@ compose() {
 dev_psql() { compose exec -T dev-db psql -X -q -v ON_ERROR_STOP=1 -U teslamate -d teslamate "$@"; }
 
 # CLAUDE_LOCAL_SOURCE (dev.env): keep CLAUDE.local.md a plain copy of a file kept
-# elsewhere. A copy, not a symlink, so .worktreeinclude carries it into new
-# worktrees and it loads there at session start.
+# elsewhere, in the main checkout only. A worktree under it loads that copy as an ancestor
+# file, so a copy of its own would load the same notes twice: one left from before is removed
+# (when it is still the same as the source), and a different one is left alone.
 sync_local_notes() {
     local src="${CLAUDE_LOCAL_SOURCE:-}"
     [ -n "$src" ] || return 0
     [ -f "$src" ] || { echo "dev: CLAUDE_LOCAL_SOURCE $src not found" >&2; return 0; }
+    if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]; then
+        if [ -f CLAUDE.local.md ] && [ ! -L CLAUDE.local.md ] && cmp -s "$src" CLAUDE.local.md; then
+            rm -f CLAUDE.local.md
+            echo "dev: CLAUDE.local.md removed (the main checkout's copy already loads here)"
+        fi
+        return 0
+    fi
     if [ -L CLAUDE.local.md ] || ! cmp -s "$src" CLAUDE.local.md; then
         rm -f CLAUDE.local.md
         cp "$src" CLAUDE.local.md
@@ -426,7 +434,8 @@ setup() {
     fi
     echo "dev: .venv ready"
     [ -f dev.env ] || echo "dev: no dev.env, so this stack is on localhost with defaults (see dev.env.example)"
-    [ -e CLAUDE.local.md ] || echo "dev: no CLAUDE.local.md here (optional, local notes for Claude)"
+    [ -e CLAUDE.local.md ] || [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] \
+        || echo "dev: no CLAUDE.local.md here (optional, local notes for Claude)"
     urls
 }
 
@@ -575,13 +584,13 @@ SQL
     onedrive_save >/dev/null   # Microsoft replaced the refresh token: keep the newest
 }
 
-# A fresh Ed25519 key pair for the stand-in claims connector at each start: the app gets the private key, the
+# A fresh P-384 key pair for the stand-in claims connector at each start: the app gets the private key, the
 # stand-in only the public one. Written in place so the running containers' bind mounts see the new files.
 claims_keys() {
     mkdir -p .dev/claims/keys
     ( umask 077
       tmp="$(mktemp)"
-      openssl genpkey -algorithm ed25519 -out "$tmp"
+      openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$tmp"
       cat "$tmp" > .dev/claims/stand-in.key
       openssl pkey -in "$tmp" -pubout > .dev/claims/keys/stand-in.pub
       rm -f "$tmp" )

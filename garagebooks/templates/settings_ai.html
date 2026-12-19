@@ -8,8 +8,9 @@
 {% else %}
 <form method="post" action="{{ url_for('ai_save') }}" class="card stack">
   <p>When the Add page can't read a document's date, amount, vendor, category or fuel figures, they can be asked of
-    an LLM. Only the text read from the document is sent, never the file, and card, terminal, approval and account
-    numbers, long numbers and email addresses are taken out first. A figure is only filled in if it is printed in
+    an LLM. Only the text read from the document is sent, and card, terminal, approval and account
+    numbers, long numbers and email addresses are taken out first. The file itself is sent only if you tick the photo
+    option below. A figure is only filled in if it is printed in
     the document, and the box under the file says which fields the AI read.</p>
   <label>Provider
     <select name="llm_provider">
@@ -30,7 +31,16 @@
     <input name="llm_model" value="{{ ai.model }}" maxlength="80" autocomplete="off" spellcheck="false" list="llm-models">
     {% if ai.test and ai.test.models %}<datalist id="llm-models">{% for m in ai.test.models %}<option value="{{ m }}">{% endfor %}</datalist>{% endif %}
     {% if ai.errors.llm_model %}<span class="error">{{ ai.errors.llm_model }}</span>{% endif %}
-    <small>{{ ai.default_model }} follows Google's latest Flash model. Press Test to see the ones your key can use.</small></label>
+    <small>{{ ai.default_model }} is a small, fast Flash model that suits the free tier. Press Test to see the ones your key can use.</small></label>
+  <label class="check" for="llm-image"><input id="llm-image" type="checkbox" name="llm_image" value="1" {{ 'checked' if ai.image }}>
+    <span>Also send the photo</span></label>
+  <small>Whenever a photo you add leaves a field blank (OCR rarely reads everything), once per photo. A picture can't have
+    card or account numbers taken out of it, so only tick this if you accept that.</small>
+  <label>Most requests a day
+    <input name="llm_daily_limit" type="number" min="1" max="1000" value="{{ ai.daily_limit }}">
+    {% if ai.errors.llm_daily_limit %}<span class="error">{{ ai.errors.llm_daily_limit }}</span>{% endif %}
+    <small>Stops asking for the rest of the day once reached, so a free tier's limit isn't used up. Text and photo
+      requests both count.</small></label>
   <button type="submit" class="button">Save reading with AI</button>
 </form>
 <form method="post" action="{{ url_for('ai_test') }}" class="card stack">

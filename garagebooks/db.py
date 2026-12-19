@@ -1,11 +1,12 @@
 """All SQL lives here. One short-lived connection per request — traffic is one
 person entering the odd invoice, a pool would be machinery for nothing."""
 
+import hashlib
 import logging
 import os
 import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -321,15 +322,25 @@ def get_settings(conn):
 
 
 def get_llm(conn):
-    """The LLM that reads what the rules can't (Settings): {provider, model, api_key (encrypted)}, provider None = off."""
-    row = conn.execute("SELECT llm_provider AS provider, llm_model AS model, llm_api_key AS api_key "
-                       "FROM garagebooks.setting WHERE id = 1").fetchone()
-    return row or {"provider": None, "model": None, "api_key": None}
+    """The LLM that reads what the rules can't (Settings): {provider, model, api_key (encrypted), image, daily_limit},
+    provider None = off. `image`: the photo itself may be sent when its text gave no amount."""
+    row = conn.execute("SELECT llm_provider AS provider, llm_model AS model, llm_api_key AS api_key, "
+                       "llm_image AS image, llm_daily_limit AS daily_limit FROM garagebooks.setting WHERE id = 1").fetchone()
+    return row or {"provider": None, "model": None, "api_key": None, "image": False, "daily_limit": 20}
 
 
-def save_llm(conn, provider, model, api_key):
-    conn.execute("UPDATE garagebooks.setting SET llm_provider = %s, llm_model = %s, llm_api_key = %s WHERE id = 1",
-                 (provider, model, api_key))
+def save_llm(conn, provider, model, api_key, image=False, daily_limit=20):
+    conn.execute("UPDATE garagebooks.setting SET llm_provider = %s, llm_model = %s, llm_api_key = %s, llm_image = %s, "
+                 "llm_daily_limit = %s WHERE id = 1", (provider, model, api_key, image, daily_limit))
+
+
+def take_llm_request(conn, day, limit):
+    """Count one request to the LLM on `day`; False (and nothing counted) once `limit` have been sent that day."""
+    conn.execute("DELETE FROM garagebooks.llm_use WHERE day < %s", (day - timedelta(days=30),))
+    row = conn.execute("INSERT INTO garagebooks.llm_use (day, requests) VALUES (%s, 1) "
+                       "ON CONFLICT (day) DO UPDATE SET requests = garagebooks.llm_use.requests + 1 "
+                       "WHERE garagebooks.llm_use.requests < %s RETURNING requests", (day, limit)).fetchone()
+    return row is not None
 
 
 def get_claims_code(conn):
@@ -354,6 +365,28 @@ def get_notify_token(conn):
     """The ntfy access token as stored (encrypted), or None."""
     row = conn.execute("SELECT notify_token FROM garagebooks.setting WHERE id = 1").fetchone()
     return row["notify_token"] if row else None
+
+
+def get_notify_accept(conn):
+    """Whether Accept on a New invoice notice is posted to the notices' ntfy topic (noticeaccept)."""
+    row = conn.execute("SELECT notify_accept FROM garagebooks.setting WHERE id = 1").fetchone()
+    return bool(row and row["notify_accept"])
+
+
+def save_notify_accept(conn, on):
+    conn.execute("UPDATE garagebooks.setting SET notify_accept = %s WHERE id = 1", (bool(on),))
+
+
+def get_claims_session(conn):
+    """The connector's saved provider session as stored (encrypted), or None."""
+    row = conn.execute("SELECT session FROM garagebooks.claims_session").fetchone()
+    return row["session"] if row else None
+
+
+def save_claims_session(conn, session):
+    """Keep the encrypted session, the only one."""
+    conn.execute("INSERT INTO garagebooks.claims_session (session) VALUES (%s) ON CONFLICT (id) DO UPDATE"
+                 " SET session = EXCLUDED.session, saved_at = now()", (session,))
 
 
 def save_notify(conn, url, fmt, token=None):
@@ -772,11 +805,21 @@ _DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longit
 
 
 def insert_expense(conn, v):
-    return conn.execute(
+    expense_id = conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "
         f"VALUES ({', '.join('%(' + f + ')s' for f in _FIELDS)}) RETURNING id",
         {**_DEFAULTS, **v},
     ).fetchone()["id"]
+    for ref in (v.get("invoice_url"), v.get("invoice_path")):      # a PDF stored by the app has its hash noted already
+        if ref:
+            link_file_hash(conn, ref, expense_id)
+    return expense_id
+
+
+def set_expense_charge(conn, expense_id, charge_id):
+    """Link an expense to TeslaMate's charge, only if it has no link yet. Nothing else about it changes."""
+    conn.execute("UPDATE garagebooks.expense SET teslamate_charge_id = %s WHERE id = %s AND teslamate_charge_id IS NULL",
+                 (charge_id, expense_id))
 
 
 def fuel_preview(conn, v, expense_id=None):
@@ -838,6 +881,27 @@ def delete_label(conn, field, label):
 
 def delete_vendor(conn, vendor):
     conn.execute("DELETE FROM garagebooks.learned_vendor WHERE vendor = %s", (vendor,))
+
+
+def vendor_aliases(conn):
+    """Every name and the one it stands for, built-in and the owner's (the owner's wins an alias both have):
+    [{alias, vendor, builtin}], by the vendor."""
+    return conn.execute(
+        "SELECT * FROM (SELECT alias, vendor, false AS builtin FROM garagebooks.vendor_alias UNION ALL "
+        "SELECT alias, vendor, true FROM garagebooks.vendor_alias_builtin b "
+        "WHERE NOT EXISTS (SELECT 1 FROM garagebooks.vendor_alias a WHERE a.alias = b.alias)) names "
+        "ORDER BY lower(vendor), alias").fetchall()
+
+
+def save_vendor_alias(conn, alias, vendor):
+    """The owner's name for `alias` (it wins over a built-in one)."""
+    conn.execute("INSERT INTO garagebooks.vendor_alias (alias, vendor) VALUES (%s, %s) "
+                 "ON CONFLICT (alias) DO UPDATE SET vendor = EXCLUDED.vendor", (alias, vendor))
+
+
+def delete_vendor_alias(conn, alias):
+    """Remove one of the owner's names (a built-in one is not theirs to remove; it comes back if it was replaced)."""
+    conn.execute("DELETE FROM garagebooks.vendor_alias WHERE alias = %s", (alias,))
 
 
 DUPLICATE_WINDOW_DAYS = 14
@@ -1039,6 +1103,67 @@ def skip_imports(conn, car_id, urls):
                      (car_id, url))
 
 
+MAX_READ_REF = 4000       # what garagebooks.import_read.ref allows
+MAX_READ_TEXT = 1_000_000
+
+
+def remembered_read(conn, ref, version, size):
+    """What the import read of this file or email before: {text, email}, or None when it never has, read it with an
+    older method (`version`), or the file's size has changed since (an unknown size, None, matches any). An email's `received` is a datetime again."""
+    row = conn.execute("SELECT text, email FROM garagebooks.import_read WHERE ref = %s AND version = %s "
+                       "AND (%s::bigint IS NULL OR size IS NULL OR size = %s)", (ref, version, size, size)).fetchone()
+    if row is None:
+        return None
+    email = row["email"]
+    if email is not None and email.get("received"):
+        email = {**email, "received": datetime.fromisoformat(email["received"])}
+    return {"text": row["text"], "email": email}
+
+
+def remember_read(conn, ref, version, size, text, email=None):
+    """Keep what was read of a file or email, replacing an older reading of it. Nothing is kept when no text was read
+    (OCR may not be installed yet), or the file is too big a text for the table."""
+    if not text.strip() or len(text) > MAX_READ_TEXT or "\x00" in text or "\x00" in str(email):
+        return
+    kept = None if email is None else {**email, "received": email["received"].isoformat() if email.get("received") else None}
+    conn.execute("INSERT INTO garagebooks.import_read (ref, version, size, text, email) VALUES (%s, %s, %s, %s, %s) "
+                 "ON CONFLICT (ref) DO UPDATE SET version = EXCLUDED.version, size = EXCLUDED.size, "
+                 "text = EXCLUDED.text, email = EXCLUDED.email, read_at = now()",
+                 (ref, version, size, text, None if kept is None else Jsonb(kept)))
+
+
+def file_digest(pdf):
+    """The hash a PDF is known by: SHA-384, as hex."""
+    return hashlib.sha384(pdf).hexdigest()
+
+
+def record_file_hash(conn, ref, sha384):
+    """Note the hash of the PDF at `ref`. A file whose bytes have changed since forgets the expense it was linked to."""
+    if not ref or len(ref) > MAX_READ_REF:
+        return
+    conn.execute("INSERT INTO garagebooks.file_hash (ref, sha384) VALUES (%s, %s) ON CONFLICT (ref) DO UPDATE SET "
+                 "expense_id = CASE WHEN file_hash.sha384 = EXCLUDED.sha384 THEN file_hash.expense_id END, "
+                 "sha384 = EXCLUDED.sha384, read_at = now()", (ref, sha384))
+
+
+def file_hash(conn, ref):
+    row = conn.execute("SELECT sha384 FROM garagebooks.file_hash WHERE ref = %s", (ref,)).fetchone()
+    return row["sha384"] if row else None
+
+
+def link_file_hash(conn, ref, expense_id):
+    """The PDF at `ref` now belongs to this expense (a file never read has no hash to link: nothing happens)."""
+    conn.execute("UPDATE garagebooks.file_hash SET expense_id = %s WHERE ref = %s", (expense_id, ref))
+
+
+def expense_with_file(conn, car_id, sha384, ref):
+    """The car's expense that an identical PDF (same bytes) went to, other than the file at `ref` itself: its row, or None."""
+    return conn.execute(
+        f"{_SELECT} WHERE e.id = (SELECT h.expense_id FROM garagebooks.file_hash h "
+        "JOIN garagebooks.expense x ON x.id = h.expense_id WHERE h.sha384 = %s AND h.ref <> %s AND x.car_id = %s "
+        "ORDER BY h.read_at LIMIT 1)", (sha384, ref, car_id)).fetchone()
+
+
 def clear_skipped_imports(conn, car_id):
     conn.execute("DELETE FROM garagebooks.import_skip WHERE car_id = %s", (car_id,))
 
@@ -1142,6 +1267,11 @@ def clear_car_mail_folder(conn, car_id):
 def note_mail_waiting(conn, car_id, waiting, newest_at):
     conn.execute("UPDATE garagebooks.car_mail_folder SET waiting = %s, newest_at = %s, checked_at = now() "
                  "WHERE car_id = %s", (waiting, newest_at, car_id))
+
+
+def found_invoice(conn, found_id):
+    """A new invoice a scheduled scan found (invoicewatch), or None."""
+    return conn.execute("SELECT * FROM garagebooks.found_invoice WHERE id = %s", (found_id,)).fetchone()
 
 
 def record_mail_import(conn, car_id, ref, expense_id):

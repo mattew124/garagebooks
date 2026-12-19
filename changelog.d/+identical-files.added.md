@@ -1,0 +1,1 @@
+Importing recognises a PDF by its content (a SHA-384 hash): a file whose bytes match one already imported, attached or uploaded for the car (from OneDrive, the mailbox, the invoice folder or the Add form, under any name) is shown as an identical file with a link to its expense and skipped.

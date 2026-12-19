@@ -1,0 +1,1 @@
+Settings, Scheduled jobs has a button that moves saved fill-ups to their petrol station's own point, 25 at a time. On a fuel receipt Gemini is also asked for the odometer (handwritten ones too) and the station's street address, and a station's suburb is kept out of its vendor name so fill-ups group by station.

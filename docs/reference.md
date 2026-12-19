@@ -42,7 +42,10 @@ The app asks OpenStreetMap's public search (`nominatim.openstreetmap.org`) where
 fuel receipt is chosen on the Add page (only the station's street, suburb, state and postcode as read from the
 receipt's heading are sent, at most four tries; an answer is only used when it is on the street asked for), and when
 an expense with a **Location** is saved, or a Tesla charging session is brought in (only that place or address text is
-sent, once for each place, kept until the app restarts). Never faster than one request a second. OpenStreetMap sees
+sent, once for each place, kept until the app restarts). For a fuel expense the station's name (its vendor) goes with
+the street too, without the building number, and only an OpenStreetMap petrol station on that street is used as the
+point: the street's own point can be a kilometre from the pumps. When the address isn't found on the Add page, the
+station is searched for in the same way. Never faster than one request a second. OpenStreetMap sees
 the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
@@ -94,7 +97,7 @@ running costs after tax per car and income year (what the dashboard's after-tax 
 
 ## Logs
 
-`docker logs` shows gunicorn's request lines plus the app's own events. `LOG_LEVEL` (`debug`, `info` the default, `warning`, `error`; set in `.env`, restart to change) sets both. `info` records startup, the update check's result, schema changes, expenses saved, updated or deleted, OneDrive sign-in and upload results, and anything the invoice folder on the server refuses (a missing folder, no permission). `debug` adds detail such as retries and, for Tesla, one line per call to Tesla (method, path, status, size and Tesla's short reason for a refusal). Tokens, secrets, vendors, notes and amounts are never logged, except that file names, which can contain a vendor, appear at `debug`.
+`docker logs` shows gunicorn's request lines plus the app's own events. `LOG_LEVEL` (`debug`, `info` the default, `warning`, `error`; set in `.env`, restart to change) sets both. `info` records startup, the update check's result, schema changes, expenses saved, updated or deleted, OneDrive sign-in and upload results, and anything the invoice folder on the server refuses (a missing folder, no permission). `debug` adds detail such as retries and, for Tesla, one line per call to Tesla (method, path, status, size and Tesla's short reason for a refusal). Tokens, secrets, vendors, notes and amounts are never logged, except that file names, which can contain a vendor, appear at `debug`. At `debug` the app also keeps each document it reads (a receipt or invoice you upload, an import scan) in memory, in `/dev/shm/garagebooks-debug/` inside the container, named by its hash, newest 20 only, so a read that found nothing can be reproduced: the log line for the read ends `kept=<path>`. A photo is kept twice, as taken (`prefill original kept=<path>`, with its own extension) and as the PDF made from it after the page was cropped and straightened, so a crop that went wrong can be reproduced. `docker cp` can't read from memory, so copy a file out with `docker exec <container> cat <path> > <file>`. It is never written to disk and is lost when the container restarts, but it is the document itself, so turn `debug` off again when you've finished.
 
 ## Change history
 
@@ -138,6 +141,26 @@ logged, shown back or put in an error; it is stored unencrypted in the `garagebo
 backup holds it. An ntfy access token, if you set one, is kept encrypted with
 `GARAGEBOOKS_ENCRYPTION_KEY`. Sending is by the `notifications` scheduled job, every 15 minutes. See
 [Notifications](notifications.md).
+
+## Encryption of saved secrets
+
+The sign-ins and keys the app saves (OneDrive and the mailbox, Tesla, the AI key, an ntfy token and the claims
+session) are encrypted by the app before they reach the database, with `GARAGEBOOKS_ENCRYPTION_KEY`:
+
+- **Cipher:** AES-256-GCM, an authenticated mode, so a value that is changed or copied from another place fails to
+  open instead of decrypting to something else. Each value has its own random 96-bit nonce and a 128-bit tag.
+- **Key:** the AES key is derived from `GARAGEBOOKS_ENCRYPTION_KEY` (256 random bits) with HKDF using SHA-384, so
+  the key you give is never used directly.
+- **Why not XTS:** XTS has no authentication and is meant for whole disks or volumes (sector by sector). For
+  values the app saves, an authenticated mode is the right one. Encrypting the volume under the database or the
+  invoice folder is a separate layer, done by the host.
+- **Older values:** up to version 0.7 the values were Fernet (AES-128-CBC with HMAC-SHA-256). They are still read,
+  and the app saves each one again in the current format when it starts (the log says how many).
+
+These are the algorithms the Australian Government Information Security Manual (ISM) lists, but using them is not
+an assessment against it: key management (keeping the key out of backups, rotating it) is yours. The sign-in
+steps of Microsoft and Tesla fix their own use of SHA-256 (PKCE) and the connector's token identifier is an RFC 7638
+thumbprint; those are protocol requirements, not storage.
 
 ## CSRF protection
 

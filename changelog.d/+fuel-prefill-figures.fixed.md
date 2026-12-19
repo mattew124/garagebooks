@@ -1,0 +1,1 @@
+The Add page works out whichever of the amount, litres and price per litre a fuel receipt leaves out from the other two, and Gemini is asked for the fuel type (one from your list) when the receipt's text doesn't name it. A lone litres or price figure read by Gemini is no longer thrown away for want of a partner.

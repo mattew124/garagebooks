@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 
-from garagebooks import invoices, notices
+from garagebooks import db, invoices, notices
 from garagebooks.onedrive import GRAPH
 from tests.test_app import ORIGIN, rows
 from tests.test_onedrive import (CLIENT_ID, FakeMicrosoft, account, an_hour_passes, app_for,  # noqa: F401  (fixtures)
@@ -299,6 +299,16 @@ def test_attachment_row_reads_the_pdf(mailbox, admin):
     assert 'name="rename_0"' not in row, "an email's attachment isn't renamed in place"
 
 
+def test_an_emailed_pdf_and_its_email_are_read_once(mailbox, monkeypatch):
+    seen = []
+    real = invoices.extract_text
+    monkeypatch.setattr(invoices, "extract_text", lambda pdf: seen.append(1) or real(pdf))
+    f = scan(mailbox)["files"][0]
+    first = read_row(mailbox, 0, f)
+    assert read_row(mailbox, 0, f) == first
+    assert len(seen) == 1
+
+
 def test_refund_email_without_attachment_is_a_negative_amount(mailbox, admin):
     f = scan(mailbox)["files"][1]
     row = read_row(mailbox, 1, f)
@@ -557,3 +567,18 @@ def test_an_email_attaches_to_a_saved_expense(mailbox, admin, invoice):
         assert e["invoice_url"] == invoice
         assert [(d["expense_id"], d["invoice_url"]) for d in documents] == [(existing, f["url"])]
     assert f["id"] not in [x["id"] for x in scan(mailbox)["files"]], "not offered again"
+
+
+def test_the_copy_of_an_emailed_pdf_is_recognised_by_its_bytes(mailbox, ms, admin):
+    """The PDF copied into OneDrive is the email's PDF: found by its bytes, even if its link weren't known."""
+    q = start_sign_in(mailbox, ms)
+    assert mailbox.get(f"/microsoft/callback?code=AUTH-CODE&state={q['state']}").status_code == 303
+    choose_folder(mailbox)
+    f = scan(mailbox)["files"][0]
+    read_row(mailbox, 0, f)
+    confirm(mailbox, admin, [(f, {"date": "2026-10-24", "category_id": cat(admin, "Tyres"),
+                                  "vendor": "Example Tyres", "amount": "1234.50"})])
+    (e,) = rows(admin)
+    assert admin.execute("SELECT count(*) AS n FROM garagebooks.file_hash WHERE expense_id = %s", (e["id"],)).fetchone()["n"] == 2
+    found = db.expense_with_file(admin, 1, db.file_digest(TYRES_PDF), "https://onedrive.live.com/?id=ANOTHERLINK")
+    assert found is not None and found["id"] == e["id"], "any other link to those bytes is that expense's file"

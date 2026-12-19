@@ -10,7 +10,7 @@ import time
 
 
 def sha12(data):
-    return hashlib.sha256(data).hexdigest()[:12]
+    return hashlib.sha384(data).hexdigest()[:12]
 
 
 def quote(name):

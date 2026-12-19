@@ -286,7 +286,7 @@ def test_the_claims_key_group_is_the_key_files_own(tmp_path):
 
 
 def test_the_stand_in_gets_a_fresh_key_pair_on_each_start_and_only_the_public_half():
-    assert "openssl genpkey -algorithm ed25519" in SCRIPT and "openssl pkey" in SCRIPT and "-pubout" in SCRIPT
+    assert "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384" in SCRIPT and "openssl pkey" in SCRIPT and "-pubout" in SCRIPT
     start = SCRIPT[SCRIPT.index("\nstart() {"):]
     assert start.index("claims_keys") < start.index("compose up")
 

@@ -1,6 +1,8 @@
 FROM python:3.15-slim
 
 # Debian security fixes that landed after the base image was built (a scanner gates releases on these).
+# DEBIAN_REFRESH is the build's date: it changes daily, so a cached copy of this layer is never older than a day.
+ARG DEBIAN_REFRESH=
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*

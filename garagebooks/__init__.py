@@ -59,6 +59,8 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
     wiring.setup_onedrive(ctx, onedrive_transport)
     wiring.setup_tesla(ctx, tesla_transport)
     wiring.setup_llm(ctx, llm_transport)
+    if real_start:                # a test handing in its own connection has nothing saved to move
+        wiring.upgrade_secrets(ctx)
     wiring.setup_local_folder(ctx)
     wiring.setup_services(ctx, release_fetch, icon_fetch)
     base_path = os.environ.get("BASE_PATH", "")

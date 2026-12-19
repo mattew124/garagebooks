@@ -1521,7 +1521,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(NULLIF(btrim(e.vendor), ''), 'Unknown') AS \"Vendor\", SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) AS \"Fuel cost\"\nFROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id LEFT JOIN garagebooks.expense_after_tax('$tz') t ON t.expense_id = e.id\nWHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at)\nGROUP BY 1 HAVING SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) > 0 ORDER BY 2 DESC",
+          "rawSql": "SELECT COALESCE(garagebooks.vendor_group(e.vendor), 'Unknown') AS \"Vendor\", SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) AS \"Fuel cost\"\nFROM garagebooks.expense e JOIN garagebooks.category c ON c.id = e.category_id LEFT JOIN garagebooks.expense_after_tax('$tz') t ON t.expense_id = e.id\nWHERE e.car_id = $car_id AND (e.litres IS NOT NULL OR c.has_litres) AND $__timeFilter(e.occurred_at)\nGROUP BY 1 HAVING SUM(CASE WHEN '$cost_basis' = 'After tax' THEN COALESCE(t.effective_cost, e.amount) ELSE e.amount END) > 0 ORDER BY 2 DESC",
           "refId": "A"
         }
       ]

@@ -21,7 +21,7 @@ CLAIMS_CONNECTOR_KEY_FILE=/run/secrets/claims-connector.key
 | Setting | Meaning |
 | --- | --- |
 | `CLAIMS_CONNECTOR_URL` | The connector's address, without `/v1`. `http://` or `https://`. |
-| `CLAIMS_CONNECTOR_KEY_FILE` | A file holding an Ed25519 private key (PEM, PKCS#8). With it, every request carries a fresh signed token (see [Authorising requests](#authorising-requests)). Read at each request, so the key can be rotated without a restart. |
+| `CLAIMS_CONNECTOR_KEY_FILE` | A file holding a P-384 private key (PEM, PKCS#8; an Ed25519 key is still accepted while keys are rotated). With it, every request carries a fresh signed token (see [Authorising requests](#authorising-requests)). Read at each request, so the key can be rotated without a restart. |
 | `CLAIMS_CONNECTOR_TOKEN` | **Deprecated.** A shared bearer token, sent as it is. Used only when `CLAIMS_CONNECTOR_KEY_FILE` is not set. |
 | `CLAIMS_CONNECTOR_TOKEN_FILE` | **Deprecated.** A file holding that shared token, read at each request. Used instead of `CLAIMS_CONNECTOR_TOKEN` when both are set, and only when `CLAIMS_CONNECTOR_KEY_FILE` is not set. |
 
@@ -29,7 +29,7 @@ Make the key pair once, keep the private key where only GarageBooks can read it,
 public key:
 
 ```
-openssl genpkey -algorithm ed25519 -out claims-connector.key
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out claims-connector.key
 openssl pkey -in claims-connector.key -pubout -out claims-connector.pub
 ```
 
@@ -69,16 +69,19 @@ with `/v1`. A connector answers 401 for a token it doesn't accept.
 The token is a signed JSON Web Token ([RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)), made fresh for
 every request. A connector that implements this holds only public keys.
 
-**Keys.** Each caller has an Ed25519 key pair ([RFC 8037](https://www.rfc-editor.org/rfc/rfc8037)). The private
-key is a PEM file in PKCS#8 form (`-----BEGIN PRIVATE KEY-----`, what `openssl genpkey -algorithm ed25519`
-writes). The public key is a PEM file in SubjectPublicKeyInfo form (`-----BEGIN PUBLIC KEY-----`, what
+**Keys.** Each caller has a P-384 key pair (ECDSA with SHA-384, [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518) `ES384`, an
+algorithm the Australian Government's ISM approves). The private key is a PEM file in PKCS#8 form
+(`-----BEGIN PRIVATE KEY-----`, what `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384` writes). Other curves
+are refused. An Ed25519 key pair ([RFC 8037](https://www.rfc-editor.org/rfc/rfc8037), `EdDSA`) still works, so keys can be
+replaced one caller at a time; retire it by deleting its public key from the connector. The public key is a PEM file in SubjectPublicKeyInfo form (`-----BEGIN PUBLIC KEY-----`, what
 `openssl pkey -pubout` writes). A connector is given one public key for each caller it serves.
 
-**Header.** `{"alg": "EdDSA", "typ": "JWT", "kid": "<thumbprint>"}`. The `kid` is the
+**Header.** `{"alg": "ES384", "typ": "JWT", "kid": "<thumbprint>"}` (`EdDSA` for an Ed25519 key). The `kid` is the
 [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) JWK thumbprint of the public key, so each side works it out
-from its key and nothing has to be configured to match: the unpadded base64url encoding of the SHA-256 of
-exactly `{"crv":"Ed25519","kty":"OKP","x":"<x>"}`, where `<x>` is the unpadded base64url encoding of the
-key's 32 raw bytes.
+from its key and nothing has to be configured to match: the unpadded base64url encoding of the SHA-384 of
+exactly `{"crv":"P-384","kty":"EC","x":"<x>","y":"<y>"}`, where `<x>` and `<y>` are the unpadded base64url
+encodings of the point's two 48-byte coordinates. (For an Ed25519 key it is the SHA-256 of
+`{"crv":"Ed25519","kty":"OKP","x":"<x>"}`, `<x>` being the key's 32 raw bytes.)
 
 **Claims.**
 
@@ -93,7 +96,7 @@ key's 32 raw bytes.
 **What a connector checks.** It refuses the request (401) unless all of these hold
 ([RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) lists the pitfalls):
 
-- the `alg` is exactly `EdDSA` (never `none`, never anything the token itself asks for), and the `kid` is one
+- the `alg` is exactly `ES384` for a P-384 key (`EdDSA` for an Ed25519 one; never `none`, never anything the token itself asks for), and the `kid` is one
   of its keys, so it uses that key and no other;
 - the signature is valid, `iss` and `aud` are the values above, and `exp`, `iat` and `jti` are present;
 - the token isn't expired (allow about 30 seconds for clocks that differ), `iat` isn't more than about 30
@@ -153,8 +156,17 @@ Answers 200 with whether the connector is up and signed in to the provider:
 
 ```json
 {"ok": true, "provider": "Example Salary Packaging", "session_saved": true,
+ "session_valid": true, "session_checked_at": "2026-12-17T20:00:00+00:00",
  "signin": {"state": "idle"}}
 ```
+
+`session_valid` and `session_checked_at` are optional: a connector that checks, about once a day, that the provider
+still accepts its saved session says so here (`session_valid` is `false` for a session that was refused, and
+`null` before the first check). The page then shows "Not signed in" and the sign-in card before a claim fails.
+A connector without them is treated as before: a saved session counts as signed in.
+
+A connector may also give `session_expires`, when the provider's login ends (an ISO-8601 UTC time, or `null`),
+which the page shows as "The saved sign-in lasts until ...".
 
 `signin.state` is one of `idle`, `starting`, `code_needed`, `checking`, `signed_in` or `failed`, with an
 optional `message` (what to enter) and `error` (why it failed).
@@ -303,17 +315,33 @@ A provider that asks for a code (a text message, say) needs a person. The app dr
 3. When `signin.state` is `code_needed`, the page shows `signin.message` and a box for the code.
    `POST /v1/signin/code` with `{"code": "123456"}` answers `{"ok": true, "state": "checking"}`, and the
    app keeps polling.
-   The sign-in card asks how the provider should send the code (**SMS** or **Email**) and, for email, a word to look for in the sender or subject (default `smartsalary`). Both are remembered, and the choice goes to the connector in the sign-in request:
+   The sign-in card asks how the provider should send the code (**SMS** or **Email**) and, for email, a word to look for in the sender or subject (default `smart`). Both are remembered, and the choice goes to the connector in the sign-in request:
    `POST /v1/signin` with `{"channel": "sms"}` or `{"channel": "email"}` (a connector that ignores `channel` sends
    SMS). The state may also carry `since`, the UTC time the connector asked for the code. When the choice is email
    and the [mailbox](mailbox.md) is connected, each poll (every 2 seconds) also makes one small
    call for the Inbox's emails received since `since`, with a short preview of each and no attachments. The first
-   whose sender or subject mentions the chosen word (default `smartsalary`; spaces and case ignored, the match is
+   whose sender or subject mentions the chosen word (default `smart`; spaces and case ignored, the match is
    loose on purpose) and whose text has exactly one six-digit number (an email is opened in full only when its preview
    holds none) has that number sent as above, once per email, so the code goes on within one poll of arriving. The
    mailbox is only read, only its Inbox, and only while a code is wanted; a failure reading it is logged and the
    box for the code stays.
 4. `signed_in` carries on to the claim. `failed` shows `signin.error`.
+
+### `GET /v1/session` and `PUT /v1/session` (optional)
+
+So a connector that loses its saved sign-in (a restart, a rebuilt container) needn't ask for another emailed code,
+GarageBooks keeps a copy, encrypted, and gives it back. A connector that has no saved session, or doesn't support
+this, simply answers 404 and nothing else changes.
+
+`GET /v1/session` answers `{"ok": true, "session": "<opaque string>"}`, or 409 with `"needs": "signin"` when none is
+saved. It doesn't contact the provider. `PUT /v1/session` with `{"session": "<the string from GET>"}` installs it and
+answers `{"ok": true}`; it answers 400 when the string is not a saved session or a sign-in is in progress.
+
+The session is as sensitive as the provider password: it can act as you. GarageBooks encrypts the copy it keeps
+(see [Encryption of saved secrets](reference.md#encryption-of-saved-secrets)) and never logs it or shows it. The
+hourly `claims_session` job saves it when it changed, and puts it back only when `/v1/health` says the connector has
+none saved (`session_saved` is `false`), never over one the connector holds: a connector several GarageBooks
+installations share keeps the one it has. Rotating the encryption key makes the kept copy unreadable; sign in again.
 
 ### An example exchange
 
