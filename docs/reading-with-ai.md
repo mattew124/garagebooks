@@ -20,11 +20,12 @@ can ask an LLM for just those fields. It is off unless you turn it on, and today
 
 Importing from storage or Outlook doesn't use it yet.
 
-## A photo the text can't be read from
+## Sending the photo too
 
-A small or blurred photo, such as one from an older phone, can leave OCR with nothing to read. Tick **Also send a photo
-when its text can't be read** and, for a photo whose amount the rules and the text both missed, GarageBooks sends the
-photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPEG) and asks for the blank fields.
+OCR rarely reads everything on a photo: a small or blurred one can leave it nothing, and even a clear one misses the fuel
+type or a handwritten odometer. Tick **Also send the photo** and, whenever a photo you add leaves a field blank,
+GarageBooks sends the photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPEG) and asks for
+the blank fields.
 
 - **Off by default.** A picture can't have card or account numbers taken out of it the way text can, so this is your
   choice to make.
@@ -33,7 +34,7 @@ photo itself to Gemini (shrunk to 1600 px on its longest side, upright, as a JPE
 - **Checked as far as a photo allows.** The printed-figure check needs text, so it is skipped; the other checks
   (litres times price must equal the amount, a date not in the future, a category of yours) still apply, and every
   field it fills is outlined for you to check.
-- **A photo is never sent** when the rules read the amount, or for a PDF.
+- **A photo is never sent** when every field is read (a fuel receipt always lacks an odometer unless it printed one), or for a PDF.
 
 ## Turning it on
 

@@ -33,8 +33,8 @@
     {% if ai.errors.llm_model %}<span class="error">{{ ai.errors.llm_model }}</span>{% endif %}
     <small>{{ ai.default_model }} is a small, fast Flash model that suits the free tier. Press Test to see the ones your key can use.</small></label>
   <label class="check" for="llm-image"><input id="llm-image" type="checkbox" name="llm_image" value="1" {{ 'checked' if ai.image }}>
-    <span>Also send a photo when its text can't be read</span></label>
-  <small>Only for a photo whose amount the rules and text reading both missed, once per photo. A picture can't have
+    <span>Also send the photo</span></label>
+  <small>Whenever a photo you add leaves a field blank (OCR rarely reads everything), once per photo. A picture can't have
     card or account numbers taken out of it, so only tick this if you accept that.</small>
   <label>Most requests a day
     <input name="llm_daily_limit" type="number" min="1" max="1000" value="{{ ai.daily_limit }}">
