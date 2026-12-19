@@ -20,17 +20,23 @@ FUEL = {"amount": "95.80", "date": "2026-12-02", "vendor": "Example Fuel", "cate
         "litres": "48.02", "unit_price": "1.995", "time": "08:17"}
 
 
+def clear_ai_state(admin):
+    admin.execute("UPDATE garagebooks.setting SET llm_provider = NULL, llm_model = NULL, llm_api_key = NULL, "
+                  "llm_image = false, llm_daily_limit = 20")
+    admin.execute("DELETE FROM garagebooks.llm_use")
+
+
 @pytest.fixture(autouse=True)
 def reset(admin):
-    """The setting row, the day's count and what is remembered are shared: leave none of it for the next test."""
+    """The setting row, the day's count and what is remembered are shared: start every test clean (another test file
+    on the same worker may have left a count behind, which stops the asking) and leave none of it for the next."""
     llm.PAUSED.clear()
     llm.PHOTO_ANSWERS.clear()
+    clear_ai_state(admin)
     try:
         yield
     finally:
-        admin.execute("UPDATE garagebooks.setting SET llm_provider = NULL, llm_model = NULL, llm_api_key = NULL, "
-                      "llm_image = false, llm_daily_limit = 20")
-        admin.execute("DELETE FROM garagebooks.llm_use")
+        clear_ai_state(admin)
 
 
 def read_photo(client, monkeypatch, size=(60, 40), text="", name="IMG_0001.jpg", fmt="JPEG"):
@@ -63,16 +69,23 @@ def test_an_unreadable_photo_is_sent_to_gemini_when_ticked_and_its_answer_filled
     assert API_KEY not in json.dumps(call["url"])
 
 
-@pytest.mark.parametrize(("ticked", "text", "why"), [
-    pytest.param(False, "", "the photo option is off", id="option-off"),
-    pytest.param(True, "Example Fuel\nTOTAL $95.80\n", "the text already gave the amount", id="text-was-enough"),
-])
-def test_the_photo_is_not_sent_unless_needed_and_allowed(web, monkeypatch, ticked, text, why):
+def test_the_photo_is_not_sent_while_the_option_is_off(web, monkeypatch):
     client, fake = web
-    turn_on(client, **({"llm_image": "1"} if ticked else {}))
+    turn_on(client)
     fake.answer = FUEL
-    read_photo(client, monkeypatch, text=text)
-    assert not [c for c in generate_calls(fake) if "inline_data" in json.dumps(c["body"])], why
+    read_photo(client, monkeypatch, text="")
+    assert not [c for c in generate_calls(fake) if "inline_data" in json.dumps(c["body"])]
+
+
+def test_the_photo_is_sent_whenever_a_field_is_still_blank_even_if_the_text_gave_the_amount(web, monkeypatch):
+    """OCR rarely gets everything (the fuel type, a handwritten odometer): with the option ticked the photo goes too."""
+    client, fake = web
+    turn_on(client, llm_image="1")
+    fake.answer = {"fuel_grade": "Premium 95", "odometer_km": "104006"}
+    got = read_photo(client, monkeypatch, text="Example Fuel\nTOTAL $95.80\n")
+    (call,) = generate_calls(fake)
+    assert sent_image(call)["mime_type"] == "image/jpeg"
+    assert got["amount"] == "95.80" and got["odometer_km"] == "104006" and got["fuel_type_id"] is not None
 
 
 def test_a_pdf_is_never_sent_as_an_image(web, monkeypatch):

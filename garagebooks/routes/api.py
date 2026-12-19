@@ -184,14 +184,14 @@ _AI_FUEL = ("time", "litres", "unit_price")
 
 def ask_ai(ctx, text, guess, categories, photo=None, fuel_types=()):
     """Fill what the rules left blank in `guess` from the LLM set up in Settings, believing only what llm.checked
-    does. `photo` is the upload as taken, when it is a photo: it is sent only when Settings allows it and the text
-    couldn't give the amount, because a photo is the costly, private way to ask. Every request counts against the
-    daily limit. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
+    does. `photo` is the upload as taken, when it is a photo: it is sent whenever Settings allows it and any field is
+    still blank, because OCR rarely reads everything (the fuel type, a handwritten odometer). Every request counts
+    against the daily limit. -> {"fields": the form's names of what it filled, "by": its name, "note": why it couldn't, or None}."""
     done = {"fields": [], "by": None, "note": None}
     with ctx.connect() as conn:
         settings = db.get_llm(conn)
         reader = llm.reader(settings, ctx.secret_box, ctx.llm_transport)
-    use_photo = bool(photo) and settings["image"] and guess["amount"] is None
+    use_photo = bool(photo) and settings["image"]
     fuel_names = {c["name"] for c in categories if c["has_litres"]}
     wanted = [f for f in _AI_ALWAYS if guess[f] is None]
     fuel = guess["category"] is None or guess["category"] in fuel_names
