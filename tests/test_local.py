@@ -667,7 +667,9 @@ NAVIGATE = {"Sec-Fetch-Dest": "document"}
 def test_clicking_a_stored_invoice_opens_the_apps_viewer_and_the_viewer_gets_the_file(client, admin):
     row = saved(client, admin)
     page = client.get(f"/invoice/{row['id']}", headers=NAVIGATE)
-    assert page.mimetype == "text/html" and "261107 Tyres - Tyre Shop.pdf" in page.data.decode()
+    assert page.mimetype == "text/html"
+    heading = re.search(r'<h1 class="card-title">(.*?)</h1>', page.data.decode(), re.S).group(1)
+    assert f"{row['vendor'] or row['category']} · ${row['amount']:,.2f}" in heading        # as the expense page titles it
     assert f'data-src="/invoice/{row["id"]}?raw=1"' in page.data.decode()
     raw = client.get(f"/invoice/{row['id']}?raw=1", headers=NAVIGATE)
     assert raw.mimetype == "application/pdf" and raw.data == PDF

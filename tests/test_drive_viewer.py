@@ -157,3 +157,36 @@ def test_the_viewer_serves_its_own_scripts_under_the_csp(drive_client, admin):
         resp = drive_client.get(src)
         assert resp.status_code == 200 and resp.mimetype in ("text/javascript", "application/javascript"), src
     assert "script-src 'self'" in drive_client.get("/").headers["Content-Security-Policy"]
+
+
+def heading(resp):
+    return re.search(r'<h1 class="card-title">(.*?)</h1>', resp.data.decode(), re.S).group(1)
+
+
+def test_the_viewer_is_titled_as_the_expense_is_not_just_invoice(drive_client, admin):
+    eid = drive_expense(admin)
+    resp = drive_client.get(f"/invoice/{eid}", headers=NAVIGATE)
+    assert "Example Tyres Pty Ltd · $1,200.00" in heading(resp) and "07 Nov 2026" in heading(resp)
+    assert "<title>Example Tyres Pty Ltd · $1,200.00" in resp.data.decode()
+
+
+def test_an_attached_document_is_titled_by_its_expense_and_its_own_name(drive_client, admin):
+    eid = drive_expense(admin)
+    doc = admin.execute("INSERT INTO garagebooks.expense_document (expense_id, name, invoice_url) "
+                        "VALUES (%s, 'Quote.pdf', %s) RETURNING id", (eid, ONEDRIVE_URL)).fetchone()["id"]
+    text = heading(drive_client.get(f"/document/{doc}", headers=NAVIGATE))
+    assert "Example Tyres Pty Ltd · $1,200.00" in text and "Quote.pdf" in text
+
+
+def test_the_viewer_preloads_pdfjs_and_the_page_zoom_has_its_readout(drive_client, admin):
+    html = drive_client.get(f"/invoice/{drive_expense(admin)}", headers=NAVIGATE).data.decode()
+    assert 'rel="modulepreload"' in html and 'id="pdf-zoom"' in html
+    for step in ("-1", "1", "0"):
+        assert f'data-zoom="{step}"' in html                    # out, in, fit
+
+
+def test_a_versioned_static_file_is_kept_by_the_browser_for_good(drive_client):
+    """pdf.js is 1.7 MB: its address carries a hash of the file, so a changed file is a new address."""
+    versioned = drive_client.get("/static/pdfjs/pdf.worker.min.mjs?v=abc123")
+    assert versioned.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert drive_client.get("/static/pdfjs/pdf.worker.min.mjs").headers["Cache-Control"] != versioned.headers["Cache-Control"]
