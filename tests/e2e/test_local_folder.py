@@ -153,9 +153,24 @@ def test_local_folder(invoice_folder, page, demo, live_server, phone_font):  # n
             for (let i = 0; i < px.length; i += 4) if (px[i] < 128) return true;      // some dark text
             return false;
         }"""), "the page was drawn blank"
-        before = canvas.bounding_box()["width"]
+        # It opens at the page's actual size or smaller (never blown up to the width of a big screen), says so as a
+        # percentage, and zooms out to 10% and back up.
+        zoom = page.locator("#pdf-zoom")
+        percent = lambda: int(zoom.inner_text().rstrip("%"))        # noqa: E731
+        width = lambda: canvas.bounding_box()["width"]              # noqa: E731
+        opened, opened_at = percent(), width()
+        assert 10 <= opened <= 100 and opened_at <= 830, (opened, opened_at)
+        page.click("[data-zoom='-1']")
+        page.wait_for_function("w => document.querySelector('#pdf-viewer canvas').getBoundingClientRect().width < w", arg=opened_at)
+        assert percent() < opened
+        for _ in range(12):
+            page.click("[data-zoom='-1']")
+        expect(zoom).to_have_text("10%")
+        page.wait_for_function("() => document.querySelector('#pdf-viewer canvas').getBoundingClientRect().width < 100")
         page.click("[data-zoom='1']")
-        page.wait_for_function("w => document.querySelector('#pdf-viewer canvas').getBoundingClientRect().width > w", arg=before)
+        expect(zoom).to_have_text("25%")
+        page.click("[data-zoom='0']")                                # Fit
+        expect(zoom).to_have_text(f"{opened}%")
         expect(page.locator("#pdf-status")).to_be_hidden()
         assert page.get_by_role("link", name="Download").get_attribute("href").endswith("download=1")
         assert not problems, f"the viewer reported errors: {problems}"

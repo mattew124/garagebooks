@@ -379,6 +379,10 @@ def add_request_hooks(ctx):
         resp.headers["Referrer-Policy"] = "same-origin"
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
         resp.headers.setdefault("Cache-Control", "no-store")
+        if request.endpoint == "static" and request.args.get("v"):
+            # The address carries a hash of the file (add_static_versions), so a changed file is a new address: it is
+            # kept for good, which matters for pdf.js (1.7 MB).
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return resp
 
     @app.errorhandler(RequestEntityTooLarge)
