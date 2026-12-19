@@ -4,7 +4,7 @@
 
 **Invoice links** must be `https://` (rendered as a link, so `javascript:`/`data:` are refused). Whoever opens one needs access to it, and it lasts as long as its sharing settings. An uploaded invoice's link is its plain OneDrive address, not a share link: it opens for you, signed in to that Microsoft account, and for nobody else.
 
-An invoice kept in the [invoice folder on the server](local-folder.md) has no link at all. The expense stores the file's path below that folder, and the app serves it at `/invoice/<expense id>`, behind the same forward-auth as every page: shown in the browser's PDF viewer, or saved as a file with `?download=1`. Only PDFs inside the mounted folder are ever served.
+An invoice kept in the [invoice folder on the server](local-folder.md) has no link at all. The expense stores the file's path below that folder, and the app serves it at `/invoice/<expense id>`, behind the same forward-auth as every page: shown in the app's own viewer page (drawn with [pdf.js](https://github.com/mozilla/pdf.js), which is bundled with the app, so no browser PDF setting matters), as the bare PDF with `?raw=1`, or saved as a file with `?download=1`. A client that isn't a browser page load (a script, a PDF reader) is sent the bare PDF. Only PDFs inside the mounted folder are ever served.
 
 ## Version and updates
 

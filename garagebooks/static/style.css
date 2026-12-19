@@ -635,3 +635,10 @@ a.plain-link:hover { text-decoration: underline; }
 /* Notifications: only the chosen format's boxes. */
 form:has(select[name=notify_format] option[value=ntfy]:checked) .json-only,
 form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { display: none; }
+
+/* The invoice viewer (pdf_viewer.html): the pages are canvases drawn by static/pdf-viewer.js. */
+.pdf-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.pdf-bar .card-title { margin: 0; overflow-wrap: anywhere; }
+.pdf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+#pdf-viewer { overflow-x: auto; }
+#pdf-viewer canvas { display: block; margin: 0 auto 1rem; max-width: none; background: #fff; box-shadow: var(--shadow); }

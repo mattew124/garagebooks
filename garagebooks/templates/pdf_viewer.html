@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{# The PDF is drawn here with pdf.js (static/pdf-viewer.js), so it shows whatever the browser's own PDF setting is. #}
+{% block content %}
+<section class="card stack pdf-view">
+  <div class="pdf-bar">
+    <h1 class="card-title">{{ name }}</h1>
+    <div class="pdf-actions">
+      <button type="button" class="secondary" data-zoom="-1" aria-label="Zoom out">−</button>
+      <button type="button" class="secondary" data-zoom="1" aria-label="Zoom in">+</button>
+      <a class="button secondary-link" href="{{ download }}">Download</a>
+      <a href="{{ raw }}">Open in the browser's viewer</a>
+    </div>
+  </div>
+  <p id="pdf-status" role="status">Loading the invoice…</p>
+  <div id="pdf-viewer" data-src="{{ raw }}" data-raw="{{ raw }}" data-lib="{{ url_for('static', filename='pdfjs/pdf.min.mjs') }}"
+       data-worker="{{ url_for('static', filename='pdfjs/pdf.worker.min.mjs') }}"></div>
+  <noscript><p>Scripting is off, so the invoice can't be drawn here. <a href="{{ raw }}">Open the file itself</a>.</p></noscript>
+</section>
+<script type="module" src="{{ url_for('static', filename='pdf-viewer.js') }}"></script>
+{% endblock %}
