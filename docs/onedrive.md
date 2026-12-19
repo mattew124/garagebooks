@@ -82,8 +82,8 @@ the form from what can be read in it, as an uploaded file does. Nothing is copie
 An invoice in OneDrive opens through this app (**PDF** in the list, **Open the invoice** on an expense, **Download**
 on the edit page), not on onedrive.live.com. The app fetches the file with its own saved sign-in and passes it on,
 so it opens on a phone or a network that blocks OneDrive, and on a device that isn't signed in to Microsoft. It
-needs OneDrive to be connected here; if the sign-in has lapsed, the page says so instead. The Invoice column of the Grafana dashboard links the same way (the dashboard is rewritten when the app
-starts with OneDrive set up). A link that isn't a OneDrive file (an email, another site) still opens where it points.
+needs OneDrive to be connected here; if the sign-in has lapsed, the page says so instead. The Invoice column of the Grafana dashboard links the same way while OneDrive is signed in (it reads that from the
+app's settings, so connecting or disconnecting takes effect on the next dashboard load, with nothing rewritten). A link that isn't a OneDrive file (an email, another site) still opens where it points.
 
 ## Limits
 

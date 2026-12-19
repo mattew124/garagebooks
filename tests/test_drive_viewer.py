@@ -77,3 +77,27 @@ def test_an_attached_onedrive_document_opens_through_the_app(drive_client, admin
     assert f'href="/document/{doc}"' in drive_client.get(f"/{eid}").data.decode()
     resp = drive_client.get(f"/document/{doc}")
     assert resp.status_code == 200 and resp.data == PDF
+
+
+# ---- what the dashboard reads: is OneDrive signed in ---------------------------------------------------------------
+
+def signed_in(admin):
+    return admin.execute("SELECT onedrive_signed_in AS v FROM garagebooks.setting WHERE id = 1").fetchone()["v"]
+
+
+def test_the_setting_follows_the_saved_sign_in(drive_client, admin):
+    assert signed_in(admin) is True                       # the fixture signs in
+    admin.execute("UPDATE garagebooks.onedrive_account SET client_id = 'other'")
+    assert signed_in(admin) is True                       # another column changing leaves it
+    admin.execute("UPDATE garagebooks.onedrive_account SET refresh_token = NULL")
+    assert signed_in(admin) is False                      # disconnecting
+    admin.execute("UPDATE garagebooks.onedrive_account SET refresh_token = 'x'")
+    assert signed_in(admin) is True
+
+
+def test_a_sign_in_the_app_has_no_key_for_is_not_offered_to_the_dashboard(drive_client, admin, pg, monkeypatch, tmp_path):
+    from tests.test_claims import make_client
+    assert signed_in(admin) is True
+    monkeypatch.delenv("GARAGEBOOKS_ENCRYPTION_KEY")
+    make_client(pg, monkeypatch, tmp_path / "again", None)   # started again without GARAGEBOOKS_ENCRYPTION_KEY
+    assert signed_in(admin) is False

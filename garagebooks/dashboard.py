@@ -88,23 +88,6 @@ def _without_after_tax(dash):
     dash["panels"] = [p for p in dash["panels"] if p["title"] not in AFTER_TAX_PANELS]
 
 
-# The Invoice column links a stored invoice to the app. With OneDrive set up, a OneDrive file's link goes through the app too
-# (the app fetches it, so Grafana's viewer needn't reach OneDrive); without it, that link is left as the OneDrive address.
-_APP_SERVED = "CASE WHEN e.invoice_path IS NOT NULL THEN"
-_DRIVE_SERVED = ("CASE WHEN e.invoice_path IS NOT NULL OR e.invoice_url LIKE 'https://onedrive.live.com/%' "
-                 "OR e.invoice_url LIKE 'https://onedrive.live.com?%' OR e.invoice_url LIKE 'https://1drv.ms/%' THEN")
-
-
-def _with_drive_invoices(dash):
-    """Link OneDrive invoices through the app, as the lists and expense pages do."""
-    for panel in dash["panels"]:
-        for target in panel.get("targets", []):
-            if _APP_SERVED in target.get("rawSql", ""):
-                target["rawSql"] = target["rawSql"].replace(_APP_SERVED, _DRIVE_SERVED)
-                return
-    raise ValueError("The dashboard's invoice column moved: update dashboard.py.")
-
-
 PACE_PANEL = "Kilometre pace"
 
 
@@ -139,18 +122,15 @@ def _starts_at(dash, start):
         dash["time"] = {"from": start.strftime("%Y-%m-01T00:00:00.000Z"), "to": "now"}
 
 
-def render(tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=True, trips=False,
-           drive=False):
+def render(tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=True, trips=False):
     """`teslamate` is a sources.TeslaMate; None means it is there and usable (the file as shipped).
     `sold` is whether any car has been sold: with none, the Sold panel is left out (it would only ever
     say "not sold"), and it comes back when a sale is recorded. `pace` is whether any lease has an estimated
     km per year: with none, the Kilometre pace panel is left out, and it comes back when one is entered.
     `after_tax` is whether the cost-after-tax panels have anything to show (a tax bracket is chosen and
     some car has a lease). `fuel` and `trips` are whether the Fuel and the Trips and tolls dashboards are written:
-    with neither, the link to them is left out. `drive` is whether OneDrive is set up, so its invoices open through the app."""
+    with neither, the link to them is left out."""
     dash = json.loads(Path(source).read_text())
-    if drive:
-        _with_drive_invoices(dash)
     if not sold:
         _without_sold(dash)
     if not after_tax:
@@ -206,12 +186,11 @@ def _write(directory, filename, dash):
     return True
 
 
-def export(directory, tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=False, trips=False,
-           drive=False):
+def export(directory, tz, base_path, source=SOURCE, start=None, teslamate=None, sold=True, pace=True, after_tax=True, fuel=False, trips=False):
     """Write the dashboards that differ from what's there: the main one, and the Fuel one when `fuel` (a car runs on
     fuel or has a fill-up). A Fuel file already there is left alone when `fuel` goes false: Grafana keeps what it has
     provisioned anyway. True if anything was written."""
-    wrote = _write(directory, FILENAME, render(tz, base_path, source, start, teslamate, sold, pace, after_tax, fuel, trips, drive))
+    wrote = _write(directory, FILENAME, render(tz, base_path, source, start, teslamate, sold, pace, after_tax, fuel, trips))
     if trips:
         wrote = _write(directory, TRIPS_FILENAME, render_trips(tz, base_path, teslamate=teslamate)) or wrote
     if fuel:

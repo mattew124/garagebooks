@@ -1,11 +1,9 @@
 """The app writes its own Grafana dashboard into DASHBOARD_DIR on start, so Grafana can
 provision it from a shared volume: the dashboard always matches the running version."""
 import json
-import pytest
 import logging
 import os
 
-from tests.test_onedrive import KEY
 from tests.test_dev_stack import ROOT
 from garagebooks import create_app, dashboard
 
@@ -53,16 +51,6 @@ def test_app_exports_on_start_when_asked(tmp_path, monkeypatch):
     create_app(connect=lambda: None)
     dash = json.loads((tmp_path / dashboard.FILENAME).read_text())
     assert var(dash, "tz")["query"] == "Australia/Brisbane"
-
-
-@pytest.mark.parametrize("key, through_app", [("", False), (KEY, True)], ids=["onedrive off", "onedrive on"])
-def test_the_app_writes_the_invoice_links_to_match_whether_onedrive_is_set_up(tmp_path, monkeypatch, key, through_app):
-    monkeypatch.delenv("EXPENSES_ENCRYPTION_KEY", raising=False)
-    monkeypatch.setenv("GARAGEBOOKS_ENCRYPTION_KEY", key)
-    monkeypatch.setenv("DASHBOARD_DIR", str(tmp_path))
-    create_app(connect=lambda: None)
-    sql = invoice_sql(json.loads((tmp_path / dashboard.FILENAME).read_text()))
-    assert ("onedrive.live.com" in sql) is through_app
 
 
 def test_app_does_nothing_without_dashboard_dir(tmp_path, monkeypatch):
@@ -143,26 +131,13 @@ def test_the_invoice_column_links_a_stored_invoice_to_the_app():
     sql = next(t["rawSql"] for p in SOURCE["panels"] for t in p.get("targets", []) if '"Invoice"' in t.get("rawSql", ""))
     assert "e.invoice_path IS NOT NULL" in sql and "${app_url:sqlstring}" in sql
     assert "'/invoice/' || e.id" in sql and "ELSE e.invoice_url END" in sql
-
-
-def invoice_sql(dash):
-    return next(t["rawSql"] for p in dash["panels"] for t in p.get("targets", []) if '"Invoice"' in t.get("rawSql", ""))
-
-
-def test_onedrive_invoices_link_through_the_app_only_when_onedrive_is_set_up():
-    """The app fetches a OneDrive invoice itself, so Grafana's viewer needn't reach OneDrive; with OneDrive off the app
-    can't, and the column keeps the OneDrive address."""
-    off, on = invoice_sql(dashboard.render("UTC", "")), invoice_sql(dashboard.render("UTC", "", drive=True))
-    assert "onedrive.live.com" not in off and "1drv.ms" not in off
+    # A OneDrive invoice goes through the app too, when the setting the app keeps says it can (a variable read from the
+    # database, so nothing is rewritten when OneDrive is connected or disconnected).
+    assert "${drive_viewer:sqlstring} = 'true'" in sql
     for host in ("'https://onedrive.live.com/%'", "'https://onedrive.live.com?%'", "'https://1drv.ms/%'"):
-        assert host in on
-    assert "'/invoice/' || e.id" in on and "ELSE e.invoice_url END" in on and "e.invoice_path IS NOT NULL OR" in on
-
-
-def test_the_drive_variant_is_written_and_changes_the_file(tmp_path):
-    assert dashboard.export(tmp_path, "UTC", "") is True
-    assert dashboard.export(tmp_path, "UTC", "", drive=True) is True        # OneDrive switched on: rewritten
-    assert dashboard.export(tmp_path, "UTC", "", drive=True) is False
+        assert host in sql
+    variable = next(v for v in SOURCE["templating"]["list"] if v["name"] == "drive_viewer")
+    assert "garagebooks.setting" in variable["query"] and "onedrive_signed_in" in variable["query"] and variable["hide"] == 2
 
 
 # ---- the Sold panel is there only once a car has been sold ------------------------------------

@@ -53,10 +53,10 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
     ctx.connect = wiring.open_database(app, connect, ctx.tz)
     wiring.start_teslamate(ctx)
     ctx.refresh_dashboard = wiring.make_dashboard_refresher(ctx)
+    ctx.refresh_dashboard()
     # Room for the largest PDF plus the rest of the form.
     app.config["MAX_CONTENT_LENGTH"] = validation.MAX_PDF_BYTES + 1024 * 1024
     wiring.setup_onedrive(ctx, onedrive_transport)
-    ctx.refresh_dashboard()      # after OneDrive is set up: its invoices link differently
     wiring.setup_tesla(ctx, tesla_transport)
     wiring.setup_llm(ctx, llm_transport)
     wiring.setup_local_folder(ctx)
