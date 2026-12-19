@@ -1948,3 +1948,20 @@ CREATE OR REPLACE FUNCTION garagebooks.vendor_group(name text) RETURNS text LANG
                     (SELECT b.vendor FROM garagebooks.vendor_alias_builtin b WHERE b.alias = lower(btrim(name))),
                     NULLIF(btrim(name), ''))
 $$;
+
+-- Invoices in OneDrive open through the app when it can fetch them, which the Grafana dashboard's Invoice column
+-- needs to know (it can't see the encrypted sign-in). setting.onedrive_signed_in is true while OneDrive has a saved
+-- sign-in; a trigger keeps it so whichever code changes the sign-in, and the app clears it at start when it has no
+-- encryption key (a sign-in it can't use).
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS onedrive_signed_in boolean NOT NULL DEFAULT false;
+CREATE OR REPLACE FUNCTION garagebooks.note_onedrive_signed_in() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    UPDATE garagebooks.setting SET onedrive_signed_in = (NEW.refresh_token IS NOT NULL) WHERE id = 1;
+    RETURN NEW;
+END
+$fn$;
+DROP TRIGGER IF EXISTS note_signed_in ON garagebooks.onedrive_account;
+CREATE TRIGGER note_signed_in AFTER INSERT OR UPDATE OF refresh_token ON garagebooks.onedrive_account
+    FOR EACH ROW EXECUTE FUNCTION garagebooks.note_onedrive_signed_in();
+UPDATE garagebooks.setting SET onedrive_signed_in = EXISTS (SELECT 1 FROM garagebooks.onedrive_account
+    WHERE refresh_token IS NOT NULL) WHERE id = 1 AND NOT onedrive_signed_in;

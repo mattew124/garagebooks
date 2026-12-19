@@ -131,6 +131,13 @@ def test_the_invoice_column_links_a_stored_invoice_to_the_app():
     sql = next(t["rawSql"] for p in SOURCE["panels"] for t in p.get("targets", []) if '"Invoice"' in t.get("rawSql", ""))
     assert "e.invoice_path IS NOT NULL" in sql and "${app_url:sqlstring}" in sql
     assert "'/invoice/' || e.id" in sql and "ELSE e.invoice_url END" in sql
+    # A OneDrive invoice goes through the app too, when the setting the app keeps says it can (a variable read from the
+    # database, so nothing is rewritten when OneDrive is connected or disconnected).
+    assert "${drive_viewer:sqlstring} = 'true'" in sql
+    for host in ("'https://onedrive.live.com/%'", "'https://onedrive.live.com?%'", "'https://1drv.ms/%'"):
+        assert host in sql
+    variable = next(v for v in SOURCE["templating"]["list"] if v["name"] == "drive_viewer")
+    assert "garagebooks.setting" in variable["query"] and "onedrive_signed_in" in variable["query"] and variable["hide"] == 2
 
 
 # ---- the Sold panel is there only once a car has been sold ------------------------------------

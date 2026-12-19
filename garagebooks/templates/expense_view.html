@@ -19,7 +19,7 @@
       {% if e.fuel_distance_km is not none %}<br><small>{{ '{:,.0f}'.format(e.fuel_distance_km) }} km since the last fuel-up{% if e.fuel_l_per_100km is not none %} · {{ '{:.1f}'.format(e.fuel_l_per_100km) }} L/100 km{% endif %}</small>{% endif %}</dd>
     {% endif %}
     {% if e.notes %}<dt>Notes</dt><dd>{{ e.notes }}</dd>{% endif %}
-    {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path else e.invoice_url %}
+    {% set inv = url_for('invoice', expense_id=e.id) if e.invoice_path or drive_served(e.invoice_url) else e.invoice_url %}
     <dt>Invoice</dt><dd>{% if inv %}<a href="{{ inv }}" target="_blank" rel="noopener noreferrer">Open the invoice ↗</a>{% else %}none{% endif %}
       {% set span = charge_times.get(e.teslamate_charge_id) or (e.occurred_at, none) %}{% set charge = e.teslamate_charge_id|charge_link(grafana_url, e.teslamate_car_id, span[0], span[1]) %}{% if charge %} · <a href="{{ charge }}" target="_blank" rel="noopener noreferrer">This charge in TeslaMate's Grafana ↗</a>{% endif %}</dd>
   </dl>
@@ -28,7 +28,7 @@
 <section class="card stack" id="documents">
   <h2 class="card-title">Attached documents</h2>
   <ul class="plain">{% for d in documents %}
-    <li><a href="{{ d.invoice_url if d.invoice_url else url_for('document', document_id=d.id) }}" target="_blank" rel="noopener noreferrer">{{ d.name }} ↗</a></li>{% endfor %}
+    <li><a href="{{ d.invoice_url if d.invoice_url and not drive_served(d.invoice_url) else url_for('document', document_id=d.id) }}" target="_blank" rel="noopener noreferrer">{{ d.name }} ↗</a></li>{% endfor %}
   </ul>
 </section>
 {% endif %}

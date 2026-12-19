@@ -1215,6 +1215,13 @@ def onedrive_account(conn, lock=False):
     ).fetchone()
 
 
+def set_onedrive_signed_in(conn, usable):
+    """Tell the dashboard whether OneDrive invoices can open through the app. A trigger follows the saved sign-in; this
+    is for the start, to switch it off when the app has no key to use the sign-in with."""
+    conn.execute("UPDATE garagebooks.setting SET onedrive_signed_in = %s WHERE id = 1 AND onedrive_signed_in IS DISTINCT FROM %s",
+                 (usable, usable))
+
+
 def save_onedrive_account(conn, **fields):
     """Upsert the given columns of the sign-in row."""
     cols = ", ".join(fields)

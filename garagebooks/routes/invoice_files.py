@@ -1,19 +1,24 @@
 """The invoice folder on the server: serving an expense's invoice and its extra documents."""
 
 
+import io
+
 from flask import (abort, redirect, render_template, request,
                    send_file, url_for)
 
-from .. import db, storage
+from .. import db, onedrive, storage
 from .registry import Routes
 from .common import or_404
 from .expenses import list_view, load_or_404
+from .stores import store_for
 
 routes = Routes()
 
 
 def register(app, ctx):
     routes.install(app, ctx)
+    # For the templates: a link to a OneDrive file goes through the app (/invoice/<id>) instead of out to OneDrive.
+    app.jinja_env.globals["drive_served"] = lambda web_url: served_from_drive(ctx, web_url)
 
 
 def send_invoice(ctx, ref):
@@ -31,14 +36,43 @@ def send_invoice(ctx, ref):
     return resp
 
 
+def served_from_drive(ctx, web_url):
+    """Does the app show this address itself? Only a file in the connected OneDrive: the app signs in and
+    fetches it, so the person's browser never has to reach (or be signed in to) OneDrive."""
+    return ctx.drive is not None and onedrive.is_drive_url(web_url)
+
+
+def send_drive_invoice(ctx, web_url):
+    """A PDF from OneDrive, fetched by the app with its own sign-in and shown in the browser's viewer
+    (?download=1 saves it). Only a real PDF is shown inline: anything else is sent as a plain download, so a
+    file that isn't what its name says can't run as a page."""
+    store = store_for(ctx, "onedrive")
+    or_404(store)
+    try:
+        name, content = store.fetch(web_url)
+    except onedrive.NotFound as exc:
+        return render_template("error.html", title="Invoice not found", text=exc.user_message), 404
+    except storage.StorageError as exc:
+        ctx.log.warning("OneDrive invoice not served: %s", exc.user_message)
+        return render_template("error.html", title="Invoice unavailable", text=exc.user_message), 502
+    is_pdf = content.startswith(b"%PDF")
+    resp = send_file(io.BytesIO(content), mimetype="application/pdf" if is_pdf else "application/octet-stream",
+                     download_name=name, as_attachment=bool(request.args.get("download")) or not is_pdf)
+    resp.headers["Cache-Control"] = "private, no-cache"
+    return resp
+
+
 @routes.get("/invoice/<int:expense_id>")
 def invoice(ctx, expense_id):
-    """The expense's stored invoice: what the list and the Grafana dashboard link to."""
+    """The expense's stored invoice, from the invoice folder or OneDrive: what the list and the Grafana
+    dashboard link to."""
     with ctx.connect() as conn:
         row = load_or_404(conn, expense_id)
-    if not row["invoice_path"]:
-        abort(404)
-    return send_invoice(ctx, row["invoice_path"])
+    if row["invoice_path"]:
+        return send_invoice(ctx, row["invoice_path"])
+    if served_from_drive(ctx, row["invoice_url"]):
+        return send_drive_invoice(ctx, row["invoice_url"])
+    return abort(404)
 
 
 @routes.get("/document/<int:document_id>")
@@ -49,6 +83,8 @@ def document(ctx, document_id):
     or_404(doc)
     if doc["invoice_path"]:
         return send_invoice(ctx, doc["invoice_path"])
+    if served_from_drive(ctx, doc["invoice_url"]):
+        return send_drive_invoice(ctx, doc["invoice_url"])
     return redirect(doc["invoice_url"], 302)        # https only: the table refuses anything else
 
 

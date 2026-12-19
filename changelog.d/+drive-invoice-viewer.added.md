@@ -1,0 +1,1 @@
+An invoice kept in OneDrive now opens through the app instead of linking out to onedrive.live.com, so it works where OneDrive is blocked or the device isn't signed in to Microsoft. The app fetches the PDF with its own OneDrive sign-in, in the list, on an expense, on the edit page and for attached documents and the Grafana dashboard's Invoice column.

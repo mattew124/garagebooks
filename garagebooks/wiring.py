@@ -170,6 +170,8 @@ def setup_onedrive(ctx, transport):
         ctx.log.warning("ONEDRIVE_TOKEN_KEY was renamed GARAGEBOOKS_ENCRYPTION_KEY; OneDrive stays off until it is set.")
     # The mailbox uses OneDrive's app registration and encryption key, with a sign-in of its own.
     ctx.mailbox = outlook.Mailbox(ctx.drive) if ctx.drive else None
+    if ctx.drive is None:      # a saved sign-in is no use without the key: the dashboard must not link through the app
+        _quietly(ctx, lambda conn: db.set_onedrive_signed_in(conn, False), None)
     # The OneDrive folder listing kept in the database, which browsing reads.
     ctx.drive_folders = (drivestore.DriveStore(ctx.connect, ctx.drive, lambda: access_token(ctx))
                          if ctx.drive else None)
