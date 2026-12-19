@@ -3,6 +3,7 @@ stack. `gh` and `make` are stubs on PATH that log their calls; SHIP_FOREGROUND=1
 import os
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,14 +20,20 @@ case "$1 $2" in
   "pr merge") exit 0 ;;
   "pr view") echo "$MERGE_SHA" ;;
   "run list")
+      [ -z "${LIST_DOWN:-}" ] || { echo "HTTP 503: No server is available" >&2; exit 1; }
       case "$*" in *headSha*) echo "${NEWEST_SHA:-$MERGE_SHA}"; exit 0 ;; esac
       n=$(($(cat "$STUB_DIR/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STUB_DIR/n"
       if [ "$n" -le "${FIND_AFTER:-0}" ]; then echo ""; else echo "4242"; fi ;;
   "run watch") exit 0 ;;
-  "run view") echo "${RUN_CONCLUSION:-success}" ;;
+  "run view")
+      n=$(($(cat "$STUB_DIR/v" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STUB_DIR/v"
+      if [ "$n" -le "${VIEW_FAILS:-0}" ]; then echo "failed to get run: HTTP 503: No server is available" >&2; exit 1; fi
+      if [ "$n" -le $((${VIEW_FAILS:-0} + ${VIEW_PENDING:-0})) ]; then echo ""; else echo "${RUN_CONCLUSION:-success}"; fi ;;
 esac
 """
-MAKE = '#!/usr/bin/env bash\necho "make $*" >> "$STUB_LOG"\nexit "${MAKE_RC:-0}"\n'
+MAKE = ('#!/usr/bin/env bash\necho "make $*" >> "$STUB_LOG"\n'
+        '[ -z "${MAKE_SLEEP:-}" ] || { /bin/sleep "$MAKE_SLEEP"; echo "done-make $*" >> "$STUB_LOG"; }\n'
+        'exit "${MAKE_RC:-0}"\n')
 NOTIFY = '#!/usr/bin/env bash\necho "notify $*" >> "$STUB_LOG"\n'
 
 
@@ -165,3 +172,67 @@ def test_wait_mode_skips_the_merge(tmp_path):
     assert r.returncode == 0, r.stderr
     assert not any(c.startswith("gh pr merge") for c in calls)
     assert any(c.startswith("make ") and c.endswith("sha-0123456") for c in calls)
+
+
+# ---- bursts of merges and a flaky GitHub: nothing is skipped silently, and deploys never overlap ------------------
+
+def test_a_github_error_while_reading_the_run_is_retried(tmp_path):
+    """The waiter used to die silently on one HTTP 503 (set -e), leaving the stack on the old image."""
+    r, calls = run(tmp_path, "--wait", SHA, VIEW_FAILS="2")
+    assert r.returncode == 0, r.stderr
+    assert len([c for c in calls if c.startswith("gh run view")]) == 3
+    assert any(c.startswith("make ") for c in calls) and not any(c.startswith("notify error") for c in calls)
+
+
+def test_a_watch_that_returns_before_the_run_finished_is_watched_again(tmp_path):
+    """`gh run watch` can drop out mid-run; an empty conclusion then looked like a failed image."""
+    r, calls = run(tmp_path, "--wait", SHA, VIEW_PENDING="2")
+    assert r.returncode == 0, r.stderr
+    assert len([c for c in calls if c.startswith("gh run watch")]) == 3
+    assert any(c.startswith("make ") for c in calls) and not any(c.startswith("notify error") for c in calls)
+
+
+def test_a_github_that_stays_down_is_reported_not_swallowed(tmp_path):
+    r, calls = run(tmp_path, "--wait", SHA, LIST_DOWN="1", SHIP_GH_TRIES="3")
+    assert r.returncode != 0
+    assert len([c for c in calls if c.startswith("gh run list")]) == 3
+    assert len([c for c in calls if c.startswith("notify error")]) == 1      # told once, not silent and not twice
+    assert not any(c.startswith("make ") for c in calls)
+
+
+def test_a_deploy_that_cannot_get_the_lock_says_so(tmp_path):
+    """Another deploy that never ends must not leave every later merge waiting for ever without a word."""
+    lock = tmp_path / "lock"
+    holder = subprocess.Popen(["flock", str(lock), "/bin/sleep", "20"])
+    try:
+        for _ in range(100):                     # until the holder has the lock
+            if lock.exists():
+                break
+            time.sleep(0.05)
+        r, calls = run(tmp_path, "--wait", SHA, SHIP_LOCK_SECONDS="1")
+    finally:
+        holder.kill()
+        holder.wait()
+    assert r.returncode != 0
+    assert not any(c.startswith("make ") for c in calls)
+    assert any(c.startswith("notify error") and "lock" in c for c in calls)
+
+
+def test_two_waiters_at_once_deploy_one_after_the_other(tmp_path):
+    """Merges close together start a waiter each. Their deploys share the main stack, so they must queue: the second
+    `make up` starts only after the first has finished."""
+    repo, (old, new) = history(tmp_path)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "STUB_LOG": str(tmp_path / "log"),
+           "STUB_DIR": str(tmp_path), "SHIP_FOREGROUND": "1", "SHIP_LOCK": str(tmp_path / "lock"),
+           "SHIP_STATE": str(tmp_path / "last"), "SHIP_MAIN": str(repo), "MERGE_SHA": new, "MAKE_SLEEP": "0.6",
+           "SHIP_NOTIFY_CMD": str(tmp_path / "bin" / "notify")}
+    run(tmp_path, "--wait", new, SHIP_STATE=str(tmp_path / "scratch"), SHIP_MAIN=str(repo))      # writes the stubs
+    (tmp_path / "log").write_text("")
+    waiters = [subprocess.Popen(["bash", str(SCRIPT), "--wait", sha], env=env, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL) for sha in (old, new)]
+    assert [w.wait(timeout=30) for w in waiters] == [0, 0]
+    calls = [c for c in (tmp_path / "log").read_text().splitlines() if c.startswith(("make ", "done-make "))]
+    assert calls, "nothing was deployed"
+    for started, finished in zip(calls[::2], calls[1::2], strict=True):        # each start is followed by its own finish
+        assert started.startswith("make ") and finished == started.replace("make ", "done-make ", 1)
+    assert (tmp_path / "last").read_text().strip() == new

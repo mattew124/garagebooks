@@ -239,6 +239,12 @@ of an older commit, and only the newest is deployed. Its progress is in `~/.cach
 `SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
 finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 
+Several merges at once are safe. Each starts a waiter of its own, and the deploys take turns on a lock, so two
+`make up` never run together; a commit whose image finishes after a newer one was deployed is skipped. A waiter retries
+a GitHub error (an HTTP 503, say) and watches a run again if the watch is cut off, and one that has to give up (GitHub
+stays down, or the lock is not freed within `SHIP_LOCK_SECONDS`, 30 minutes) reports it through `SHIP_NOTIFY_CMD`
+instead of stopping silently.
+
 Stacks add up when several branches are in flight, and each holds a database, Grafana and the app in
 memory. Two commands clear away the ones nobody needs:
 
