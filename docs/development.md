@@ -193,8 +193,9 @@ network, so it can't touch live data. It listens on localhost unless `dev.env` s
 The test database runs the newest PostgreSQL TeslaMate supports (`POSTGRES_NEWEST` in `garagebooks/compat.py`), and
 copies TeslaMate's rows with `COPY`, which works from any supported version. When that version is raised, the next
 `make up` upgrades the test database first (`scripts/upgrade-dev-db.sh`): the postgres image won't start on an older
-major's data, so the script dumps it with the old version, loads it into the new one, and keeps the old cluster in
-the volume (as `<major>/pre-upgrade`) until `make reset`.
+major's data, so the script runs `pg_upgrade` (which needs network access once, to fetch the old version's binaries
+from PostgreSQL's own package source) and keeps the old cluster in the volume (as `<major>/pre-upgrade`) until
+`make reset`.
 
 Only one `make test-browser` runs at a time on a host (others wait up to an hour for the lock), and its container is
 capped at 2 CPUs and 3 GB (`BROWSER_CPUS`, `BROWSER_MEMORY`).
