@@ -67,8 +67,8 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   in `tests/e2e/test_pages.py` (and a workflow in `test_workflows.py` if it changes data), invented data in
   `tests/e2e/seed.py` if it needs some, and, if the docs show it, a row in `SHOTS` in
   `tests/e2e/test_screenshots.py` and a reference in `docs/`. The browser fails a test on any console error,
-  page exception or HTTP 5xx. Never edit `docs/images/` by hand for these pages: the *Docs screenshots*
-  workflow retakes them on `main`. Run `.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3`
+  page exception or HTTP 5xx. Never edit `docs/images/` by hand for these pages: `make release-prep`
+  fetches new ones for a release. Run `.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3`
   (`TEST_TESLAMATE=0` as CI does).
 
 ## Commands
@@ -76,7 +76,8 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 Everything runs through `make`; `make help` lists each target with its options, so don't read the `Makefile` or
 `scripts/` to find one. Start a checkout with `make setup`. Merge with `make ship PR=<number>`, or several with
 `make ship PRS="<number> <number>"`.
-More in [docs/development.md](docs/development.md). A new `dev.sh` command gets a target, with its options in its
+More in [docs/development.md](docs/development.md); what runs at each stage is in
+[docs/workflow.md](docs/workflow.md), whose table a test compares with `.github/workflows/`. A new `dev.sh` command gets a target, with its options in its
 help line, in the same change.
 
 Test a change as "Tests" below says (CI is the full pytest run), and look at the screenshots

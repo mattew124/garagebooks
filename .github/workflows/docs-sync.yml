@@ -1,7 +1,7 @@
-# Keeps docs/ and the README in step with the code: weekly on main, and by hand before a release.
+# Keeps docs/ and the README in step with the code: run by hand before a release (RELEASING.md), on main.
 #
 # It never touches a feature branch (a bot commit there left its author behind, with CI waiting for approval).
-# What it changes goes in one pull request from docs-sync/weekly, which each run rewrites until it is merged.
+# What it changes goes in one pull request from docs-sync/release, which each run rewrites until it is merged.
 #
 # Claude reads the changes since the last release tag and may edit Markdown only (docs/**/*.md and README.md).
 # It has no write access to git: a later step checks that nothing else changed, builds the site in strict mode,
@@ -11,8 +11,6 @@
 # CI on the pull request waits for the owner's approval, as it was opened with GITHUB_TOKEN.
 name: Docs sync
 on:
-  schedule:
-    - cron: "23 17 * * 0"     # Sunday 17:23 UTC
   workflow_dispatch:
 
 concurrency:
@@ -90,9 +88,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs README.md
           git commit -m "Update docs for the code changes since the last release"
-          git push --force origin "HEAD:docs-sync/weekly"
-          if [ -z "$(gh pr list --head docs-sync/weekly --state open --json number --jq '.[].number')" ]; then
-              gh pr create --base main --head docs-sync/weekly --label skip-changelog \
+          git push --force origin "HEAD:docs-sync/release"
+          if [ -z "$(gh pr list --head docs-sync/release --state open --json number --jq '.[].number')" ]; then
+              gh pr create --base main --head docs-sync/release --label skip-changelog \
                   --title "Docs: catch up with the code" \
-                  --body "From the weekly *Docs sync* workflow: Markdown only. Approve its CI run, review, then merge."
+                  --body "From the *Docs sync* workflow: Markdown only. Approve its CI run, review, then merge."
           fi

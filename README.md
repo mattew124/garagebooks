@@ -3,9 +3,11 @@
 <p align="center">Track what your Tesla costs to own: expenses, invoices and total cost of ownership in Grafana.</p>
 
 <p align="center">
-  <a href="https://github.com/mattew124/garagebooks/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mattew124/garagebooks/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mattew124/garagebooks/actions/workflows/edge.yml"><img alt="Tests on main" src="https://github.com/mattew124/garagebooks/actions/workflows/edge.yml/badge.svg"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/mattew124/garagebooks"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/mattew124/garagebooks/badge"></a>
   <a href="https://github.com/mattew124/garagebooks/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/mattew124/garagebooks?include_prereleases&sort=semver"></a>
   <a href="https://github.com/mattew124/garagebooks/pkgs/container/garagebooks"><img alt="Container image" src="https://img.shields.io/badge/ghcr.io-garagebooks-blue?logo=docker&logoColor=white"></a>
+  <a href="https://github.com/mattew124/garagebooks/releases"><img alt="SBOM: SPDX and CycloneDX, attached to each release" src="https://img.shields.io/badge/SBOM-SPDX%20%7C%20CycloneDX-blue"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/github/license/mattew124/garagebooks"></a>
   <a href="https://mattew124.github.io/garagebooks/"><img alt="Documentation" src="https://img.shields.io/badge/docs-website-blue"></a>
   <img alt="Vibe coded" src="https://img.shields.io/badge/vibe-coded-ff69b4">
