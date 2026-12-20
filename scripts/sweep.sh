@@ -5,7 +5,10 @@
 #   scripts/sweep.sh            report what would be removed
 #   scripts/sweep.sh --apply    remove it
 #
-# A worktree goes only when its branch is merged into the base, it has no uncommitted or untracked files,
+# Merged means the base holds the branch's last commit, or a pull request that was squash-merged does
+# (scripts/merged.sh asks GitHub). Run from outside a repository, as cron does, it sweeps the one this script is in.
+#
+# A worktree goes only when its branch is merged, it has no uncommitted or untracked files,
 # and its last activity (its HEAD reflog) is older than SWEEP_MIN_AGE_DAYS (default 3). The age check keeps a
 # session that has just made its worktree and not committed yet. A lock is cleared only for such a worktree,
 # so a session still running in its own checkout is never removed. The current checkout and the main
@@ -25,6 +28,11 @@ case "${1:-}" in
     *) echo "usage: scripts/sweep.sh [--apply]" >&2; exit 2 ;;
 esac
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/merged.sh
+. "$here/merged.sh"
+git rev-parse --show-toplevel >/dev/null 2>&1 || cd "$here/.."
+
 base="${SWEEP_BASE:-origin/main}"
 min_days="${SWEEP_MIN_AGE_DAYS:-3}"
 now="${SWEEP_NOW:-$(date +%s)}"
@@ -33,6 +41,7 @@ current="$(git rev-parse --show-toplevel)"
 main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 say() { printf '%s\n' "$*"; }
+is_merged() { git merge-base --is-ancestor "$1" "$base" || in_merged_pr "$main" "$(git rev-parse "$1")"; }
 
 if [ "$apply" = 1 ]; then mode="applied"; else mode="dry run, nothing changed (rerun with --apply)"; fi
 say "sweep: $mode"
@@ -50,7 +59,7 @@ handle_worktree() {
         return
     fi
     ref="${branch:-$head}"
-    if ! git merge-base --is-ancestor "$ref" "$base"; then
+    if ! is_merged "$ref"; then
         say "keep worktree $path: $ref has commits not on $base"
         return
     fi
@@ -105,7 +114,7 @@ while IFS= read -r b; do
         say "keep branch $b: checked out in a worktree"
         continue
     fi
-    if ! git merge-base --is-ancestor "$b" "$base"; then
+    if ! is_merged "$b"; then
         say "keep branch $b: commits not on $base"
         continue
     fi
@@ -125,7 +134,7 @@ else
         b="${r#origin/}"
         # refs/remotes/origin/HEAD shortens to "origin": it's a pointer, not a branch.
         case "$b" in origin|HEAD|main|"") continue ;; esac
-        if ! git merge-base --is-ancestor "$r" "$base"; then
+        if ! is_merged "$r"; then
             say "keep remote branch $b: commits not on $base"
             continue
         fi

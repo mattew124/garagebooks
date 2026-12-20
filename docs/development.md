@@ -241,6 +241,15 @@ of an older commit, and only the newest is deployed. Its progress is in `~/.cach
 `SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
 finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 
+`make ship PRS="12 15 14"` merges several in that order and deploys once. Nothing merges unless all of them are ready
+(not a draft, required checks passed) and they merge together without a conflict. When two change the same file, or one
+changes `schema.sql`, the test suite runs on the combination first. If GitHub refuses one part way, the batch stops there
+and says which merged.
+
+A deploy first moves the main checkout forward to the same commit, because the stack runs the image with that checkout's
+compose files and scripts. If it can't (another branch is checked out, or edits are in the way), it says so and
+deploys nothing.
+
 Several merges at once are safe. Each starts a waiter of its own, and the deploys take turns on a lock, so two
 `make up` never run together; a commit whose image finishes after a newer one was deployed is skipped. A waiter retries
 a GitHub error (an HTTP 503, say) and watches a run again if the watch is cut off, and one that has to give up (GitHub
@@ -257,8 +266,8 @@ make auto-prune-on     # run prune every hour from cron; `make auto-prune-off` s
 ```
 
 `prune` looks at every dev stack on the machine, not only this checkout's. A worktree's stack (and its
-demo stack) goes once the worktree's last commit has been merged into `origin/main` (fetched first) with a
-merge commit, as pull requests are here; a squash or rebase merge isn't recognised, and that stack is kept.
+demo stack) goes once the worktree's last commit is in a merged pull request. Pull requests are squash-merged, which
+leaves the branch's own commits out of `main`, so `prune` asks GitHub (through `gh`); if it can't, the stack is kept.
 A branch just made from `main`, with nothing on it yet, is not merged. A merged worktree that still has
 uncommitted changes is kept and named in the output. A stack whose checkout has gone (removed with
 `git worktree remove` before `destroy`) is taken down by name, with its test database and its image. The
