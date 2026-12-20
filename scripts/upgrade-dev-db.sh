@@ -4,11 +4,14 @@
 #   scripts/upgrade-dev-db.sh [--needed] <volume> <major>
 #
 # Raising compat.POSTGRES_NEWEST moves the dev database to a new postgres image, and the 18+ images refuse to
-# start while an older major's cluster sits in the volume (/var/lib/postgresql/<major>/docker). This starts the
-# old major on the volume, dumps it with the new major's pg_dumpall (over a shared socket, no network), moves the
-# old cluster aside to <old>/pre-upgrade (`make reset` removes it with the volume), and loads the dump into a new
-# cluster. Nothing to do (no volume, or already on <major>) exits 0 silently. --needed only answers: exit 0 if
-# an upgrade is needed, 1 if not. It refuses while any container, even a stopped one, uses the volume.
+# start while an older major's cluster sits in the volume (/var/lib/postgresql/<major>/docker). This runs
+# pg_upgrade in the new image, with the old major's binaries added from the image's own PostgreSQL apt source
+# (so it needs network access), copying the cluster as it is: a dump can't be loaded back, because the dev seed
+# copies TeslaMate's rows without the rows their foreign keys point at. The old cluster is then moved aside to
+# <old>/pre-upgrade (`make reset` removes it with the volume). On a failure the old cluster is left where it was
+# and the half-made new one is removed. Nothing to do (no volume, or already on <major>) exits 0 silently.
+# --needed only answers: exit 0 if an upgrade is needed, 1 if not. It refuses while any container, even a
+# stopped one, uses the volume.
 # Called by scripts/dev.sh before it starts the database; tests/test_upgrade_dev_db.py runs it on real images.
 set -euo pipefail
 
@@ -16,7 +19,7 @@ needed_only=0
 [ "${1:-}" = --needed ] && { needed_only=1; shift; }
 [ "$#" -eq 2 ] || { echo "usage: $0 [--needed] <volume> <major>" >&2; exit 2; }
 vol="$1"; want="$2"
-user="${DB_USER:-teslamate}"; db="${DB_NAME:-teslamate}"
+user="${DB_USER:-teslamate}"
 new_image="postgres:$want-trixie"
 
 # The newest older major with a cluster in the volume, when the wanted one has none yet.
@@ -35,54 +38,26 @@ if [ -n "$(docker ps -aq --filter "volume=$vol")" ]; then
 fi
 
 echo "dev: the test database is PostgreSQL $old; upgrading it to $want, with its data..."
-tag="$$-$RANDOM"
-old_c="gb-pg-upgrade-old-$tag"; new_c="gb-pg-upgrade-new-$tag"; sock="gb-pg-upgrade-sock-$tag"
-umask 077
-dump="$(mktemp)"
-cleanup() {
-    docker rm -f -v "$old_c" "$new_c" >/dev/null 2>&1 || true
-    docker volume rm -f "$sock" >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
-
-wait_ready() {   # <container> [init]: its server answers; with init, only once the first-run setup has finished
-    for _ in $(seq 120); do
-        if docker exec "$1" pg_isready -q -U "$user" 2>/dev/null \
-           && { [ "${2:-}" != init ] || docker logs "$1" 2>&1 | grep -q 'PostgreSQL init process complete'; }; then
-            return 0
-        fi
-        sleep 1
-    done
-    echo "upgrade-dev-db: $1 didn't start:" >&2
-    docker logs --tail 20 "$1" >&2
-    return 1
-}
-
-docker volume create "$sock" >/dev/null
-docker run -d --name "$old_c" --network none -v "$vol:/var/lib/postgresql" -v "$sock:/var/run/postgresql" \
-    "postgres:$old-trixie" >/dev/null
-wait_ready "$old_c"
-if ! docker run --rm --network none -v "$sock:/var/run/postgresql" "$new_image" \
-        pg_dumpall -h /var/run/postgresql -U "$user" --clean --if-exists > "$dump"; then
-    echo "upgrade-dev-db: the dump failed; nothing was changed" >&2
-    rm -f "$dump"; exit 1
-fi
-docker stop "$old_c" >/dev/null
-docker rm -v "$old_c" >/dev/null
-
-docker run --rm --network none -v "$vol:/v" --entrypoint sh "$new_image" -c \
-    '[ ! -e "/v/$1/pre-upgrade" ] && mv "/v/$1/docker" "/v/$1/pre-upgrade"' sh "$old"
-
-docker run -d --name "$new_c" --network none -e "POSTGRES_USER=$user" -e "POSTGRES_DB=$db" \
-    -e "POSTGRES_PASSWORD=$(openssl rand -hex 16)" -v "$vol:/var/lib/postgresql" "$new_image" >/dev/null
-wait_ready "$new_c" init
-# The new cluster already has its superuser; the dump's ALTER ROLE gives it back its old password.
-if ! grep -vxE "(DROP ROLE IF EXISTS|CREATE ROLE) $user;" "$dump" \
-        | docker exec -i "$new_c" psql -X -q -v ON_ERROR_STOP=1 -U "$user" -d postgres >/dev/null; then
-    echo "upgrade-dev-db: loading the dump failed. The PostgreSQL $old cluster is in $vol as $old/pre-upgrade," >&2
-    echo "  and the dump is $dump." >&2
+# Runs as root to install the old binaries, then as postgres. Its output is shown only on a failure.
+if ! out="$(docker run --rm -v "$vol:/var/lib/postgresql" -e "OLD=$old" -e "NEW=$want" -e "SUPERUSER=$user" \
+        --entrypoint bash "$new_image" -c '
+    set -euo pipefail
+    root=/var/lib/postgresql; old_dir="$root/$OLD/docker"; new_dir="$root/$NEW/docker"
+    sed -i "s/\$/ $OLD/" /etc/apt/sources.list.d/pgdg.list
+    apt-get update -qq && apt-get install -y -qq --no-install-recommends "postgresql-$OLD" >/dev/null
+    mkdir -p "$root/$NEW" && chown postgres "$root/$NEW"
+    cd "$root/$NEW"
+    remove_new() { rm -rf "$new_dir"; }
+    trap remove_new ERR
+    gosu postgres "/usr/lib/postgresql/$NEW/bin/initdb" -D "$new_dir" -U "$SUPERUSER" >/dev/null
+    gosu postgres "/usr/lib/postgresql/$NEW/bin/pg_upgrade" -b "/usr/lib/postgresql/$OLD/bin" \
+        -B "/usr/lib/postgresql/$NEW/bin" -d "$old_dir" -D "$new_dir" -U "$SUPERUSER"
+    cp -p "$old_dir/pg_hba.conf" "$new_dir/pg_hba.conf"   # the image lets the stack in over the network
+    trap - ERR
+    mv "$old_dir" "$root/$OLD/pre-upgrade"
+' 2>&1)"; then
+    echo "$out" | tail -20 >&2
+    echo "upgrade-dev-db: the upgrade failed; nothing was changed (the PostgreSQL $old cluster is still in $vol)" >&2
     exit 1
 fi
-docker stop "$new_c" >/dev/null
-rm -f "$dump"
 echo "dev: upgraded to PostgreSQL $want; the old cluster stays in the volume as $old/pre-upgrade until make reset"

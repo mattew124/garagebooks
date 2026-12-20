@@ -56,7 +56,12 @@ def old_database(volume):
     db = start(volume, OLD)
     try:
         psql(db, "CREATE SCHEMA garagebooks; CREATE TABLE garagebooks.expense (amount int);"
-                 " INSERT INTO garagebooks.expense VALUES (42); CREATE ROLE reader LOGIN;")
+                 " INSERT INTO garagebooks.expense VALUES (42); CREATE ROLE reader LOGIN;"
+                 # The dev seed copies TeslaMate's cars without the rows they point at, with foreign keys off:
+                 # a dump can't be loaded back, so the upgrade must keep the cluster as it is.
+                 " CREATE TABLE car_settings (id int PRIMARY KEY);"
+                 " CREATE TABLE cars (settings_id int REFERENCES car_settings);"
+                 " SET session_replication_role = replica; INSERT INTO cars VALUES (1);")
     finally:
         stop(db)
     return volume
@@ -75,6 +80,7 @@ def test_an_older_database_is_upgraded_with_its_data(old_database):
     try:
         assert psql(db, "SELECT amount FROM garagebooks.expense") == "42"
         assert psql(db, "SELECT count(*) FROM pg_roles WHERE rolname = 'reader'") == "1"
+        assert psql(db, "SELECT settings_id FROM cars") == "1"
         assert psql(db, "SHOW server_version_num")[:2] == str(NEW)
         # The old cluster is kept, out of the path the image looks in, until the stack is reset.
         kept = docker("run", "--rm", "-v", f"{old_database}:/v", "--entrypoint", "cat", f"postgres:{NEW}-trixie",
@@ -110,11 +116,14 @@ def test_the_dev_stack_upgrades_before_it_starts_the_database():
     assert body.index("upgrade-dev-db.sh") < body.index("compose up -d --wait dev-db")
 
 
-def test_a_failed_dump_changes_nothing(old_database):
-    # No such role in the old cluster, so pg_dumpall can't connect.
+def test_a_failed_upgrade_changes_nothing(old_database):
+    # Not the old cluster's superuser, so pg_upgrade refuses.
     result = subprocess.run(["bash", str(SCRIPT), old_database, str(NEW)], capture_output=True, text=True,
                             check=False, env={"PATH": "/usr/bin:/bin", "DB_USER": "nobody"})
     assert result.returncode != 0 and "nothing was changed" in result.stderr
+    left = docker("run", "--rm", "-v", f"{old_database}:/v", "--entrypoint", "ls", f"postgres:{NEW}-trixie",
+                  f"/v/{NEW}").stdout.split()
+    assert "docker" not in left, "a half-made new cluster was left behind"
     db = start(old_database, OLD)
     try:
         assert psql(db, "SELECT amount FROM garagebooks.expense") == "42"
