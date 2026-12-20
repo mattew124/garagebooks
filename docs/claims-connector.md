@@ -305,6 +305,31 @@ Errors are as for preview (409 `needs: signin` offers the sign-in below). Each s
 own database (`garagebooks.provider_claim` and `garagebooks.provider_transaction`), so its page can be filtered and
 still opens when the connector is down.
 
+### `POST /v1/deductions`
+
+Optional. The salary the provider took for the package, one row for each benefit, car and pay date. GarageBooks
+doesn't call it yet; it is how a car's real pre-tax package payments and its post-tax contribution, per pay, reach
+GarageBooks. Same body as `/v1/transactions` (`cars`, `since`, `to`, all optional). 200:
+
+```json
+{"ok": true, "provider": "Example Salary Packaging",
+ "deductions": [
+  {"provider_id": "c3d4#1", "date": "2026-12-02", "amount": 80.00, "gst": 0.00, "status": "Processed",
+   "description": "Fuel and EV Charging", "benefit_code": "FUEL", "tax_type": "Pre-Tax", "car_id": 1},
+  {"provider_id": "c3d4#2", "date": "2026-12-02", "amount": 170.00, "gst": 0.00, "status": "Processed",
+   "description": "Car Lease", "benefit_code": "LEASE", "tax_type": "Post-Tax", "car_id": 1}
+ ],
+ "daily": [{"date": "2026-12-02", "pre_tax": 580.00, "post_tax": 170.00}]}
+```
+
+- `deductions` are the provider's salary deductions only (not its payments), with `provider_id`, `description` and
+  `car_id` as for `/v1/transactions`. `car_id` is `null` for a deduction that belongs to no car, such as the
+  provider's admin fee.
+- `tax_type` is the provider's own word for pre-tax or post-tax, or `null` when it gives none for the row.
+  `daily` is the provider's pre-tax and post-tax totals for each pay date, for when it doesn't.
+- The post-tax contribution is set by the car's value (the employee contribution method: the FBT taxable value), not by these
+  rows. They record what was taken each pay.
+
 ### Signing in
 
 A provider that asks for a code (a text message, say) needs a person. The app drives it like this:
