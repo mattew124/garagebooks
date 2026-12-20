@@ -644,14 +644,17 @@ base_ref() {
     printf '%s' "${PRUNE_BASE[$common]}"
 }
 
-# Merged: the checkout's last commit is in the base (main), and isn't one of its own (first-parent)
-# commits. A branch just made from it, with nothing on it yet, is not merged. Pull requests here are
-# merged with a merge commit; a squash or rebase merge isn't recognised, so that stack is kept.
+# Merged: a squash-merged pull request holds the checkout's last commit (scripts/merged.sh asks GitHub), or the
+# base (main) does and it isn't one of its own (first-parent) commits. A branch just made from main, with nothing
+# on it yet, is not merged.
 branch_merged() {
     local dir="$1" base tip
     base="$(base_ref "$dir")"
     tip="$(git -C "$dir" rev-parse HEAD)" || return 1
-    git -C "$dir" merge-base --is-ancestor "$tip" "$base" 2>/dev/null || return 1
+    if ! git -C "$dir" merge-base --is-ancestor "$tip" "$base" 2>/dev/null; then
+        in_merged_pr "$dir" "$tip"
+        return
+    fi
     ! git -C "$dir" rev-list --first-parent "$base" | grep -qx "$tip"
 }
 
@@ -676,6 +679,8 @@ remove_stack_by_name() {
 prune() {
     local dry=0 project dir action reason
     [ "${1:-}" != --dry-run ] || dry=1
+    # shellcheck source=scripts/merged.sh
+    . "$ROOT/scripts/merged.sh"
     while IFS=$'\t' read -r project dir; do
         action=""
         if ! is_checkout "$dir"; then

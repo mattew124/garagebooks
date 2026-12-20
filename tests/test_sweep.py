@@ -55,7 +55,8 @@ def add_worktree(repo, tmp_path, name, branch, locked=False):
     return path
 
 
-def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker_containers="", docker=True):
+def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker_containers="", docker=True, merged=(), cwd=None,
+          script=SCRIPT):
     env = {**os.environ, **GIT_ENV, "SWEEP_MIN_AGE_DAYS": "3", "SWEEP_DOCKER": "1" if docker else "0"}
     if now is not None:
         env["SWEEP_NOW"] = str(now)
@@ -69,11 +70,17 @@ def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker_containers
         'case "$*" in *"volume ls"*) printf "%s" "$DOCKER_DANGLING";; *"ps -a"*) printf "%s" "$DOCKER_CONTAINERS";; esac\n'
     )
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    # GitHub: says which commits a merged pull request holds (`merged`), and that no branch has an open one.
+    gh = stubs / "gh"
+    gh.write_text('#!/bin/sh\ncase "$*" in *"/pulls"*) for s in $MERGED_SHAS; do case "$*" in *"$s"*) echo 1; exit 0;; '
+                  'esac; done; echo 0;; "pr list"*) echo 0;; *) exit 1;; esac\n')
+    gh.chmod(0o755)
+    env["MERGED_SHAS"] = " ".join(merged)
     env["PATH"] = f"{stubs}{os.pathsep}{env['PATH']}"
     env["DOCKER_LOG"] = str(log)
     env["DOCKER_DANGLING"] = docker_dangling
     env["DOCKER_CONTAINERS"] = docker_containers
-    r = subprocess.run(["bash", str(SCRIPT), *args], cwd=repo, capture_output=True, text=True, env=env)
+    r = subprocess.run(["bash", str(script), *args], cwd=cwd or repo, capture_output=True, text=True, env=env)
     docker_calls = log.read_text() if log.exists() else ""
     return r, docker_calls
 
@@ -146,6 +153,46 @@ def test_worktree_with_unmerged_commits_is_kept(tmp_path):
     assert r.returncode == 0, r.stderr
     assert wt.exists()
     assert "ahead-branch" in branches(repo)
+
+
+def test_a_squash_merged_worktree_and_its_branch_are_removed(tmp_path):
+    """A squash merge leaves the branch's own commits out of main, so only GitHub knows the work is in."""
+    repo = make_repo(tmp_path)
+    wt = add_worktree(repo, tmp_path, "squashed", "squashed-branch", locked=True)
+    commit(wt, "feature.txt")
+    later = int(time.time()) + 10 * 86400
+    r, _ = sweep(repo, tmp_path, "--apply", now=later, docker=False, merged=[git(wt, "rev-parse", "HEAD")])
+    assert r.returncode == 0, r.stderr
+    assert not wt.exists()
+    assert "squashed-branch" not in branches(repo)
+    assert "unique-work" in branches(repo)
+
+
+def test_work_added_after_the_squash_merge_is_kept(tmp_path):
+    repo = make_repo(tmp_path)
+    wt = add_worktree(repo, tmp_path, "more", "more-branch")
+    commit(wt, "feature.txt")
+    merged = git(wt, "rev-parse", "HEAD")
+    commit(wt, "later.txt")
+    later = int(time.time()) + 10 * 86400
+    r, _ = sweep(repo, tmp_path, "--apply", now=later, docker=False, merged=[merged])
+    assert r.returncode == 0, r.stderr
+    assert wt.exists()
+    assert "more-branch" in branches(repo)
+
+
+def test_it_sweeps_its_own_repository_when_started_outside_one(tmp_path):
+    """Cron starts a job in the home folder, where every weekly run used to stop with "not a git repository"."""
+    repo = make_repo(tmp_path)
+    (repo / "scripts").mkdir()
+    for name in ("sweep.sh", "merged.sh"):
+        if (ROOT / "scripts" / name).exists():
+            shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
+    home = tmp_path / "home"
+    home.mkdir()
+    r, _ = sweep(repo, tmp_path, docker=False, cwd=home, script=repo / "scripts" / "sweep.sh")
+    assert r.returncode == 0, r.stderr
+    assert "would delete branch stale-merged" in r.stdout
 
 
 def test_current_worktree_is_never_touched(tmp_path):
