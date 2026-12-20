@@ -319,7 +319,7 @@ def budget_for_year(lease, budgets, pool, year):
 # ---- cost after tax (roadmap L5) ----------------------------------------------------------------------
 # What an expense paid from pre-tax salary costs once the GST is claimed back. Deliberate simplifications,
 # set out in docs/lease-calculations.md: GST is a flat 1/11 of an invoice unless the category's GST only partly applies (`gst_free`, see below), and the
-# post-tax share is the lease's own split of payments. Not tax advice. The same definition is in SQL as
+# whole of the rest is paid from pre-tax salary. Not tax advice. The same definition is in SQL as
 # garagebooks.expense_after_tax(); a test holds the two together.
 
 def is_packaged(choice, covered, pool, kind):
@@ -331,11 +331,12 @@ def is_packaged(choice, covered, pool, kind):
     return bool(covered) and pool is not None and kind != "purchase"
 
 
-def effective_cost(amount, packaged, gst_free, pretax, posttax, rate_percent, gst_amount=None):
-    """What an expense costs after tax, to the cent (half away from zero). `pretax` and `posttax` are the
-    covering lease's payments (None with no lease; payments summing to nothing count as no post-tax share);
-    `rate_percent` is the marginal rate as a percentage (None: not entered). An expense paid personally costs
-    its invoice. A packaged one with no rate has no after-tax cost: None, never the invoice standing in.
+def effective_cost(amount, packaged, gst_free, rate_percent, gst_amount=None):
+    """What an expense costs after tax, to the cent (half away from zero). `rate_percent` is the marginal rate as a
+    percentage (None: not entered). An expense paid personally costs its invoice. A packaged one is paid entirely
+    from pre-tax salary, as the provider's package is (the post-tax contribution is set by the car's value, not
+    by any expense): the GST is claimed back and the rest saves the tax on it. With no rate there is no after-tax
+    cost: None, never the invoice standing in.
     `gst_amount` is the GST the document states, when it was read: it replaces the GST rule, so what is left is
     `amount - gst_amount`. `gst_free` is the category's "GST only partly applies" option (the column kept its old
     name): the GST is not assumed to be one eleventh, so with no `gst_amount` known none is counted."""
@@ -343,18 +344,13 @@ def effective_cost(amount, packaged, gst_free, pretax, posttax, rate_percent, gs
         return amount
     if rate_percent is None:
         return None
-    pretax, posttax = pretax or Decimal(0), posttax or Decimal(0)
-    if pretax + posttax <= 0:
-        pretax, posttax = Decimal(1), Decimal(0)
     with localcontext() as ctx:
         ctx.prec = 60            # one division, at the end, so the only rounding is to the cent
         if gst_amount is not None:
-            numerator = (amount - gst_amount) * (pretax * (100 - rate_percent) + 100 * posttax)
-            denominator = 100 * (pretax + posttax)
-            return (numerator / denominator).quantize(CENTS, ROUND_HALF_UP)
-        numerator = amount * (1 if gst_free else 10) * (pretax * (100 - rate_percent) + 100 * posttax)
-        denominator = (1 if gst_free else 11) * 100 * (pretax + posttax)
-        return (numerator / denominator).quantize(CENTS, ROUND_HALF_UP)
+            ex_gst = (amount - gst_amount) * (100 - rate_percent) / 100
+        else:
+            ex_gst = amount * (1 if gst_free else 10) * (100 - rate_percent) / ((1 if gst_free else 11) * 100)
+        return ex_gst.quantize(CENTS, ROUND_HALF_UP)
 
 
 def ev_rate(rates, year):
@@ -419,8 +415,8 @@ def after_tax_lines(rows, key):
     lines = {}
     for row in rows:
         packaged = is_packaged(row["packaged"], row["lease_id"] is not None, row["budget_pool"], row["kind"])
-        cost = effective_cost(row["amount"], packaged, row["gst_free"], row["pretax_payment"], row["posttax_payment"],
-                              row["marginal_rate"], gst_amount=row["gst_amount"])
+        cost = effective_cost(row["amount"], packaged, row["gst_free"], row["marginal_rate"],
+                              gst_amount=row["gst_amount"])
         line = lines.setdefault(key(row), {"invoice": Decimal(0), "effective": Decimal(0), "packaged": 0})
         line["invoice"] += row["amount"]
         line["packaged"] += 1 if packaged else 0

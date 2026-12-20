@@ -95,9 +95,8 @@ arithmetic on what you enter, with deliberate simplifications, and **it is not t
 
 Two things are entered once: under Settings → Tax, for each **income tax year** (1 July to 30 June), the
 **tax bracket** your taxable income falls in and your **Medicare levy** status (the bracket only, never a
-salary: see [Tax year, bracket and Medicare status](#tax-year-bracket-and-medicare-status)); and, for each
-lease, its pre-tax and post-tax payments. An expense's date decides its income year, and its **rate** is that
-year's:
+salary: see [Tax year, bracket and Medicare status](#tax-year-bracket-and-medicare-status)). An expense's date
+decides its income year, and its **rate** is that year's:
 
 ```text
 rate        = the bracket's rate + the Medicare levy (2%, 1% half exempt, 0 exempt)
@@ -113,13 +112,14 @@ package, on a lease that covers its date:
 ex GST      = invoice amount − its GST            if the expense has a GST read from the document
             = invoice amount                      else if the category's GST only partly applies
             = invoice amount × 10 ÷ 11            otherwise
-post share  = post-tax payment ÷ (pre-tax payment + post-tax payment)      (0 when the two add to nothing)
-after tax   = ex GST × ((1 − post share) × (1 − rate) + post share)
+after tax   = ex GST × (1 − rate)
 ```
 
 An expense paid personally costs its invoice amount. A rebate (a negative amount) follows the same formula.
-The result is rounded half up to the cent, once, at the end. A packaged expense on a date no lease covers
-(you chose *The package* by hand) has a post share of 0.
+The result is rounded half up to the cent, once, at the end. Every packaged expense is paid wholly from pre-tax
+salary, as the provider's package is; the lease's own post-tax payment doesn't split it, because that
+contribution is set by the car's value (the FBT taxable value under the employee contribution method), not by
+any expense.
 
 **Which expenses are packaged.** On the expense form, **Paid from** is *Automatic*, *The package* or
 *Personally*. *Automatic* means paid from the package when a lease of that car covers the expense's date (in
@@ -129,22 +129,22 @@ override that. Existing expenses are all *Automatic*, so nothing has to be enter
 **Simplifications.** GST is taken to be a flat 1/11 of an invoice, except in a category whose GST only partly
 applies (the Categories page has a **GST only partly applies** tick, ticked for Registration to start with: a
 registration notice has GST on its CTP insurance part and none on the rest). There the GST is not assumed: it is the
-GST read from the invoice or entered on the expense, and with none known the expense is treated as having no GST. The part of the package paid from after-tax pay is
-taken to be the lease's own post-tax share of its payments, applied to every packaged expense. Payroll
+GST read from the invoice or entered on the expense, and with none known the expense is treated as having no GST.
+What an expense saves is its own ex-GST amount at your marginal rate: the lease's fixed deductions (the post-tax
+contribution and its GST, the provider's fee) are separate from it and are not shared out over expenses. Payroll
 timing, the cap on a package, and anything about your tax return other than the marginal rate are not
 modelled.
 
 **Worked example** (invented figures). An insurance invoice of $1,100.00 (GST included), dated in 2025–26, on a
-lease paying $300.00 pre-tax and $20.00 post-tax a pay. For 2025–26 the bracket chosen is $45,001 – $135,000
-(30%), not exempt from the Medicare levy, so the rate is 32%:
+lease that covers its date. For 2025–26 the bracket chosen is $45,001 – $135,000 (30%), not exempt from the Medicare
+levy, so the rate is 32%:
 
 ```text
 ex GST      = 1,100.00 × 10 ÷ 11                        = 1,000.00
-post share  = 20.00 ÷ (300.00 + 20.00)                  = 0.0625
-after tax   = 1,000.00 × (0.9375 × 0.68 + 0.0625)       = 700.00
+after tax   = 1,000.00 × (1 − 0.32)                     = 680.00
 ```
 
-The same $1,100.00 on a category whose GST only partly applies, with no GST entered, is 1,100.00 × 0.7 = $770.00.
+The same $1,100.00 on a category whose GST only partly applies, with no GST entered, is 1,100.00 × 0.68 = $748.00.
 
 **Home charging reimbursement.** For a battery electric car on a lease that has *Home charging is reimbursed at
 the ATO's cents-per-km rate* ticked, the FBT year report adds, for each FBT year:

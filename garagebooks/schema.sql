@@ -1965,3 +1965,30 @@ CREATE TRIGGER note_signed_in AFTER INSERT OR UPDATE OF refresh_token ON garageb
     FOR EACH ROW EXECUTE FUNCTION garagebooks.note_onedrive_signed_in();
 UPDATE garagebooks.setting SET onedrive_signed_in = EXISTS (SELECT 1 FROM garagebooks.onedrive_account
     WHERE refresh_token IS NOT NULL) WHERE id = 1 AND NOT onedrive_signed_in;
+
+-- The after-tax function once more: a packaged expense is paid entirely from pre-tax salary, so the lease's own
+-- pre-tax and post-tax payments no longer split it (the provider's post-tax contribution is set by the car's
+-- value, not by any expense). Columns as before; lease.effective_cost() is the Python twin.
+--   effective = (amount, or amount - gst_amount, or amount x 10 / 11 unless category.gst_free)
+--               x (1 - rate / 100), rounded half away from zero to the cent; no rate: NULL for a packaged expense
+CREATE OR REPLACE FUNCTION garagebooks.expense_after_tax(tz text)
+RETURNS TABLE (expense_id bigint, car_id smallint, occurred_at timestamptz, amount numeric,
+               packaged boolean, effective_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT e.id, e.car_id, e.occurred_at, e.amount, p.packaged,
+           CASE WHEN NOT p.packaged THEN e.amount
+                WHEN r.rate IS NULL THEN NULL
+                WHEN e.gst_amount IS NOT NULL THEN round((e.amount - e.gst_amount) * (100 - r.rate) / 100, 2)
+                ELSE round(e.amount * CASE WHEN k.gst_free THEN 1 ELSE 10 END * (100 - r.rate)
+                               / ((CASE WHEN k.gst_free THEN 1 ELSE 11 END) * 100), 2) END
+    FROM garagebooks.expense e
+    JOIN garagebooks.category k ON k.id = e.category_id
+    LEFT JOIN LATERAL (SELECT l.id FROM garagebooks.lease l
+                       WHERE l.car_id = e.car_id
+                         AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
+                       ORDER BY l.start_date LIMIT 1) l ON true
+    CROSS JOIN LATERAL (SELECT COALESCE(e.packaged, l.id IS NOT NULL AND k.budget_pool IS NOT NULL
+                                                    AND k.kind <> 'purchase') AS packaged) p
+    CROSS JOIN LATERAL (SELECT garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE tz)::date) AS rate) r
+$fn$;
