@@ -51,8 +51,10 @@ sample-invoices: ## Write made-up invoice PDFs into the stack's invoice folder
 
 # ---- releasing ----------------------------------------------------------------------------------
 
-.PHONY: changelog
-changelog: ## Build a release's CHANGELOG.md entry from changelog.d/; VERSION=X.Y.Z-rcN
+.PHONY: release-prep changelog
+release-prep: ## On a new branch from main: the changelog entry and fresh docs screenshots for a release; VERSION=X.Y.Z-rcN
+	scripts/release_prep.sh $(VERSION)
+changelog: ## Only the CHANGELOG.md entry, from changelog.d/ (release-prep runs it); VERSION=X.Y.Z-rcN
 	.venv/bin/python scripts/changelog.py $(VERSION)
 
 # ---- browser tests and OneDrive -----------------------------------------------------------------

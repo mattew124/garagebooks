@@ -23,6 +23,7 @@ nav = [
   { "Dashboard" = "dashboard.md" },
   { "Reference" = "reference.md" },
   { "Development" = "development.md" },
+  { "Development and release workflow" = "workflow.md" },
   { "Roadmap" = "roadmap.md" },
   { "Leases" = "leases.md" },
   { "Claims connector" = "claims-connector.md" },

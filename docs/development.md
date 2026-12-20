@@ -91,10 +91,11 @@ CI fails a pull request that does not clear these, and you can run each of them 
   per property; CI sets `HYPOTHESIS_PROFILE=ci` for 200 (the route tests use 15 locally and 40 in CI, as each is a real
   request on a real database). The `.hypothesis/` folder is a cache of what it has found: leave it out of commits.
 - **Vulnerability scans.** Ruff and Bandit lint the code, CodeQL analyses it, and Trivy scans the
-  dependencies and the image (`.github/workflows/security.yml`, weekly as well as on each change).
+  dependencies and the image (`.github/workflows/security.yml`, on each pull request and weekly).
 - **A software bill of materials.** The release workflow lists what is in each published image (every
   operating system and Python package, with its version) as SPDX JSON, one file per platform, and attaches
-  both to the GitHub release as `garagebooks-<tag>-<platform>.spdx.json`.
+  both to the GitHub release as `garagebooks-<tag>-<platform>.spdx.json`. It then attaches CycloneDX ones for the
+  image and the source (`.github/workflows/sbom.yml`).
 
 ## Testing against a TeslaMate release
 
@@ -179,7 +180,8 @@ It needs the `gh` CLI and `zstd`. Databases and SARIF results go to `.dev/codeql
 `main` is the default branch. Pull requests go into it, from a branch made from `origin/main`. The
 main checkout runs `main` on its dev stack, `/garagebooks-dev/`, and that is where the combined work is tried.
 Releases are tagged on `main`
-([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)).
+([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)). The whole path, and what runs at each
+stage, is in [Development and release workflow](workflow.md).
 
 ## Dev stack
 
@@ -342,9 +344,9 @@ real cars and charging costs. They come from invented data only, in two ways:
 
 - **The app's own pages** (the expense list, the Add form, Settings, Invoice storage, Cars, Categories,
   Reminders, History) are taken by the browser suite, `tests/e2e/test_screenshots.py`, from the fixed-date data in
-  `tests/e2e/seed.py`. The same bytes come out every run, so an unchanged page gives an unchanged file. When
-  `main` changes, the *Docs screenshots* workflow retakes them into `docs/images/` and commits any that
-  differ (`[skip ci]`). Don't edit those files by hand; to see them locally run
+  `tests/e2e/seed.py`. The same bytes come out every run, so an unchanged page gives an unchanged file. They are retaken for
+  each release: `make release-prep` fetches them from the *Docs screenshots* workflow into the release's pull request, so
+  between releases a picture can be older than the text beside it. Don't edit those files by hand; to see them locally run
   `TEST_TESLAMATE=0 .venv/bin/python -m pytest -m e2e tests/e2e/test_screenshots.py` (files land in
   `.dev/e2e-screenshots`; `TEST_TESLAMATE=0` matches CI, and a run with TeslaMate draws a few pages differently).
   A new page is a new row in `SHOTS` there plus a reference in the docs.
@@ -391,5 +393,5 @@ Version numbering and the candidate-to-stable steps are in
 Three things check this, from cheapest to most thorough:
 
 - `tests/test_docs_drift.py` fails when the app reads a setting, or the Makefile has a target, that no page mentions.
-- The *Docs sync* workflow runs weekly on `main` (and by hand), reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/weekly`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
+- The *Docs sync* workflow is run by hand before a release. It reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/release`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 - `/docs-sync` in Claude Code sweeps the whole repo for drift on demand.

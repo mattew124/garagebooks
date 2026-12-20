@@ -1,12 +1,17 @@
+# Every check a pull request must pass (docs/workflow.md). A merge and a release run the same jobs by calling this
+# file: edge.yml and release.yml.
 name: CI
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels the run on the commit it replaces. Any other run is a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:

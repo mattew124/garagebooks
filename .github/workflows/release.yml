@@ -133,3 +133,16 @@ jobs:
           scripts/changelog-entry.sh "$TAG" > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --generate-notes \
             --title "$TAG" "$flag" "$RUNNER_TEMP"/sbom/*.spdx.json
+
+  # The CycloneDX bills of materials (image and source), attested and attached to the release made above.
+  sbom:
+    needs: [image, notes]
+    uses: ./.github/workflows/sbom.yml
+    with:
+      tag: ${{ github.ref_name }}
+      digest: ${{ needs.image.outputs.digest }}
+    permissions:
+      contents: write
+      packages: read
+      id-token: write
+      attestations: write
