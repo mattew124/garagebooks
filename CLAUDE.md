@@ -74,7 +74,8 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 ## Commands
 
 Everything runs through `make`; `make help` lists each target with its options, so don't read the `Makefile` or
-`scripts/` to find one. Start a checkout with `make setup`. Merge a pull request with `make ship PR=<number>`.
+`scripts/` to find one. Start a checkout with `make setup`. Merge with `make ship PR=<number>`, or several with
+`make ship PRS="<number> <number>"`.
 More in [docs/development.md](docs/development.md). A new `dev.sh` command gets a target, with its options in its
 help line, in the same change.
 
