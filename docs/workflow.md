@@ -86,6 +86,7 @@ Nothing here is required by GitHub, which runs its own copy. It is for finding a
 | `make test FILES=...`, `make test-plain` | `test`, `no-teslamate` |
 | `make test-e2e` | `e2e` |
 | `.venv/bin/ruff check .`, `.venv/bin/vulture` | part of `lint` |
+| The Claude Code Stop hook (`.claude/hooks/on-stop.sh`), when a session finishes | ruff and vulture, part of `lint` |
 | `make codeql` | CodeQL |
 | `make test-browser` | Nothing: Grafana, OneDrive and the claims connector need a running stack, so this is only ever local |
 
