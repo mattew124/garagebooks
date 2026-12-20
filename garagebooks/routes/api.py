@@ -136,7 +136,7 @@ def api_prefill(ctx):
         queries = invoices.station_queries(text + again) or ([guess["address"]] if guess.get("address") else [])
         if guess["vendor"] and queries:             # a station's suburb is not part of its name
             guess["vendor"] = vendors.without_suburb(guess["vendor"], queries[0])
-        place = ctx.stations.find(queries, station=guess["vendor"])
+        place = ctx.stations.find(queries, station=vendors.station_names(guess["vendor"], names))
         if place:
             location = place["query"]
             location_note = (f"From the receipt's address{'' if place['exact'] else ' (the street, not the exact spot)'}. "

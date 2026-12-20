@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
+from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation, vendors
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_offer, claim_summary, local_day, offer_args, or_404, today_here
@@ -409,7 +409,11 @@ def locate(ctx, values, current=None):
     if current and current["place"] == place and current["latitude"] is not None:
         values["latitude"], values["longitude"] = current["latitude"], current["longitude"]
         return
-    found = ctx.stations.find_place(place, station=values.get("vendor") if values.get("litres") is not None else None)
+    station = None
+    if values.get("litres") is not None:
+        with ctx.connect() as conn:
+            station = vendors.station_names(values.get("vendor"), vendors.alias_map(conn))
+    found = ctx.stations.find_place(place, station=station)
     values["latitude"], values["longitude"] = found if found else (None, None)
 
 
