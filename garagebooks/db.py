@@ -723,11 +723,11 @@ _SELECT = """
 """
 
 # What the cost after tax needs of an expense (lease.effective_cost works it out): its own choice, its
-# category's pool, kind and GST status, the payments of the lease covering its date in time zone %(tz)s, and the
+# category's pool, kind and GST status, the lease covering its date in time zone %(tz)s, and the
 # marginal rate for the income year of that date (None when no tax bracket is chosen for it or before it).
 _AFTER_TAX_SELECT = """
     SELECT e.id, e.car_id, e.category_id, cat.name AS category, cat.kind, cat.budget_pool, cat.gst_free, e.amount,
-           e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id, l.pretax_payment, l.posttax_payment,
+           e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id,
            garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE %(tz)s)::date) AS marginal_rate
     FROM garagebooks.expense e
     JOIN garagebooks.category cat ON cat.id = e.category_id

@@ -39,8 +39,8 @@ def after_tax_view(rows, rate_set):
     costs, packaged, total, needs_gst = {}, 0, Decimal(0), set()
     for row in rows:
         paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["budget_pool"], row["kind"])
-        cost = lease.effective_cost(row["amount"], paid_from_package, row["gst_free"], row["pretax_payment"],
-                                    row["posttax_payment"], row["marginal_rate"], gst_amount=row["gst_amount"])
+        cost = lease.effective_cost(row["amount"], paid_from_package, row["gst_free"], row["marginal_rate"],
+                                    gst_amount=row["gst_amount"])
         if paid_from_package:
             packaged += 1
             costs[row["id"]] = cost
