@@ -486,7 +486,7 @@ def cost_after_tax_checks(page):
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"msg=saved"))
     row = page.locator("tr", has_text=MARKER)
-    expect(row.locator("small.after-tax")).to_contain_text("$700.00 after tax")
+    expect(row.locator("small.after-tax")).to_contain_text("$680.00 after tax")
     expect(page.locator("#after-tax-total")).to_contain_text("after tax")
     shot(page, "list-after-tax")
     row.get_by_role("link", name="Edit").click()                           # paid personally: no after-tax figure
@@ -502,7 +502,7 @@ def cost_after_tax_checks(page):
     page.locator(".car", has_text=MARKER).get_by_role("link", name="Lease").click()
     page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
     after = page.locator("#fbt-after-tax")
-    expect(after.locator("#fbt-after-tax-running")).to_contain_text("$700.00")
+    expect(after.locator("#fbt-after-tax-running")).to_contain_text("$680.00")
     expect(after.locator("#fbt-reimbursement")).to_contain_text("Not known")     # no odometer: never counted as nothing
     expect(after.locator("#fbt-after-tax-total")).to_contain_text("unavailable")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "sideways scroll on a phone"

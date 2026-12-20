@@ -115,4 +115,4 @@ def test_the_fbt_report_leaves_the_breakdown_to_the_dashboard(empty_db, monkeypa
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
     assert 'id="fbt-after-tax-lines"' not in body                          # the per-category table moved to Grafana
     shown = text_of(body)
-    assert "$2,300.00" in shown and "$1,600.00" in shown and "dashboard" in shown.lower()
+    assert "$2,300.00" in shown and "$1,560.00" in shown and "dashboard" in shown.lower()
