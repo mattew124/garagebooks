@@ -71,11 +71,12 @@ def sweep(repo, tmp_path, *args, now=None, docker_dangling="", docker_containers
     )
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     # GitHub: says which commits a merged pull request holds (`merged`), and that no branch has an open one.
+    # None: every call fails, as it does offline.
     gh = stubs / "gh"
-    gh.write_text('#!/bin/sh\ncase "$*" in *"/pulls"*) for s in $MERGED_SHAS; do case "$*" in *"$s"*) echo 1; exit 0;; '
+    gh.write_text("#!/bin/sh\nexit 1\n" if merged is None else '#!/bin/sh\ncase "$*" in *"/pulls"*) for s in $MERGED_SHAS; do case "$*" in *"$s"*) echo 1; exit 0;; '
                   'esac; done; echo 0;; "pr list"*) echo 0;; *) exit 1;; esac\n')
     gh.chmod(0o755)
-    env["MERGED_SHAS"] = " ".join(merged)
+    env["MERGED_SHAS"] = " ".join(merged or ())
     env["PATH"] = f"{stubs}{os.pathsep}{env['PATH']}"
     env["DOCKER_LOG"] = str(log)
     env["DOCKER_DANGLING"] = docker_dangling
@@ -179,6 +180,17 @@ def test_work_added_after_the_squash_merge_is_kept(tmp_path):
     assert r.returncode == 0, r.stderr
     assert wt.exists()
     assert "more-branch" in branches(repo)
+
+
+def test_everything_not_in_main_is_kept_when_github_cannot_be_asked(tmp_path):
+    repo = make_repo(tmp_path)
+    wt = add_worktree(repo, tmp_path, "offline", "offline-branch")
+    commit(wt, "feature.txt")
+    later = int(time.time()) + 10 * 86400
+    r, _ = sweep(repo, tmp_path, "--apply", now=later, docker=False, merged=None)
+    assert r.returncode == 0, r.stderr
+    assert wt.exists()
+    assert {"offline-branch", "unique-work"} <= branches(repo)
 
 
 def test_it_sweeps_its_own_repository_when_started_outside_one(tmp_path):
