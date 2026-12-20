@@ -191,8 +191,10 @@ network, so it can't touch live data. It listens on localhost unless `dev.env` s
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
 
 The test database runs the newest PostgreSQL TeslaMate supports (`POSTGRES_NEWEST` in `garagebooks/compat.py`), and
-copies TeslaMate's rows with `COPY`, which works from any supported version. Raising that version gives the test
-database a new, empty data folder, so the next `make up` seeds it again (`make reset` does the same by hand).
+copies TeslaMate's rows with `COPY`, which works from any supported version. When that version is raised, the next
+`make up` upgrades the test database first (`scripts/upgrade-dev-db.sh`): the postgres image won't start on an older
+major's data, so the script dumps it with the old version, loads it into the new one, and keeps the old cluster in
+the volume (as `<major>/pre-upgrade`) until `make reset`.
 
 Only one `make test-browser` runs at a time on a host (others wait up to an hour for the lock), and its container is
 capped at 2 CPUs and 3 GB (`BROWSER_CPUS`, `BROWSER_MEMORY`).
