@@ -2,7 +2,7 @@
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q     # starts a throwaway postgres:18 container
+.venv/bin/python -m pytest -q     # starts a throwaway postgres:19 container
 .venv/bin/python -m pytest -q -n auto   # the same, in parallel: about three times faster on four cores
 ```
 
@@ -189,6 +189,10 @@ The dev stack runs the UI and Grafana on their own test database, not on the Tes
 network, so it can't touch live data. It listens on localhost unless `dev.env` says otherwise
 (see `dev.env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
+
+The test database runs the newest PostgreSQL TeslaMate supports (`POSTGRES_NEWEST` in `garagebooks/compat.py`), and
+copies TeslaMate's rows with `COPY`, which works from any supported version. Raising that version gives the test
+database a new, empty data folder, so the next `make up` seeds it again (`make reset` does the same by hand).
 
 Only one `make test-browser` runs at a time on a host (others wait up to an hour for the lock), and its container is
 capped at 2 CPUs and 3 GB (`BROWSER_CPUS`, `BROWSER_MEMORY`).

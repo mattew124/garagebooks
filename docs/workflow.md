@@ -58,13 +58,14 @@ exactly what they say. This page explains them, and a test fails when its table 
 
 ### The jobs in CI
 
-All five must pass before a merge.
+All six must pass before a merge.
 
 | Job | What it checks |
 |---|---|
 | `lint` | Changelog entry, ruff, vulture (dead code), Bandit (security lint), Hadolint (Dockerfiles) |
 | `test` | The suite with TeslaMate's tables, with the coverage floor, and that the image builds |
 | `no-teslamate` | The suite with no TeslaMate at all, as it is optional |
+| `postgres-oldest` | The suite on the oldest PostgreSQL TeslaMate supports; every other job runs on the newest |
 | `teslamate-recorded` | The suite on the real schema of the TeslaMate release this version names as tested |
 | `e2e` | The app in a real browser: every page and main workflow |
 
@@ -72,7 +73,7 @@ All five must pass before a merge.
 
 | Job | What it does |
 |---|---|
-| `test` | Calls CI: the five jobs above, on `main` as merged |
+| `test` | Calls CI: the six jobs above, on `main` as merged |
 | `image` | Builds the image, scans it with Trivy, and only then publishes `:edge` and `:sha-<commit>` |
 
 Merges close together cancel the older run, so a burst of merges makes one image.
@@ -95,6 +96,6 @@ Trivy, ZAP, Hadolint and the image's bill of materials run only on GitHub.
 
 These live in the repository's settings on GitHub:
 
-- `main` takes pull requests only, and needs the five CI jobs above. A branch need not be up to date with `main`: the edge
+- `main` takes pull requests only, and needs the six CI jobs above. A branch need not be up to date with `main`: the edge
   run tests the combination.
 - Workflows get a read-only token unless a job asks for more.

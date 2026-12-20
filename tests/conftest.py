@@ -36,7 +36,7 @@ settings.register_profile("ci", max_examples=200, deadline=None, print_blob=True
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 ROOT =Path(__file__).resolve().parent.parent
-IMAGE = os.environ.get("TEST_PG_IMAGE", "postgres:18-trixie")
+IMAGE = os.environ.get("TEST_PG_IMAGE", f"postgres:{compat.POSTGRES_NEWEST}-trixie")
 
 TESLAMATE = os.environ.get("TEST_TESLAMATE", "1").strip() != "0"
 TESLAMATE_IMAGE = os.environ.get("TEST_TESLAMATE_IMAGE") or f"teslamate/teslamate:{compat.TESTED_TESLAMATE}"

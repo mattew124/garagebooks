@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18-trixie
+        image: postgres:19-trixie
         env:
           POSTGRES_PASSWORD: ci-only
           POSTGRES_DB: teslamate
