@@ -27,7 +27,9 @@ def info(checkout, env=None):
 def repo(tmp_path):
     main = tmp_path / "garagebooks"
     (main / "scripts").mkdir(parents=True)
-    shutil.copy(ROOT / "scripts" / "dev.sh", main / "scripts" / "dev.sh")
+    for name in ("dev.sh", "merged.sh"):
+        if (ROOT / "scripts" / name).exists():
+            shutil.copy(ROOT / "scripts" / name, main / "scripts" / name)
     (main / ".gitignore").write_text(".dev/\n")   # as in the repository
     git(main, "init", "-q", "-b", "main")
     git(main, "add", ".")
@@ -251,6 +253,24 @@ def test_prune_removes_the_stack_of_a_merged_branch(repo, tmp_path):
     assert not (wt / ".dev").exists()
     assert (wt / "done.txt").exists(), "the checkout itself stays"
     assert "garagebooks-dev-done" in r.stdout
+
+
+@pytest.mark.parametrize(("in_merged_pr", "pruned"), [("1", True), ("0", False)], ids=["squash-merged", "still-open"])
+def test_prune_asks_github_about_a_branch_whose_commits_are_not_in_main(repo, tmp_path, in_merged_pr, pruned):
+    """Pull requests are squash-merged, which leaves the branch's own commits out of main."""
+    wt = worktree(repo, "squashed")
+    (wt / "squashed.txt").write_text("work")
+    git(wt, "add", ".")
+    git(wt, "commit", "-q", "-m", "work")
+    (wt / ".dev").mkdir()
+    (wt / ".dev" / "env").write_text("DEV_ADMIN_DB_PASS=x\n")
+    env = fake_tools(tmp_path, {"garagebooks-dev-squashed": wt})
+    gh = tmp_path / "bin" / "gh"
+    gh.write_text(f"#!/bin/sh\necho {in_merged_pr}\n")
+    gh.chmod(0o755)
+    r = dev(repo, env, "prune")
+    assert r.returncode == 0, r.stderr
+    assert bool(downs(tmp_path)) is pruned
 
 
 def test_prune_keeps_branches_that_have_not_merged(repo, tmp_path):
