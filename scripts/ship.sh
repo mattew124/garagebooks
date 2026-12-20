@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Merge a pull request, wait for CI to publish its edge image, then run that image on the main dev stack.
+# Merge pull requests, wait for CI to publish the edge image, then run that image on the main dev stack.
 #
-#   scripts/ship.sh PR          squash-merge PR once its required checks pass, then wait and deploy
+#   scripts/ship.sh PR [PR...]  squash-merge them in that order, then wait and deploy once, from the last commit
 #   scripts/ship.sh --wait SHA  only wait for SHA's edge image and deploy it (what the detached waiter runs)
+#
+# Nothing merges unless every pull request given is ready: open, not a draft, into main, its required checks passed.
+# Several are first merged on trial, here, in a checkout that is thrown away: a conflict stops the batch, and when two
+# of them change the same file (docs and the changelog aside), or one changes schema.sql, the test suite runs on
+# the combination. GitHub's merge queue would do this, but only an organisation's repository can have one. Each merge
+# names the commit that was checked, so a push made since is refused.
 #
 # The merge returns at once. The waiter is detached (systemd-run --user, or setsid when that is missing), so it
 # outlives the terminal or session that started it, and logs to $SHIP_LOG. It waits for the "Edge image"
@@ -11,7 +17,10 @@
 # checked. A run cancelled because a newer commit was pushed (merges close together make one image) is left to
 # that commit's own waiter. Every `gh` call is retried (GitHub answers an HTTP 503 now and then), a run that is not
 # finished when `gh run watch` returns is watched again, and a waiter that cannot go on says so through
-# SHIP_NOTIFY_CMD: it never dies silently, which would leave the stack on the old image. The deploy is `make up IMAGE=<repository>:sha-<commit>` in the main checkout. Merges close together
+# SHIP_NOTIFY_CMD: it never dies silently, which would leave the stack on the old image. The deploy moves the main checkout forward to that commit, then runs
+# `make up IMAGE=<repository>:sha-<commit>` there: the stack uses the checkout's compose files and scripts, so the
+# two must match. A checkout that can't move (another branch, or edits in the way) is reported, left as it is, and
+# nothing is deployed. Merges close together
 # queue on a lock, and the images can finish in either order: a commit is skipped when a descendant of it was
 # already deployed, so the newest image is the one left running.
 #
@@ -20,6 +29,7 @@
 #   SHIP_WAIT_SECONDS  how long to wait for the image run (default 2700)
 #   SHIP_LOCK_SECONDS  how long a deploy waits for the one before it (default 1800)
 #   SHIP_GH_TRIES      how often a failing `gh` call is tried before giving up (default 6)
+#   SHIP_TEST_CMD      what tests a trial merge, run in its checkout (default: pytest without TeslaMate, 3 workers)
 #   SHIP_LOG           the waiter's log (default ~/.cache/garagebooks/ship.log)
 #   SHIP_LOCK          the lock file (default ~/.cache/garagebooks/ship.lock)
 #   SHIP_STATE         the commit last deployed (default ~/.cache/garagebooks/ship.last)
@@ -78,6 +88,12 @@ newest_run_sha() {
     gh_retry run list --workflow edge.yml --limit 1 --json headSha --jq '.[0].headSha // empty'
 }
 
+# The main checkout at this commit, or a newer one it already has. Only ever a fast-forward.
+move_main_checkout() {
+    [ "$(git -C "$main" symbolic-ref -q --short HEAD)" = main ] || return 1
+    git -C "$main" merge -q --ff-only "$1"
+}
+
 wait_and_deploy() {
     local sha="$1" short image run waited=0 conclusion last name
     short="${sha:0:7}"
@@ -126,6 +142,10 @@ wait_and_deploy() {
             say "skipping $short: a newer commit (${last:0:7}) is already deployed"
             exit 0
         fi
+        if ! move_main_checkout "$sha"; then
+            notify error "the main checkout ($main) can't move to $short (another branch, or edits in the way), so it was not deployed; the dev stack is unchanged"
+            exit 1
+        fi
         say "deploying $image"
         if make -C "$main" up IMAGE="$image"; then
             echo "$sha" > "$state"
@@ -151,20 +171,83 @@ detach() {
     fi
 }
 
+# ---- merging -----------------------------------------------------------------------------------------------------
+
+declare -A head=()          # pull request -> the commit that was checked
+
+check_ready() {
+    local pr="$1" state draft base
+    read -r state draft base "head[$pr]" < <(gh_retry pr view "$pr" --json state,isDraft,baseRefName,headRefOid \
+        --jq '"\(.state) \(.isDraft) \(.baseRefName) \(.headRefOid)"') || die "could not read pull request $pr"
+    [ "$state" = OPEN ] || die "pull request $pr is not open ($state)"
+    [ "$draft" = false ] || die "pull request $pr is a draft; mark it ready first: gh pr ready $pr"
+    [ "$base" = main ] || die "pull request $pr goes into $base, not main"
+    gh pr checks "$pr" --required >/dev/null || die "pull request $pr has required checks that have not passed"
+}
+
+# Merge them all here, in order, without touching any branch or checkout. Sets $trial to the resulting commit, and
+# $together when the combination needs its own test run.
+trial_merge() {
+    local pr out tree file files
+    local -A seen=()
+    together=""
+    git -C "$main" fetch -q origin main || die "could not fetch main"
+    trial="$(git -C "$main" rev-parse origin/main)"
+    for pr in "$@"; do
+        git -C "$main" fetch -q origin "refs/pull/$pr/head" || die "could not fetch pull request $pr"
+        out="$(git -C "$main" merge-tree --write-tree --name-only --no-messages "$trial" "${head[$pr]}")" \
+            || die "pull request $pr conflicts with main or one before it, in: $(tail -n +2 <<<"$out" | paste -sd' '). Nothing was merged"
+        tree="$(head -n 1 <<<"$out")"
+        files="$(git -C "$main" diff --name-only "origin/main...${head[$pr]}")"
+        while IFS= read -r file; do
+            case "$file" in ""|docs/*|changelog.d/*|*.md) continue ;; esac
+            [ -z "${seen[$file]:-}" ] && [ "${file##*/}" != schema.sql ] || together=1
+            seen[$file]=1
+        done <<<"$files"
+        trial="$(git -C "$main" -c user.name=ship -c user.email=ship@localhost commit-tree "$tree" \
+            -p "$trial" -p "${head[$pr]}" -m "Trial merge of #$pr")"
+    done
+}
+
+test_trial() {
+    local dir rc=0
+    dir="$(mktemp -d)"
+    git -C "$main" worktree add -q --detach "$dir/trial" "$trial" || { rm -rf "$dir"; die "could not check out the trial merge"; }
+    echo "These pull requests can affect each other: testing them together before merging."
+    (cd "$dir/trial" && bash -c "${SHIP_TEST_CMD:-TEST_TESLAMATE=0 '$main/.venv/bin/python' -m pytest -q -n 3}") || rc=1
+    git -C "$main" worktree remove --force "$dir/trial"
+    rm -rf "$dir"
+    [ "$rc" = 0 ] || die "the pull requests fail their tests together. Nothing was merged"
+}
+
+ship_prs() {
+    local pr sha="" done="" failed=""
+    for pr in "$@"; do [[ "$pr" =~ ^[0-9]+$ ]] || die "not a pull request number: $pr"; done
+    for pr in "$@"; do check_ready "$pr"; done
+    if [ "$#" -gt 1 ]; then
+        trial_merge "$@"
+        [ -z "$together" ] || test_trial
+    fi
+    for pr in "$@"; do
+        # Tried again: GitHub takes a moment to work out that the next one still merges after the one before it.
+        if ! gh_retry pr merge "$pr" --squash --match-head-commit "${head[$pr]}"; then failed="$pr"; break; fi
+        done="$done $pr"
+        sha="$(gh_retry pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)" || sha=""
+    done
+    [ -z "$failed" ] || echo "ship: pull request $failed did not merge, so the batch stopped there. Merged:${done:- none}" >&2
+    [ -n "$done" ] || exit 1
+    [ -n "$sha" ] || die "merged$done, but GitHub has no merge commit for the last one yet; run: ship.sh --wait <commit>"
+    detach "$sha"
+    [ -z "$failed" ]
+}
+
 # Everything below is one function and the last line runs it and exits, so bash has read the whole script before it
 # starts: a waiter keeps working when this file changes under it (a git pull in the main checkout, say).
 ship() {
     case "${1:-}" in
-        "") die "usage: ship.sh PR | ship.sh --wait SHA" ;;
+        "") die "usage: ship.sh PR [PR...] | ship.sh --wait SHA" ;;
         --wait) [ -n "${2:-}" ] || die "--wait needs a commit"; wait_and_deploy "$2" ;;
-        *)
-            pr="$1"
-            gh pr checks "$pr" --required >/dev/null || die "pull request $pr has required checks that have not passed"
-            gh pr merge "$pr" --squash
-            sha="$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)"
-            [ -n "$sha" ] || die "pull request $pr merged, but GitHub has no merge commit for it yet; run: ship.sh --wait <commit>"
-            detach "$sha"
-            ;;
+        *) ship_prs "$@" ;;
     esac
 }
 ship "$@"; exit $?

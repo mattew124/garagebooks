@@ -239,6 +239,15 @@ of an older commit, and only the newest is deployed. Its progress is in `~/.cach
 `SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
 finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 
+`make ship PRS="12 15 14"` merges several in that order and deploys once. Nothing merges unless all of them are ready
+(not a draft, required checks passed) and they merge together without a conflict. When two change the same file, or one
+changes `schema.sql`, the test suite runs on the combination first. If GitHub refuses one part way, the batch stops there
+and says which merged.
+
+A deploy first moves the main checkout forward to the same commit, because the stack runs the image with that checkout's
+compose files and scripts. If it can't (another branch is checked out, or edits are in the way), it says so and
+deploys nothing.
+
 Several merges at once are safe. Each starts a waiter of its own, and the deploys take turns on a lock, so two
 `make up` never run together; a commit whose image finishes after a newer one was deployed is skipped. A waiter retries
 a GitHub error (an HTTP 503, say) and watches a run again if the watch is cut off, and one that has to give up (GitHub
