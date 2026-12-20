@@ -337,6 +337,13 @@ migrate_with_teslamate_image() {
 # loaded here: the app creates it when it starts, exactly as it does in production.
 # Sets FIRST_RUN for seed_data.
 prepare_database() {
+    local vol="${PROJECT}_dev-db" newest
+    # A test database left on an older PostgreSQL major (POSTGRES_NEWEST was raised) won't start on the new image.
+    newest="$(.venv/bin/python -c 'from garagebooks import compat; print(compat.POSTGRES_NEWEST)')"
+    if scripts/upgrade-dev-db.sh --needed "$vol" "$newest"; then
+        compose rm -sf dev-db >/dev/null 2>&1 || true
+        scripts/upgrade-dev-db.sh "$vol" "$newest"
+    fi
     compose up -d --wait dev-db
     FIRST_RUN=no
     if [ "$(dev_psql -At -c "SELECT to_regclass('public.cars') IS NULL")" = t ]; then
