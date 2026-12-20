@@ -1,13 +1,5 @@
 {
   "permissions": {
-    "allow": [
-      "Read(./.env.example)",
-      "Edit(./.env.example)",
-      "Read(./.env.tpl)",
-      "Edit(./.env.tpl)",
-      "Read(./dev.env.example)",
-      "Edit(./dev.env.example)"
-    ],
     "deny": [
       "Read(./.env)",
       "Read(./.env.local)",
@@ -15,7 +7,39 @@
       "Read(./.env.production)",
       "Read(./.env.development)",
       "Read(./.env.test)",
-      "Read(./.dev/env)"
+      "Read(./.dev/env)",
+      "Bash(git push --no-verify*)",
+      "Bash(git push * --no-verify*)",
+      "Bash(git commit * --no-verify*)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean *)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(gh pr merge * --admin*)",
+      "Bash(git push * main)",
+      "Bash(git push * HEAD:main)",
+      "Edit(/docs/images/**)",
+      "Write(/docs/images/**)",
+      "Edit(/.claude/hooks/**)",
+      "Write(/.claude/hooks/**)",
+      "Edit(/.claude/settings*.json)",
+      "Write(/.claude/settings*.json)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"
+            ],
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }

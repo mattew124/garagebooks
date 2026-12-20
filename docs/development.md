@@ -404,3 +404,8 @@ Three things check this, from cheapest to most thorough:
 - `tests/test_docs_drift.py` fails when the app reads a setting, or the Makefile has a target, that no page mentions.
 - The *Docs sync* workflow is run by hand before a release. It reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/release`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 - `/docs-sync` in Claude Code sweeps the whole repo for drift on demand.
+- Claude Code sessions in this repository load `.claude/settings.json`: a Stop hook (`.claude/hooks/on-stop.sh`) that
+  won't let a session finish while ruff or vulture finds something (it gives up after three tries), and deny rules
+  for what no session should do: skip a hook with `--no-verify`, push to `main`, merge with `--admin`, discard work
+  (`git reset --hard`, `git clean`, dropping a stash), edit `docs/images/` or change its own hooks and settings.
+  The `verify` skill says which checks a change needs, and `REVIEW.md` how to review one.
