@@ -108,3 +108,15 @@ def test_it_refuses_while_a_container_uses_the_volume(old_database):
 def test_the_dev_stack_upgrades_before_it_starts_the_database():
     body = (ROOT / "scripts" / "dev.sh").read_text().split("prepare_database() {", 1)[1].split("\n}\n", 1)[0]
     assert body.index("upgrade-dev-db.sh") < body.index("compose up -d --wait dev-db")
+
+
+def test_a_failed_dump_changes_nothing(old_database):
+    # No such role in the old cluster, so pg_dumpall can't connect.
+    result = subprocess.run(["bash", str(SCRIPT), old_database, str(NEW)], capture_output=True, text=True,
+                            check=False, env={"PATH": "/usr/bin:/bin", "DB_USER": "nobody"})
+    assert result.returncode != 0 and "nothing was changed" in result.stderr
+    db = start(old_database, OLD)
+    try:
+        assert psql(db, "SELECT amount FROM garagebooks.expense") == "42"
+    finally:
+        stop(db)
