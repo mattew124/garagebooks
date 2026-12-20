@@ -29,6 +29,7 @@ MAX_QUERIES = 4
 STATION_RESULTS = 5          # a station search's answers looked through for a petrol station
 NEARBY = Decimal("0.06")      # degrees (about 6 km) each way around a suburb's point, for a station tagged without one
 NEARBY_RESULTS = 10
+FUEL_LIST = 40               # the petrol stations of a box listed when the vendor's other names are tried
 MAX_BYTES = 256 * 1024
 _AU_STATE = re.compile(r", (?:QLD|NSW|VIC|SA|WA|TAS|NT|ACT)(?: \d{4})?$")
 
@@ -106,15 +107,16 @@ class Lookup:
     def find_station(self, place, names):
         """The point of the petrol station at `place` ("12 Example Road, Suburb QLD") under the first of its `names`
         OpenStreetMap knows, or None. Never falls back to the street: a point already saved is better than that."""
-        place = " ".join((place or "").split())
-        return next((point for point in (self._station(place, name) for name in names) if point), None)
+        return self._station(" ".join((place or "").split()), list(names))
 
     def _station(self, address, station):
         """The petrol station called `station` on the street of `address` ("12 Example Road, Suburb QLD") as
         (latitude, longitude) Decimals, or None: only an amenity=fuel result on that street is believed. Asked with
         the suburb first; a station OpenStreetMap tags with no suburb isn't matched that way, so it is then searched
         for by name in a box around the suburb."""
-        station = " ".join((station or "").split())[:60]
+        names = [station] if isinstance(station, str) else list(station or ())
+        names = list(dict.fromkeys(" ".join((n or "").split())[:60] for n in names if (n or "").strip()))
+        station = names[0] if names else ""
         street, _, rest = (part.strip() for part in address.partition(","))
         words = street.split()
         if not (words and words[0][0].isdigit()):
@@ -133,15 +135,20 @@ class Lookup:
                 return None
             lat, lon = Decimal(str(centre["lat"])), Decimal(str(centre["lon"]))
             box = f"{lon - NEARBY},{lat + NEARBY},{lon + NEARBY},{lat - NEARBY}"
-            return self._fuel_on_street(self._search(station, NEARBY_RESULTS, box), name, (lat, lon))
+            found = self._fuel_on_street(self._search(station, NEARBY_RESULTS, box), name, (lat, lon))
+            if found or len(names) < 2:
+                return found
+            # The business has other names (EG Australia became Ampol, say) and the map may still use one of them:
+            # the box's petrol stations are listed, and the nearest on that street under any of them is believed.
+            return self._fuel_on_street(self._search("fuel", FUEL_LIST, box), name, (lat, lon), names)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
             log.info("station lookup failed: %s", type(exc).__name__)
             return None
 
     @staticmethod
-    def _fuel_on_street(places, name, centre):
+    def _fuel_on_street(places, name, centre, names=None):
         """The petrol station among `places` on the street whose words are `name`: the first, or with a `centre`
-        the one nearest it."""
+        the one nearest it. With `names`, only one called by one of them."""
         best = None
         for place in places:
             try:
@@ -152,6 +159,9 @@ class Lookup:
                 continue
             if not (fuel and name and all(re.search(rf"\b{re.escape(w)}\b", road) for w in name)
                     and lat.is_finite() and lon.is_finite() and abs(lat) <= 90 and abs(lon) <= 180):
+                continue
+            if names and not any(re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", str(place.get("name", "")).lower())
+                                 for n in names):
                 continue
             point = lat.quantize(Decimal("0.000001")), lon.quantize(Decimal("0.000001"))
             if centre is None:

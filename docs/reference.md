@@ -47,7 +47,9 @@ the street too, without the building number, and only an OpenStreetMap petrol st
 point: the street's own point can be a kilometre from the pumps. When the address isn't found on the Add page, the
 station is searched for in the same way. A station OpenStreetMap tags with no suburb isn't matched by the suburb in the
 search, so it is then searched for by name in a box about 6 km each way around the suburb (the suburb's own name and point
-are sent), and the one on that street nearest the suburb is used. Never faster than one request a second. OpenStreetMap sees
+are sent), and the one on that street nearest the suburb is used. A business that changed its name (EG Australia became Ampol) is
+searched for under its other names too, from [Vendor names](index.md#vendor-names): the box's petrol stations are listed and the
+nearest on that street called by any of them is used. Never faster than one request a second. OpenStreetMap sees
 the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).

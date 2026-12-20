@@ -65,3 +65,16 @@ def without_suburb(name, place):
     if suburb and len(words) > len(suburb) and [w.lower() for w in words[-len(suburb):]] == [w.lower() for w in suburb]:
         words = words[:-len(suburb)]
     return " ".join(words) if words else name
+
+
+def station_names(vendor, aliases, limit=8):
+    """The names a petrol station of `vendor` may be on the map under: its own, its business's and the business's old
+    names (EG Australia became Ampol), the own name first. [] for no vendor."""
+    if not (vendor or "").strip():
+        return []
+    group = canonical(vendor, aliases, fuel=True)
+    olds = sorted(alias for alias, name in aliases.items() if name == group)
+    named = {}
+    for name in (vendor, group, *olds):
+        named.setdefault(name.lower(), name)
+    return list(named.values())[:limit]
