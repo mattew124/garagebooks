@@ -40,6 +40,8 @@ def test_arguments_pass_through():
     assert "prune --dry-run" in make("prune", "DRY_RUN=1").stdout
     assert "auto-prune on" in make("auto-prune-on").stdout
     assert "dev.sh demo up" in make("demo-up").stdout
+    assert "ship.sh 12" in make("ship", "PR=12").stdout
+    assert "ship.sh  12 15 14" in make("ship", "PRS=12 15 14").stdout
 
 
 def test_docs_use_make_not_the_script():
