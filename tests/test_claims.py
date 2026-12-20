@@ -597,7 +597,9 @@ def test_a_claimed_expense_cannot_be_deleted_by_accident(client, admin, tyres):
 
 def test_the_database_itself_refuses_it_too(admin, tyres):
     admin.execute("INSERT INTO garagebooks.expense_claim (expense_id, provider, provider_id) VALUES (%s, 'P', 'x')", (tyres,))
-    with pytest.raises(psycopg.errors.RestrictViolation):
+    # PostgreSQL 16 reports ON DELETE RESTRICT as a foreign-key violation, later versions as a restrict
+    # violation; routes/expenses.py catches both.
+    with pytest.raises((psycopg.errors.RestrictViolation, psycopg.errors.ForeignKeyViolation)):
         admin.execute("DELETE FROM garagebooks.expense WHERE id = %s", (tyres,))
 
 

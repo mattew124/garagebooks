@@ -20,6 +20,12 @@ from psycopg.rows import tuple_row
 TESTED_TESLAMATE = "4.5.0"
 TESTED_MIGRATION = 20261102130000
 
+# The PostgreSQL major versions supported: TeslaMate's own range (its docs list 16.7 and later, to 19).
+# The suite runs on the newest by default and CI runs it again on the oldest; when TeslaMate adds a
+# version, raise POSTGRES_NEWEST and tests/test_postgres_versions.py names every pin to move with it.
+POSTGRES_OLDEST = 16
+POSTGRES_NEWEST = 19
+
 log = logging.getLogger(__name__)
 
 

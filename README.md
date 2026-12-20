@@ -78,6 +78,8 @@ newer TeslaMate than that the app leaves TeslaMate's odometer and charging figur
 so, rather than showing wrong numbers; everything you entered carries on
 (`ALLOW_UNTESTED_TESLAMATE=1` uses them anyway). A daily check tests each new TeslaMate release.
 
+PostgreSQL 16 to 19, the versions TeslaMate supports. The tests run on 19, and again on 16.
+
 TeslaMate itself is optional: the app keeps its own list of cars, and a car TeslaMate doesn't
 track works from the odometer on its expenses and charging or fuel costs entered by hand.
 
