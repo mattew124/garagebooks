@@ -260,3 +260,13 @@ def test_the_depreciation_of_another_cars_or_a_plain_lease_is_not_found(app):
         plain = associate_lease(conn, car_id=car_id, associate_lease=False, financier="Example Finance")
     assert post_depreciation(client, car_id, plain, income_year="2026", amount="5").status_code == 404
     assert post_depreciation(client, car_id, 999999, income_year="2026", amount="5").status_code == 404
+
+
+def test_a_lease_with_no_value_for_the_car_has_no_depreciation_not_the_car_limits(admin):
+    try:
+        lease_id = associate_lease(admin, cost=None)
+        choose(admin)
+        first = years(admin, lease_id)[2026]
+        assert first["depreciation"] is None and first["associate_cost"] is None and first["household_cost"] is None
+    finally:
+        clean(admin)

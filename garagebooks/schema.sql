@@ -1434,6 +1434,7 @@ BEGIN
         value := least(COALESCE(l.depreciation_value, l.car_cost),
                        (SELECT c.amount FROM garagebooks.car_limit c
                         WHERE c.income_year <= garagebooks.income_year(l.start_date) ORDER BY c.income_year DESC LIMIT 1));
+        IF COALESCE(l.depreciation_value, l.car_cost) IS NULL THEN value := NULL; END IF;    -- least() ignores a NULL
         -- the span the provider's history covers for this lease, widened by half a pay period
         SELECT min(d.day) AS first_day, max(d.day) AS last_day INTO seen FROM garagebooks.provider_deduction d
         WHERE use_actual AND d.car_id = l.car_id AND d.code = 'LEASE' AND d.day BETWEEN l.start_date AND l.end_date;
