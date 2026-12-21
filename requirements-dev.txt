@@ -5,10 +5,10 @@ pytest-xdist==3.9.0
 vulture==2.16
 pytest-playwright==0.10.0
 # Pinned because each release wants its own Chromium build (`make setup` installs it); pytest-playwright leaves it open.
-playwright==1.65.3
-ruff==0.17.7
+playwright==1.66.1
+ruff==0.17.8
 bandit==1.9.4
 openpyxl==3.1.5
-hypothesis==6.173.2
-pyyaml==6.0.4
+hypothesis==6.177.1
+pyyaml==6.0.5
 towncrier==26.9.0
