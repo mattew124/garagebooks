@@ -309,7 +309,8 @@ still opens when the connector is down.
 
 The salary the provider took for the package, one row for each benefit, car and pay date. GarageBooks uses it for
 the lease page's "Check against the provider's deductions": the latest pay beside the lease form, and the totals by
-income year. It is read only, and nothing in it is stored. Same body as `/v1/transactions` (`cars`, `since`, `to`,
+income year. It only reads at the provider. Each claims sync and that page keep the `LEASE`, `CONTRIBGST` and
+`ADMIN FEE` rows, and the yearly lease figures use them. Same body as `/v1/transactions` (`cars`, `since`, `to`,
 all optional). 200:
 
 ```json

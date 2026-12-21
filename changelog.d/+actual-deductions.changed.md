@@ -1,0 +1,1 @@
+With a claims connector, a lease's yearly figures now use the salary the provider really took (lease payments, post-tax contribution, the GST on it and the admin fee), with the lease form for the pays it hasn't taken. "Check against the provider" shows the lease form's figures beside the real ones.

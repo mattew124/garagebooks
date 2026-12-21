@@ -132,8 +132,12 @@ FBT year, with links to the previous and next years that have a lease or an expe
 
 With a claims connector set up, the lease page also links to **Check against the provider's deductions**. It asks the
 provider for the salary it really took and shows the latest pay beside the lease form (the post-tax contribution,
-the GST on it, the pre-tax lease payment and the admin fee, with any difference), and the totals by income year. It
-changes nothing: if a figure differs, correct the lease form.
+the GST on it, the pre-tax lease payment and the admin fee, with any difference), the totals by income year, and
+**lease form and real figures**: each income year's figures from the lease form alone beside those using what was taken.
+
+What was taken is kept (by each claims sync and by this page), and the yearly figures on the FBT year report and the
+dashboard use it for the pays it covers, with the lease form for the pays before and after. The lease form itself is
+never changed: if a per-pay figure differs, correct the form so that the pays still to come are right.
 
 These are the statement's figures worked through the published formula. They are not tax advice, and no
 personal details are stored.
