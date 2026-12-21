@@ -402,8 +402,9 @@ with debit and credit columns or a running balance, are read. The file isn't kep
   add. The car is the one with an engine you owned on that day, or where there is more than one, the one with a fill-up
   nearest the date: check it. A retailer's old name becomes its current one ([vendor names](#the-vendor)), and a suburb
   in brackets becomes the location.
-- A near miss (the same amount up to two weeks away, or within $1 on nearly the same day) is shown beside the row,
-  which is left unticked.
+- A row is left unticked, with the fill-up beside it, when it might be one you have: the same amount up to two weeks
+  away, within $1 on nearly the same day, or any fill-up within three days that no other payment matched (what is left
+  to pay after a gift card looks like a fill-up of its own).
 - Gift card purchases, charging, money in and other spending are listed but not offered.
 
 Nothing is saved until you press **Add ticked**. An added fill-up has the bank's date, no litres and no odometer: edit

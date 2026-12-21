@@ -99,6 +99,15 @@ def test_an_amount_that_is_nearly_right_is_shown_and_left_unticked(client, admin
     assert f'href="/{expense}"' in missing and "checked" not in missing
 
 
+@pytest.mark.parametrize("paid, shown", [("2/3/2026", True), ("9/3/2026", False)], ids=["next-day", "a-week-later"])
+def test_a_payment_beside_an_unclaimed_fill_up_of_another_amount_is_left_unticked(client, admin, paid, shown):
+    """The rest of a fill-up part paid by gift card looks like a fill-up of its own."""
+    expense = fill(admin, "2026-03-01", "80.00")
+    html = upload(client, line(paid, "Shell", "-$6.00")).data.decode()
+    missing = html.split('id="missing"')[1].split("</table>")[0]
+    assert (f'href="/{expense}"' in missing, "checked" not in missing) == (shown, shown)
+
+
 @pytest.mark.parametrize("description, amount, why", [
     ("Woolworths Caltex Gift Card", "-$95.00", "gift card"),
     ("Airbnb - EV Charging", "-$12.00", "charging"),

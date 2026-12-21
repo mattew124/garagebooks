@@ -168,16 +168,16 @@ def match(lines, expenses, fuel_kinds):
 
 
 def near(line, expenses, matched):
-    """The unused fill-up that might be this line, or None: its amount but days out, or its days but not quite its
-    amount."""
+    """The unused fill-up that might be this line, or None. First one of its amount but days out, or of nearly its
+    amount; failing that any within MATCH_DAYS, as the rest of one part paid another way (a gift card) is."""
     used = {e["id"] for e in matched.values()}
-
-    def close(expense):
+    found = []
+    for expense in expenses:
         days, out = abs((line.date - expense["day"]).days), abs(line.spent - expense["amount"])
-        return expense["has_litres"] and expense["id"] not in used and (
-            (out == 0 and days <= NEAR_DAYS) or (out <= NEAR_AMOUNT and days <= MATCH_DAYS))
-
-    return min(filter(close, expenses), key=lambda e: (abs((line.date - e["day"]).days), e["id"]), default=None)
+        alike = (out == 0 and days <= NEAR_DAYS) or (out <= NEAR_AMOUNT and days <= MATCH_DAYS)
+        if expense["has_litres"] and expense["id"] not in used and (alike or days <= MATCH_DAYS):
+            found.append((not alike, days, expense["id"], expense))
+    return min(found, key=lambda f: f[:3])[3] if found else None
 
 
 def suburb(description):
