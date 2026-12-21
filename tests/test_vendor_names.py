@@ -33,6 +33,7 @@ def clean(admin):
     ("Woolworths Caltex", "Ampol"), ("woolworths   CALTEX ", "Ampol"), ("Caltex Woolworths", "Ampol"), ("EG Club", "Ampol"),
     ("EG Ampol", "Ampol"), ("Caltex", "Ampol"), ("Ampol", "Ampol"),
     ("Coles Shell", "Shell"), ("Shell Coles Express", "Shell"), ("Coles Express", "Shell"), ("Reddy Express", "Shell"),
+    ("EG Group", "Ampol"), ("EG Fuel", "Ampol"), ("Liberty Oil", "Liberty"), ("Liberty Fuel", "Liberty"), ("Liberty", "Liberty"),
     ("Example Tyres Pty Ltd", "Example Tyres Pty Ltd"), ("Shell Cove Tyres", "Shell Cove Tyres"), ("", ""),
 ], ids=lambda v: str(v)[:24])
 def test_a_name_is_the_one_its_list_gives_and_anything_else_stays_as_it_is(aliases, name, want):

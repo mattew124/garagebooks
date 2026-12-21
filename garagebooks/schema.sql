@@ -1939,9 +1939,10 @@ DELETE FROM garagebooks.vendor_alias_builtin;
 INSERT INTO garagebooks.vendor_alias_builtin (alias, vendor) VALUES
     ('caltex', 'Ampol'), ('caltex woolworths', 'Ampol'), ('woolworths caltex', 'Ampol'),
     ('ampol woolworths', 'Ampol'), ('woolworths ampol', 'Ampol'), ('eg ampol', 'Ampol'),
-    ('eg club', 'Ampol'), ('eg australia', 'Ampol'),
+    ('eg club', 'Ampol'), ('eg australia', 'Ampol'), ('eg group', 'Ampol'), ('eg fuel', 'Ampol'),
     ('coles express', 'Shell'), ('shell coles express', 'Shell'), ('shell coles', 'Shell'),
-    ('coles shell', 'Shell'), ('reddy express', 'Shell');
+    ('coles shell', 'Shell'), ('reddy express', 'Shell'),
+    ('liberty oil', 'Liberty'), ('liberty fuel', 'Liberty');
 
 CREATE OR REPLACE FUNCTION garagebooks.vendor_group(name text) RETURNS text LANGUAGE sql STABLE AS $$
     SELECT COALESCE((SELECT a.vendor FROM garagebooks.vendor_alias a WHERE a.alias = lower(btrim(name))),
