@@ -99,6 +99,9 @@ CI fails a pull request that does not clear these, and you can run each of them 
   findings, fixed or not, by whether the app loads the package (`scripts/linked-packages.sh`: Python, its compiled
   packages, poppler, tesseract and every library they link), and `usage.json` in the run's `sbom` artefact holds
   the same table. Loaded is not reachable, so it narrows a review rather than replacing one.
+- **Vulnerability statements.** `vex/garagebooks.openvex.json` says what each high and critical finding means for
+  GarageBooks; scans honour it and each release publishes and attests it. See
+  [Vulnerability statements (VEX)](vulnerabilities.md).
 
 ## Testing against a TeslaMate release
 

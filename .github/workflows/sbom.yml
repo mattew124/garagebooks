@@ -16,7 +16,8 @@ on:
         type: string
         required: true
   pull_request:
-    paths: [.github/workflows/sbom.yml]   # check a change to this workflow before it merges
+    # check a change to this workflow, or to what it runs, before it merges
+    paths: [.github/workflows/sbom.yml, vex/**, scripts/vex.py, scripts/sbom_usage.py, scripts/linked-packages.sh]
   workflow_dispatch:
 
 permissions:
@@ -128,27 +129,45 @@ jobs:
           python3 scripts/sbom_usage.py sbom/report-image.json "$RUNNER_TEMP/loaded.txt" sbom/usage.json \
             >> "$GITHUB_STEP_SUMMARY"
 
+      # Report only: the statements in vex/garagebooks.openvex.json against today's findings (docs/vulnerabilities.md).
+      # A finding with no statement, or a "never loaded" one whose package is now loaded, is listed for review.
+      - name: VEX statements against the findings
+        run: |
+          python3 scripts/vex.py check
+          python3 scripts/vex.py report sbom/report-image.json sbom/usage.json >> "$GITHUB_STEP_SUMMARY"
+          cp vex/garagebooks.openvex.json sbom/garagebooks.openvex.json
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: |
             sbom/*.cdx.json
             sbom/usage.json
+            sbom/report-image.json
+            sbom/garagebooks.openvex.json
           retention-days: 90
           if-no-files-found: error
 
       # Public repository: record where the BOMs came from (a signed attestation, stored with the repository).
       # A release attests the published image's digest; any other run attests an archive of the commit.
-      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: inputs.tag != ''
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ inputs.digest }}
           sbom-path: sbom/sbom-image.cdx.json
+      # The VEX statements, attested against the same image, so they can be verified as this release's.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: inputs.tag != ''
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ inputs.digest }}
+          predicate-type: https://openvex.dev/ns/v0.2.0
+          predicate-path: sbom/garagebooks.openvex.json
       - name: Archive of the commit (attestation subject)
         if: inputs.tag == ''
         run: git archive --format=tar.gz -o "$RUNNER_TEMP/source.tar.gz" HEAD
-      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: inputs.tag == ''
         with:
           subject-path: ${{ runner.temp }}/source.tar.gz
@@ -175,4 +194,5 @@ jobs:
         run: |
           cd sbom
           for f in *.cdx.json; do mv "$f" "${f%.cdx.json}-$TAG.cdx.json"; done
-          gh release upload "$TAG" --clobber ./*.cdx.json
+          mv garagebooks.openvex.json "garagebooks-$TAG.openvex.json"
+          gh release upload "$TAG" --clobber ./*.cdx.json ./*.openvex.json

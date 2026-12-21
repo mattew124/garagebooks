@@ -39,5 +39,6 @@ jobs:
         run: docker build -t garagebooks:scan .
       - name: Image (OS packages and Python packages)
         run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image
-          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --quiet garagebooks:scan
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/vex":/vex:ro "$TRIVY_IMAGE" image
+          --severity HIGH,CRITICAL --ignore-unfixed --vex /vex/garagebooks.openvex.json --exit-code 1 --quiet
+          garagebooks:scan

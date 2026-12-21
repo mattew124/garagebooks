@@ -1,0 +1,762 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/mattew124/garagebooks/blob/main/vex/garagebooks.openvex.json",
+  "author": "GarageBooks maintainers",
+  "role": "Document Creator",
+  "timestamp": "2026-12-21T02:38:47Z",
+  "version": 2,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2025-69720"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libncursesw6"
+        },
+        {
+          "@id": "pkg:deb/debian/libtinfo6"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-69720"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/ncurses-base"
+        },
+        {
+          "@id": "pkg:deb/debian/ncurses-bin"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-113351"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libexpat1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115506"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libexpat1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-117610"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libexpat1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-118370"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libexpat1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119373"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsqlite3-0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119374"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsqlite3-0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119379"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsqlite3-0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119586"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsqlite3-0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-12064"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libcurl3t64-gnutls"
+        },
+        {
+          "@id": "pkg:deb/debian/libcurl4t64"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137717"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libgssapi-krb5-2"
+        },
+        {
+          "@id": "pkg:deb/debian/libk5crypto3"
+        },
+        {
+          "@id": "pkg:deb/debian/libkrb5-3"
+        },
+        {
+          "@id": "pkg:deb/debian/libkrb5support0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137992"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libexpat1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154739"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsqlite3-0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154740"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsqlite3-0"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-16742"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libsystemd0"
+        },
+        {
+          "@id": "pkg:deb/debian/libudev1"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-24882"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/dirmngr"
+        },
+        {
+          "@id": "pkg:deb/debian/gnupg"
+        },
+        {
+          "@id": "pkg:deb/debian/gnupg-l10n"
+        },
+        {
+          "@id": "pkg:deb/debian/gpg"
+        },
+        {
+          "@id": "pkg:deb/debian/gpg-agent"
+        },
+        {
+          "@id": "pkg:deb/debian/gpgconf"
+        },
+        {
+          "@id": "pkg:deb/debian/gpgsm"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-52490"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtiff6"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-54369"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libacl1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-6653"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-73066"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtesseract5"
+        },
+        {
+          "@id": "pkg:deb/debian/tesseract-ocr"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-74860"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-76642"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/bsdutils"
+        },
+        {
+          "@id": "pkg:deb/debian/libblkid1"
+        },
+        {
+          "@id": "pkg:deb/debian/liblastlog2-2"
+        },
+        {
+          "@id": "pkg:deb/debian/libmount1"
+        },
+        {
+          "@id": "pkg:deb/debian/libsmartcols1"
+        },
+        {
+          "@id": "pkg:deb/debian/login"
+        },
+        {
+          "@id": "pkg:deb/debian/mount"
+        },
+        {
+          "@id": "pkg:deb/debian/util-linux"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-76642"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libuuid1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78408"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/bsdutils"
+        },
+        {
+          "@id": "pkg:deb/debian/libblkid1"
+        },
+        {
+          "@id": "pkg:deb/debian/liblastlog2-2"
+        },
+        {
+          "@id": "pkg:deb/debian/libmount1"
+        },
+        {
+          "@id": "pkg:deb/debian/libsmartcols1"
+        },
+        {
+          "@id": "pkg:deb/debian/login"
+        },
+        {
+          "@id": "pkg:deb/debian/mount"
+        },
+        {
+          "@id": "pkg:deb/debian/util-linux"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78408"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libuuid1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78409"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/bsdutils"
+        },
+        {
+          "@id": "pkg:deb/debian/libblkid1"
+        },
+        {
+          "@id": "pkg:deb/debian/liblastlog2-2"
+        },
+        {
+          "@id": "pkg:deb/debian/libmount1"
+        },
+        {
+          "@id": "pkg:deb/debian/libsmartcols1"
+        },
+        {
+          "@id": "pkg:deb/debian/login"
+        },
+        {
+          "@id": "pkg:deb/debian/mount"
+        },
+        {
+          "@id": "pkg:deb/debian/util-linux"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78409"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libuuid1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78410"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/bsdutils"
+        },
+        {
+          "@id": "pkg:deb/debian/libblkid1"
+        },
+        {
+          "@id": "pkg:deb/debian/liblastlog2-2"
+        },
+        {
+          "@id": "pkg:deb/debian/libmount1"
+        },
+        {
+          "@id": "pkg:deb/debian/libsmartcols1"
+        },
+        {
+          "@id": "pkg:deb/debian/login"
+        },
+        {
+          "@id": "pkg:deb/debian/mount"
+        },
+        {
+          "@id": "pkg:deb/debian/util-linux"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78410"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libuuid1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-8458"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libcurl3t64-gnutls"
+        },
+        {
+          "@id": "pkg:deb/debian/libcurl4t64"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86138"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86140"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86142"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86143"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86144"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxml2"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88047"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtesseract5"
+        },
+        {
+          "@id": "pkg:deb/debian/tesseract-ocr"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88048"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtesseract5"
+        },
+        {
+          "@id": "pkg:deb/debian/tesseract-ocr"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88051"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtesseract5"
+        },
+        {
+          "@id": "pkg:deb/debian/tesseract-ocr"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88052"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtesseract5"
+        },
+        {
+          "@id": "pkg:deb/debian/tesseract-ocr"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88053"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libtesseract5"
+        },
+        {
+          "@id": "pkg:deb/debian/tesseract-ocr"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88806"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libx11-6"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88806"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libx11-data"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88807"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/libxrender1"
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Loaded by the app (scripts/linked-packages.sh), so it may be reachable; not yet assessed. See docs/vulnerabilities.md."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-91094"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/dpkg"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-9538"
+      },
+      "timestamp": "2026-12-21T02:38:47Z",
+      "products": [
+        {
+          "@id": "pkg:deb/debian/perl-base"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Never loaded by the app: the package comes with the image's Debian base, and neither Python, its compiled packages, poppler nor tesseract loads it (scripts/linked-packages.sh, checked on every SBOM run). Reaching it needs code already running in the container, which runs as an unprivileged user."
+    }
+  ]
+}

@@ -20,6 +20,7 @@ nav = [
   { "Notifications" = "notifications.md" },
   { "Scheduled jobs" = "scheduled-jobs.md" },
   { "Backup and restore" = "backup.md" },
+  { "Vulnerability statements (VEX)" = "vulnerabilities.md" },
   { "Dashboard" = "dashboard.md" },
   { "Reference" = "reference.md" },
   { "Development" = "development.md" },
