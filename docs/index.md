@@ -247,8 +247,8 @@ runtime from [selfh.st/icons](https://selfh.st/icons)
 ## Vendor names
 
 A business that has changed its name over the years is still one vendor. **Settings → Vendor names** lists the names
-that are treated as the same: Woolworths Caltex, Caltex Woolworths, EG Ampol, EG Club, EG Australia and Caltex are
-**Ampol**; Coles Express, Shell Coles Express, Coles Shell and Reddy Express are **Shell**. Add your own (for a
+that are treated as the same: Woolworths Caltex, Caltex Woolworths, EG Ampol, EG Club, EG Australia, EG Group, EG Fuel and Caltex are
+**Ampol**; Liberty Oil and Liberty Fuel are **Liberty**; Coles Express, Shell Coles Express, Coles Shell and Reddy Express are **Shell**. Add your own (for a
 station's local name, say) with the business it is; a name you add replaces a built-in one for the same name.
 
 - **On the Add page** a fuel receipt's vendor is the business it has become: a receipt headed "EG Club" gives Ampol, and
