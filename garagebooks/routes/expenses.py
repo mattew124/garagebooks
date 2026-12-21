@@ -360,10 +360,20 @@ def linkt_message(n):
     return text
 
 
+def statement_message(n):
+    skipped = request.args.get("skipped", 0, type=int)
+    text = f"Added {n} fill-up{'' if n == 1 else 's'} from the bank statement."
+    if skipped:
+        text += f" Left {skipped} that {'was' if skipped == 1 else 'were'} already saved."
+    return text
+
+
 def import_message():
     n, renamed, failed = (request.args.get(k, 0, type=int) for k in ("n", "renamed", "rename_failed"))
     if request.args.get("from") == "linkt":
         return linkt_message(n)
+    if request.args.get("from") == "statement":
+        return statement_message(n)
     if request.args.get("from") == "acar":
         merged, sale = request.args.get("merged", 0, type=int), request.args.get("sale", 0, type=int)
         text = (f"Created the car {request.args.get('new_car', '')[:100]}. " if request.args.get("new_car") else "") \

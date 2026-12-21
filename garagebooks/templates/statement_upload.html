@@ -1,0 +1,19 @@
+{% extends "settings_base.html" %}
+{% block title %}Bank statement check{% endblock %}
+{% block settings %}
+<h1>Bank statement check</h1>
+{% if error %}<p class="notice bad" role="alert">{{ error }}</p>{% endif %}
+<p>Check a bank or card statement against your expenses. Download the transactions from your bank as a CSV file (each
+  line needs a date, a description and an amount). The next page shows which expense and car each line is, and the fuel
+  payments that aren't recorded yet. <strong>Nothing is saved until you press Add</strong>, and the file isn't kept.</p>
+<form method="post" action="{{ url_for('statement_preview') }}" enctype="multipart/form-data" class="card stack">
+  <div class="field">
+    <label for="statement-file">Statement CSV file</label>
+    <div class="drop" id="statement-drop" data-drop-ext=".csv">
+      <input type="file" id="statement-file" name="file" accept=".csv,.tsv,.txt,text/csv" required>
+      <small class="drop-hint" id="statement-drop-hint" hidden>You can also drop the CSV file onto this box.</small>
+    </div>
+  </div>
+  <div class="row"><button type="submit" class="button">Read the file</button></div>
+</form>
+{% endblock %}

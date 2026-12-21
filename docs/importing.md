@@ -388,6 +388,28 @@ already have is flagged as a [possible duplicate](#possible-duplicates) and left
 exactly as it is (same car, category, time and amount) is skipped. One import takes up to 1,000 rows: download a
 shorter period from Linkt for more.
 
+## Checking a bank statement
+
+<!-- screenshot: statement-check - The bank statement check: payments not recorded, those already recorded and their cars -->
+
+**Settings → Bank statement check** takes a CSV of bank or card transactions and shows which expense, and which car,
+each payment is. Each line needs a date (day first), a description and an amount; files with or without a heading row,
+with debit and credit columns or a running balance, are read. The file isn't kept.
+
+- A payment matches an expense of **exactly the same amount dated within three days** of it, since a card payment
+  reaches the account after it is made. Each expense matches one payment at most.
+- **Fuel payments with no expense** (the bank calls it fuel, or the description names a fuel retailer) are listed to
+  add. The car is the one with an engine you owned on that day, or where there is more than one, the one with a fill-up
+  nearest the date: check it. A retailer's old name becomes its current one ([vendor names](#the-vendor)), and a suburb
+  in brackets becomes the location.
+- A near miss (the same amount up to two weeks away, or within $1 on nearly the same day) is shown beside the row,
+  which is left unticked.
+- Gift card purchases, charging, money in and other spending are listed but not offered.
+
+Nothing is saved until you press **Add ticked**. An added fill-up has the bank's date, no litres and no odometer: edit
+it to add them. Because its litres aren't known, the car's next fill-up with litres is marked as following a missed one,
+so fuel economy isn't worked out across the gap (untick it on that expense if you then enter the litres).
+
 ## Estimated odometer
 
 An expense of **any category** with no odometer, on a car TeslaMate doesn't track, shows **≈ … km estimated** in the
