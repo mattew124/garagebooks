@@ -115,10 +115,25 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           done
 
+      # Report only. Splits the image's HIGH and CRITICAL findings, fixed or not, by whether the app loads the
+      # package (scripts/linked-packages.sh, run inside the image), so a review starts with the ones that matter.
+      - name: Which flagged packages the app loads
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          docker run --rm -v "$PWD/sbom":/sbom "$TRIVY_IMAGE" sbom --quiet --severity HIGH,CRITICAL --exit-code 0 \
+            --format json --output /sbom/report-image.json /sbom/sbom-image.cdx.json
+          docker run --rm --network none -v "$PWD/scripts/linked-packages.sh:/linked.sh:ro" --entrypoint sh \
+            "$IMAGE" /linked.sh > "$RUNNER_TEMP/loaded.txt"
+          python3 scripts/sbom_usage.py sbom/report-image.json "$RUNNER_TEMP/loaded.txt" sbom/usage.json \
+            >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
-          path: sbom/*.cdx.json
+          path: |
+            sbom/*.cdx.json
+            sbom/usage.json
           retention-days: 90
           if-no-files-found: error
 

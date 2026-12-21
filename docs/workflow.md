@@ -52,7 +52,7 @@ exactly what they say. This page explains them, and a test fails when its table 
 | Docs sync, `docs-sync.yml` | Claude compares the docs with the code and opens a pull request | | | | | yes | |
 | Docs screenshots, `docs-screenshots.yml` | Takes the pictures for `make release-prep` | | | | | yes | |
 | Release, `release.yml` | Calls CI, publishes the image and the GitHub release, then calls SBOM | | | yes | | yes | |
-| SBOM, `sbom.yml` | Lists every component of the image and source, and attaches it to the release. On a pull request only if this file changes | yes | | | | yes | yes |
+| SBOM, `sbom.yml` | Lists every component of the image and source, reports which flagged packages the app loads, and attaches the lists to the release. On a pull request only if this file changes | yes | | | | yes | yes |
 | Scorecard, `scorecard.yml` | OpenSSF's rating of the repository's security practices | | | | yes | yes | |
 | TeslaMate compatibility, `teslamate-compat.yml` | Tests the newest TeslaMate release, and tags a candidate if it passes | | | | yes | yes | |
 

@@ -95,7 +95,10 @@ CI fails a pull request that does not clear these, and you can run each of them 
 - **A software bill of materials.** The release workflow lists what is in each published image (every
   operating system and Python package, with its version) as SPDX JSON, one file per platform, and attaches
   both to the GitHub release as `garagebooks-<tag>-<platform>.spdx.json`. It then attaches CycloneDX ones for the
-  image and the source (`.github/workflows/sbom.yml`).
+  image and the source (`.github/workflows/sbom.yml`). Its run summary splits the image's high and critical
+  findings, fixed or not, by whether the app loads the package (`scripts/linked-packages.sh`: Python, its compiled
+  packages, poppler, tesseract and every library they link), and `usage.json` in the run's `sbom` artefact holds
+  the same table. Loaded is not reachable, so it narrows a review rather than replacing one.
 
 ## Testing against a TeslaMate release
 
