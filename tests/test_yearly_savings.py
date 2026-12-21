@@ -13,6 +13,7 @@ import psycopg
 import pytest
 
 from tests.test_associate_tax import associate_lease, choose, years
+from tests.test_lease import ORIGIN, app, connect, good_form  # noqa: F401 - app is a fixture
 
 D = Decimal
 
@@ -189,3 +190,73 @@ def test_the_restricted_role_can_read_the_new_things(pg, admin):
         conn.execute("UPDATE garagebooks.lease SET setup_fee = 1")
         conn.rollback()
     assert pg.provision().returncode == 0
+
+
+# ---- the lease form ---------------------------------------------------------------------------------------------
+
+def test_the_lease_form_saves_the_setup_fee_and_its_date(app):
+    client, url, car_id = app
+    assert 'name="setup_fee"' in client.get(f"/cars/{car_id}/lease/new").data.decode()
+    form = good_form(setup_fee="500", setup_fee_date="2026-07-20")
+    assert client.post(f"/cars/{car_id}/lease/new", data=form, headers=ORIGIN).status_code == 303
+    with connect(url) as conn:
+        row = conn.execute("SELECT setup_fee, setup_fee_date FROM garagebooks.lease").fetchone()
+    assert (row["setup_fee"], str(row["setup_fee_date"])) == (D("500.00"), "2026-07-20")
+
+
+@pytest.mark.parametrize("over, field", [({"setup_fee": "-5"}, "setup_fee"), ({"setup_fee": "abc"}, "setup_fee"),
+                                         ({"setup_fee": "5", "setup_fee_date": "31/02"}, "setup_fee_date")],
+                         ids=["negative", "not a number", "bad date"])
+def test_the_lease_form_refuses_a_bad_setup_fee(app, over, field):
+    client, url, car_id = app
+    bad = client.post(f"/cars/{car_id}/lease/new", data=good_form(**over), headers=ORIGIN)
+    assert bad.status_code == 400
+    with connect(url) as conn:
+        assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease").fetchone()["n"] == 0
+
+
+# ---- entering the tax return's depreciation -----------------------------------------------------------------------
+
+def post_depreciation(client, car_id, lease_id, **form):
+    return client.post(f"/cars/{car_id}/lease/{lease_id}/depreciation", data=form, headers=ORIGIN)
+
+
+def test_the_fbt_page_takes_the_tax_returns_depreciation_and_shows_it_beside_the_calculated_one(app):
+    client, url, car_id = app
+    with connect(url) as conn:
+        lease_id = associate_lease(conn, car_id=car_id, value="40000")
+        choose(conn)
+    page = client.get(f"/cars/{car_id}/fbt?year=2027").data.decode()
+    assert f'action="/cars/{car_id}/lease/{lease_id}/depreciation"' in page
+    assert post_depreciation(client, car_id, lease_id, income_year="2026", amount="9,000", note="per MyTax",
+                             fbt_year="2027").status_code == 303
+    with connect(url) as conn:
+        assert years(conn, lease_id)[2026]["depreciation"] == D("9000.00")
+        assert conn.execute("SELECT note FROM garagebooks.lease_depreciation").fetchone()["note"] == "per MyTax"
+    page = client.get(f"/cars/{car_id}/fbt?year=2027").data.decode()
+    assert "9,000.00" in page and "10,000.00" in page                     # the figure from the return, and the calculated
+    assert post_depreciation(client, car_id, lease_id, income_year="2026", amount="", fbt_year="2027").status_code == 303
+    with connect(url) as conn:                                              # blank puts the calculation back
+        assert years(conn, lease_id)[2026]["depreciation_source"] == "calculated"
+        assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease_depreciation").fetchone()["n"] == 0
+
+
+@pytest.mark.parametrize("form", [{"income_year": "2026", "amount": "-1"}, {"income_year": "2026", "amount": "abc"},
+                                  {"income_year": "1800", "amount": "5"}, {"income_year": "x", "amount": "5"},
+                                  {"income_year": "2031", "amount": "5"}],
+                         ids=["negative", "not a number", "year out of range", "not a year", "year the lease isn't held"])
+def test_a_bad_tax_return_depreciation_is_refused_and_changes_nothing(app, form):
+    client, url, car_id = app
+    with connect(url) as conn:
+        lease_id = associate_lease(conn, car_id=car_id, value="40000")
+    assert post_depreciation(client, car_id, lease_id, **form).status_code == 400
+    with connect(url) as conn:
+        assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease_depreciation").fetchone()["n"] == 0
+
+
+def test_the_depreciation_of_another_cars_or_a_plain_lease_is_not_found(app):
+    client, url, car_id = app
+    with connect(url) as conn:
+        plain = associate_lease(conn, car_id=car_id, associate_lease=False, financier="Example Finance")
+    assert post_depreciation(client, car_id, plain, income_year="2026", amount="5").status_code == 404
+    assert post_depreciation(client, car_id, 999999, income_year="2026", amount="5").status_code == 404

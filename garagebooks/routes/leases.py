@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, g, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import db, docinfo, invoices, lease, leaseform, sources, storage, validation
+from .. import db, docinfo, invoices, lease, leaseform, sources, storage, tax, validation
 from ..constants import LEASE_FOLDER, MESSAGES, STORES
 from .registry import Routes
 from .common import car_or_404, or_404, today_here
@@ -255,6 +255,30 @@ def car_lease_delete(ctx, car_id, lease_id):
     ctx.log.info("lease %s of car %s deleted", lease_id, car_id)
     ctx.refresh_dashboard()
     return redirect(url_for("car_lease", car_id=car_id, msg="lease_deleted"), 303)
+
+
+@routes.post("/cars/<int:car_id>/lease/<int:lease_id>/depreciation")
+def car_lease_depreciation(ctx, car_id, lease_id):
+    """An associate lease's depreciation for an income year as the tax return shows it (blank: back to the calculation)."""
+    car_or_404(ctx, car_id)
+    row, _budgets = lease_or_404(ctx, car_id, lease_id)
+    if not row["associate_lease"]:
+        abort(404)
+    try:
+        income_year = int(request.form.get("income_year", ""))
+        amount = validation.depreciation_amount(request.form.get("amount"))
+    except ValueError:
+        abort(400)
+    if not tax.income_year(row["start_date"]) <= income_year <= tax.income_year(row["end_date"]):
+        abort(400)
+    note = " ".join((request.form.get("note") or "").split())[:200] or None
+    with ctx.connect() as conn:
+        db.set_lease_depreciation(conn, lease_id, income_year, amount, note)
+    ctx.log.info("lease %s: tax return depreciation for %s set", lease_id, income_year)
+    ctx.refresh_dashboard()
+    fbt_year = request.form.get("fbt_year", "")
+    return redirect(url_for("car_fbt", car_id=car_id, msg="depreciation_saved",
+                            **({"year": int(fbt_year)} if fbt_year.isdigit() else {})), 303)
 
 
 @routes.post("/api/lease-prefill")

@@ -28,6 +28,7 @@ MESSAGES = {
     "lease_added_not_uploaded": "Lease added. The PDF wasn't kept: choose a folder for this car on the Invoice storage page first.",
     "lease_saved_not_uploaded": "Lease saved. The PDF wasn't kept: choose a folder for this car on the Invoice storage page first.",
     "lease_deleted": "Lease deleted.",
+    "depreciation_saved": "Depreciation saved.",
     "reminder_added": "Reminder added.",
     "reminder_saved": "Reminder saved.",
     "reminder_deleted": "Reminder deleted.",

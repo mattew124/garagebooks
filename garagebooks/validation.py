@@ -792,6 +792,12 @@ def _non_negative_money(raw, label):
     return value
 
 
+def depreciation_amount(raw):
+    """A year's depreciation from your tax return: dollars, never negative; blank -> None (use the calculation).
+    Raises ValueError otherwise."""
+    return _non_negative_money(raw, "the depreciation")
+
+
 def _percent(raw, label, places):
     """Blank -> None. Otherwise 0 to 100, as typed ('20', '46.875%')."""
     cleaned = (raw or "").replace("%", "").replace(",", "").strip()
@@ -897,6 +903,10 @@ class _LeaseFields:
         values, errors = self.values, self.errors
         self.money("car_cost", "the car's cost")
         self.money("depreciation_value", "the value for depreciation")
+        self.money("setup_fee", "the setup fee")
+        self.attempt("setup_fee_date", parse_optional_date, self.form.get("setup_fee_date"))
+        if values.get("setup_fee") is None:     # a date with no fee means nothing
+            values["setup_fee_date"] = None
         if not self.associate:    # only the associate's depreciation uses it
             values["depreciation_value"] = None
             errors.pop("depreciation_value", None)
