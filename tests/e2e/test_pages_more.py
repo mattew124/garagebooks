@@ -354,6 +354,38 @@ def test_lease_associate(phone, live_server, admin):
         remove_cars(admin)
 
 
+def test_associate_lease_setup_fee_and_tax_return_depreciation(phone, live_server, admin):
+    """An associate lease with a setup fee: the FBT year report lists it, and the depreciation from the tax return
+    replaces the calculated one (and a blank amount puts the calculation back)."""
+    page = phone
+    try:
+        open_add_lease(page, add_car(page, live_server))
+        page.locator("#f-associate_lease").check()
+        fill_basic_lease(page, "2025-08-15", 36)
+        page.locator("#f-depreciation_value").fill("40000")
+        page.locator("#f-setup_fee").fill("350")
+        page.get_by_role("button", name="Add lease").click()
+        page.wait_for_url(re.compile(r"msg=lease_added"))
+        page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
+        page.goto(re.sub(r"\?.*", "", page.url) + "?year=2026")
+        row = page.locator("#fbt-associate tr[data-income-year='2025']")
+        expect(row).to_contain_text("$350.00")                                     # the setup fee, in the year it was paid
+        page.locator("#fbt-associate summary").click()
+        form = page.locator("#fbt-associate form[data-depreciation-year='2025']")
+        form.locator("input[name=amount]").fill("1234.50")
+        form.get_by_role("button", name="Save").click()
+        page.wait_for_url(re.compile(r"msg=depreciation_saved"))
+        expect(page.locator("#fbt-associate tr[data-income-year='2025']")).to_contain_text("$1,234.50")
+        expect(page.locator("#fbt-associate tr[data-income-year='2025']")).to_contain_text("tax return")
+        page.locator("#fbt-associate summary").click()
+        page.locator("#fbt-associate form[data-depreciation-year='2025'] input[name=amount]").fill("")
+        page.locator("#fbt-associate form[data-depreciation-year='2025']").get_by_role("button", name="Save").click()
+        page.wait_for_url(re.compile(r"msg=depreciation_saved"))
+        expect(page.locator("#fbt-associate tr[data-income-year='2025']")).not_to_contain_text("tax return")
+    finally:
+        remove_cars(admin)
+
+
 def test_lease_form_import(invoice_folder, phone, live_server, admin):  # noqa: F811 - the fixture, asked for first
     """A lease form PDF chosen on the Add a lease page fills the boxes; with an invoice folder, the form and
     an agreement are kept and linked on the lease page."""

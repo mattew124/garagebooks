@@ -380,6 +380,28 @@ associate: $45,001 – $135,000 (30%), not exempt, which stands for $90,000.50.
          associate's extra tax = 1,350.00 + 90.00 − 143.77 = 1,296.23; household −3,383.77
 ```
 
+#### The yearly cost of a lease: contribution, fee, setup fee and your tax return's depreciation
+
+The household cost above also holds what the salary packaging provider and the lease itself charge, per income year:
+
+```text
+post-tax contribution = post-tax payment × pay dates   (set by the car's value, not by what you spend; it is no
+                        expense and is never added to the expense list)
+contribution GST      = post-tax payment ÷ 11 × pay dates   (taken from pre-tax salary, so it saves tax and is a cost)
+provider fee          = admin fee × pay dates
+setup fee             = the lease's one-off fee, counted in the income year of its date (the lease's start if blank);
+                        not paid through the provider, so no tax is saved on it, but the associate deducts it:
+                        business income = payments − depreciation − setup fee
+household cost        = fee + contribution GST + setup fee − tax saved + associate's extra tax   (associate lease)
+```
+
+The calculated depreciation can be replaced for any income year by the figure in your tax return (MyTax): the next
+year's depreciation then starts from the value less the figure you entered. `garagebooks.package_cost_year()`
+splits each lease's year into the pre-tax payments, contribution, fee, contribution GST, setup fee and the associate's
+extra tax (costs), and the payments the associate receives and the tax you saved (credits), for the chart. They add up
+to the household cost. Invented example: a $500 setup fee in 2026–27 on the example above makes business income
+$1,500.00 and the associate's extra tax $432.87.
+
 The FBT year report shows these for the two income years the FBT year runs across. The one definition is `garagebooks.lease_income_year()` in the database.
 
 ### Tax tables

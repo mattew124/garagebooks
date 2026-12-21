@@ -43,7 +43,7 @@ the lease form can still be read to fill in the boxes.
 
 | Group | What you enter |
 |---|---|
-| Finance | Whether it is an associate lease, the salary packaging provider, the financier, start and end dates, the refinance date if there was one, the term in months, the car's cost (or financed amount), and the residual (balloon) as an amount or a percentage of the cost. For an associate lease, the car's value for depreciation at the lease start (blank uses its cost). |
+| Finance | Whether it is an associate lease, the salary packaging provider, the financier, start and end dates, the refinance date if there was one, the term in months, the car's cost (or financed amount), and the residual (balloon) as an amount or a percentage of the cost. For an associate lease, the car's value for depreciation at the lease start (blank uses its cost). The one-off setup fee and the day it was paid (blank: the lease start), if the lease had one: it is read from the lease form when the form states it, so check it. It is not paid through the provider, so no tax is saved on it, but an associate deducts it, and it is a cost in the yearly savings. |
 | Payments | How often it is paid (weekly, fortnightly or monthly), the pre-tax and post-tax parts of each payment, and the provider's admin fee for each pay. |
 | Fringe benefits tax | The FBT base value, the valuation method (statutory formula or operating cost), the statutory percentage (20 unless your statement says otherwise), whether the car is exempt as an eligible electric car, the tax treatment (for example the employee contribution method) and the provider's estimated km per year. |
 | Yearly budgets | Only when [budgets are turned on](#lease-budgets). The yearly budget for each running cost: lease payments, fuel or charging, insurance, registration and CTP, maintenance, tyres and other running costs. They take effect from the lease's start date. |
@@ -125,6 +125,10 @@ FBT year, with links to the previous and next years that have a lease or an expe
   It needs the associate's tax bracket under Settings → Tax and the car's value (the lease form's **Value for
   depreciation**, or its cost). The arithmetic is on
   [Novated lease calculations](lease-calculations.md#in-garagebooks-an-associate-lease-after-tax).
+  The table also shows the provider's fee and the GST on the post-tax contribution (taken from pre-tax salary) and
+  the lease's setup fee. Under **Depreciation from your tax return** enter the figure your tax return (MyTax)
+  shows for an income year: it replaces the calculated one and the next year starts from the value less it
+  (blank goes back to the calculation).
 
 These are the statement's figures worked through the published formula. They are not tax advice, and no
 personal details are stored.

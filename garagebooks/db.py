@@ -1317,6 +1317,7 @@ LEASE_FIELDS = ("package_name", "financier", "start_date", "end_date", "refinanc
                 "residual_amount", "residual_percent", "fbt_base_value", "fbt_method", "statutory_percent",
                 "ev_exempt", "tax_treatment", "tax_treatment_note", "estimated_km_per_year",
                 "rego_expiry", "rego_renewed_by_provider", "associate_lease", "charging_reimbursed", "depreciation_value",
+                "setup_fee", "setup_fee_date",
                 "form_url", "form_path", "agreement_url", "agreement_path")
 
 
@@ -1410,6 +1411,18 @@ def update_lease(conn, car_id, lease_id, v):
                  (lease_id, old["start_date"]))
     _save_budgets(conn, lease_id, v["start_date"], v["budgets"])
     return "ok"
+
+
+def set_lease_depreciation(conn, lease_id, income_year, amount, note):
+    """The depreciation your tax return shows for a lease's income year, in place of the calculated one.
+    A blank amount (None) takes it away."""
+    if amount is None:
+        conn.execute("DELETE FROM garagebooks.lease_depreciation WHERE lease_id = %s AND income_year = %s",
+                     (lease_id, income_year))
+        return
+    conn.execute("INSERT INTO garagebooks.lease_depreciation (lease_id, income_year, amount, note) VALUES (%s, %s, %s, %s) "
+                 "ON CONFLICT (lease_id, income_year) DO UPDATE SET amount = EXCLUDED.amount, note = EXCLUDED.note",
+                 (lease_id, income_year, amount, note))
 
 
 def delete_lease(conn, car_id, lease_id):

@@ -2386,6 +2386,187 @@
           "refId": "A"
         }
       ]
+    },
+    {
+      "id": 34,
+      "type": "barchart",
+      "title": "Savings and costs by income year",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "TeslaMate"
+      },
+      "description": "For each income year (1 July to 30 June), what a lease of this car costs and returns, per the lease form and the provider: above zero the pre-tax payments, the post-tax contribution (set by the car's value: it is no expense), the provider's fee, the GST on the contribution, the lease's one-off setup fee and, for an associate lease, the associate's extra tax; below zero the payments the associate receives and the tax you save on pre-tax salary. The two add up to the household cost. A year whose tax can't be worked out (no bracket chosen) is left blank. Depreciation is the calculated figure unless you entered the one from your tax return on the FBT year report. See the documentation. Not tax advice.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 95
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currency:financial:$",
+          "decimals": 0,
+          "noValue": "–",
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 1
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pre-tax payments"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0072B2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Post-tax contribution"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#CC79A7"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Provider's fee"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#999999"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GST on the contribution"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F0E442"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Setup fee"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D55E00"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Associate's extra tax"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#56B4E9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Payments received"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#009E73"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tax saved"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E69F00"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "vertical",
+        "stacking": "normal",
+        "showValue": "never",
+        "xTickLabelRotation": 0,
+        "barWidth": 0.6,
+        "groupWidth": 0.7,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "TeslaMate"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT income_year || '–' || lpad(((income_year + 1) % 100)::text, 2, '0') AS \"Income year\",\n       SUM(pretax_payments) AS \"Pre-tax payments\", SUM(contribution) AS \"Post-tax contribution\", SUM(provider_fee) AS \"Provider's fee\",\n       SUM(contribution_gst) AS \"GST on the contribution\", SUM(setup_fee) AS \"Setup fee\",\n       CASE WHEN bool_or(associate_cost IS NULL) THEN NULL ELSE SUM(associate_cost) END AS \"Associate's extra tax\",\n       -SUM(payments_received) AS \"Payments received\",\n       CASE WHEN bool_or(tax_saved IS NULL) THEN NULL ELSE -SUM(tax_saved) END AS \"Tax saved\"\nFROM garagebooks.package_cost_year()\nWHERE car_id = $car_id\nGROUP BY income_year ORDER BY income_year",
+          "refId": "A"
+        }
+      ]
     }
   ]
 }
