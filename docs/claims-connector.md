@@ -361,6 +361,11 @@ A provider that asks for a code (a text message, say) needs a person. The app dr
    box for the code stays.
 4. `signed_in` carries on to the claim. `failed` shows `signin.error`.
 
+With **Email** chosen and the mailbox connected, you needn't be there: the daily `claims_signin`
+[scheduled job](scheduled-jobs.md) does the same when `/v1/health` says no session is saved or `session_valid` is
+`false`. It puts a kept session back first (below), tries at most once a day and waits up to four minutes. Choose
+**SMS** to stop it.
+
 ### `GET /v1/session` and `PUT /v1/session` (optional)
 
 So a connector that loses its saved sign-in (a restart, a rebuilt container) needn't ask for another emailed code,

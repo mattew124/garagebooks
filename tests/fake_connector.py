@@ -126,6 +126,8 @@ class Fake:
         if (method, path) == ("POST", "/v1/signin/code"):
             if body.get("code") == cfg["code"]:
                 cfg["signed_in"], cfg["signin"] = True, {"state": "signed_in"}
+                if "session_valid" in cfg:
+                    cfg["session_valid"] = True
             else:
                 cfg["signin"] = {"state": "failed", "error": "That code was not accepted."}
             return 200, {"ok": True, "state": "checking"}
