@@ -130,6 +130,11 @@ FBT year, with links to the previous and next years that have a lease or an expe
   shows for an income year: it replaces the calculated one and the next year starts from the value less it
   (blank goes back to the calculation).
 
+With a claims connector set up, the lease page also links to **Check against the provider's deductions**. It asks the
+provider for the salary it really took and shows the latest pay beside the lease form (the post-tax contribution,
+the GST on it, the pre-tax lease payment and the admin fee, with any difference), and the totals by income year. It
+changes nothing: if a figure differs, correct the lease form.
+
 These are the statement's figures worked through the published formula. They are not tax advice, and no
 personal details are stored.
 
