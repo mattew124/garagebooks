@@ -146,8 +146,9 @@ def test_settings_sidebar_on_a_desktop(page, demo, live_server):
         assert header_rows(page) == 1, name
 
 
-# Tesla words its own messages, and the Linkt import never shows one.
-OWN_MESSAGES = {"Tesla invoices and service history": ("saved", "Saved."), "Linkt toll import": None}
+# Tesla words its own messages, and the Linkt import and the statement check never show one.
+OWN_MESSAGES = {"Tesla invoices and service history": ("saved", "Saved."), "Linkt toll import": None,
+                "Bank statement check": None}
 WITH_MESSAGES = {p.label: OWN_MESSAGES.get(p.label, ("mail_connected", "Mailbox connected")) for p in settings_nav.PAGES}
 
 
