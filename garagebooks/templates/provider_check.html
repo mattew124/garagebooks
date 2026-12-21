@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Check against the provider · {{ car.name }}{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('car_lease', car_id=car.id) }}">← {{ car.name }}: lease</a></p>
+<h1>Check against the provider</h1>
+<p><small>What the salary packaging provider really took, from its own records, beside the lease form. Nothing here is saved.</small></p>
+{% if not leases %}
+<p class="empty" id="check-nolease">This car has no lease yet, so there is nothing to check.</p>
+{% elif signin %}
+<p class="notice" id="check-signin">The provider isn't signed in. <a href="{{ url_for('claims_page') }}">Sign in on the Claims page</a>, then check again.</p>
+{% elif problem %}
+<p class="notice" id="check-problem">{{ problem }}</p>
+{% elif not pay %}
+<p class="empty" id="check-nopays">The provider has taken no lease payments for this car yet.</p>
+{% else %}
+<section class="card stack" id="check-pay" data-pay-date="{{ pay.isoformat() }}">
+  <h2 class="card-title">Latest pay, {{ pay.day }} {{ pay.strftime('%b %Y') }}</h2>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th></th><th class="num">Provider took</th><th class="num">Lease form</th><th class="num">Difference</th></tr></thead>
+    <tbody>
+    {% for c in checks %}
+    <tr data-check="{{ c.key }}" data-differs="{{ 'yes' if c.difference is not none and c.difference != 0 else 'no' }}">
+      <td>{{ c.label }}</td><td class="num">{{ c.provider|money }}</td>
+      <td class="num">{% if c.form is none %}–{% else %}{{ c.form|money }}{% endif %}</td>
+      <td class="num">{% if c.difference is none %}–{% elif c.difference == 0 %}matches{% else %}<strong>{{ c.difference|money }}</strong>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p><small>The post-tax contribution is set by the car's value, so a difference means the lease form needs correcting (or the car's value changed). The GST is the contribution ÷ 11. The admin fee belongs to the whole package, not to one car.</small></p>
+</section>
+<section class="card stack" id="check-years">
+  <h2 class="card-title">Taken by income year</h2>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Income year</th><th class="num">Pays</th><th class="num">Post-tax contribution</th><th class="num">GST on it</th>
+      <th class="num">Pre-tax lease payments</th><th class="num">Admin fees</th></tr></thead>
+    <tbody>
+    {% for y in years %}
+    <tr data-income-year="{{ y.year }}"><td>{{ y.year }}–{{ '%02d' % ((y.year + 1) % 100) }}</td><td class="num">{{ y.pays }}</td>
+      <td class="num">{{ y.posttax|money }}</td><td class="num">{{ y.gst|money }}</td><td class="num">{{ y.pretax|money }}</td><td class="num">{{ y.fee|money }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p><small>The pay dates the provider has taken salary on, so the current year is only so far. Fees are the whole package's.</small></p>
+</section>
+{% endif %}
+{% endblock %}

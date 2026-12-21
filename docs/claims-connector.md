@@ -305,6 +305,40 @@ Errors are as for preview (409 `needs: signin` offers the sign-in below). Each s
 own database (`garagebooks.provider_claim` and `garagebooks.provider_transaction`), so its page can be filtered and
 still opens when the connector is down.
 
+### `POST /v1/deductions` (optional)
+
+The salary the provider took for the package, one row for each benefit, car and pay date. GarageBooks uses it for
+the lease page's "Check against the provider's deductions": the latest pay beside the lease form, and the totals by
+income year. It is read only, and nothing in it is stored. Same body as `/v1/transactions` (`cars`, `since`, `to`,
+all optional). 200:
+
+```json
+{"ok": true, "provider": "Example Salary Packaging",
+ "deductions": [
+  {"provider_id": "c3d4#1", "date": "2026-12-02", "amount": 1000.00, "gst": null, "status": "processed",
+   "description": "Car Lease", "benefit_code": "LEASE", "tax_type": "pre-tax", "car_id": 1},
+  {"provider_id": "c3d4#2", "date": "2026-12-02", "amount": 120.00, "gst": null, "status": "processed",
+   "description": "Car Lease", "benefit_code": "LEASE", "tax_type": "post-tax", "car_id": 1},
+  {"provider_id": "c3d4#3", "date": "2026-12-02", "amount": 10.91, "gst": null, "status": "processed",
+   "description": "Contribution GST", "benefit_code": "CONTRIBGST", "tax_type": "pre-tax", "car_id": 1},
+  {"provider_id": "c3d4#4", "date": "2026-12-02", "amount": 2.60, "gst": null, "status": "processed",
+   "description": "Admin Fee", "benefit_code": "ADMIN FEE", "tax_type": "pre-tax", "car_id": null}
+ ],
+ "daily": [{"date": "2026-12-02", "pre_tax": 1013.51, "post_tax": 120.00}]}
+```
+
+- `deductions` are the provider's salary deductions only (not its payments), with `provider_id`, `description` and
+  `car_id` as for `/v1/transactions`. `car_id` is `null` for a deduction that belongs to no car, such as the
+  provider's admin fee.
+- `benefit_code` is the provider's code for the benefit. GarageBooks reads `LEASE` (the lease payment: its
+  `tax_type` says whether the row is the pre-tax or the post-tax part), `CONTRIBGST` (the GST on the post-tax
+  contribution, taken from pre-tax salary) and `ADMIN FEE`. Others (fuel, maintenance, insurance, registration, tyres)
+  are the running-cost budgets and are ignored here.
+- `tax_type` is `pre-tax` or `post-tax`, or `null` when the provider gives none for the row (a `LEASE` row without it
+  is left out of the check). `daily` is the pre-tax and post-tax totals of each pay date.
+- The post-tax contribution is set by the car's value (the employee contribution method: the FBT taxable value), not by
+  these rows: they record what was taken each pay. A connector that doesn't offer the call answers 404.
+
 ### Signing in
 
 A provider that asks for a code (a text message, say) needs a person. The app drives it like this:

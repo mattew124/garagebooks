@@ -6,15 +6,16 @@ import json
 import re
 import threading
 from datetime import date, datetime
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from flask import (abort, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import claims as claim_lib, db, jobs, notices, onedrive, storage
+from .. import claims as claim_lib, db, jobs, notices, onedrive, storage, tax
 from ..constants import MESSAGES
 from .registry import Routes
-from .common import local_day, or_404
+from .common import car_or_404, local_day, or_404
 from .expenses import list_context, list_view, load_or_404
 from .stores import access_token, store_for
 
@@ -357,6 +358,55 @@ def watch_claims(ctx, conn):
     if outcome != "synced":
         raise jobs.JobError(message or "The provider needs signing in again.")
     return "synced"
+
+
+PROVIDER_CHECKS = (("posttax", "Post-tax contribution", "posttax_payment"), ("gst", "GST on the contribution", None),
+                   ("pretax", "Pre-tax lease payment", "pretax_payment"), ("fee", "Provider's admin fee", "admin_fee"))
+
+
+@routes.get("/cars/<int:car_id>/provider-check")
+def provider_check(ctx, car_id):
+    """A lease's figures against the salary the provider really took: the latest pay date beside the lease form,
+    and the totals by income year. Asked of the connector now; nothing is stored."""
+    need_connector(ctx)
+    car = car_or_404(ctx, car_id)
+    with ctx.connect() as conn:
+        leases = db.car_leases(conn, car_id)
+        cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+    page = {"car": car, "leases": leases, "problem": None, "signin": False, "years": [], "pay": None, "checks": []}
+    if not leases:
+        return render_template("provider_check.html", **page)
+    try:
+        reply = ctx.connector.deductions(cars, since=min(row["start_date"] for row in leases))
+    except claim_lib.ConnectorError as exc:
+        return render_template("provider_check.html", **{**page, "problem": exc.user_message})
+    if reply.needs_signin:
+        return render_template("provider_check.html", **{**page, "signin": True})
+    if reply.status == 404:
+        return render_template("provider_check.html", **{**page, "problem": "The claims connector doesn't offer the salary deductions yet: update it."})
+    if not reply.ok:
+        return render_template("provider_check.html", **{**page, "problem": reply.error})
+    car_ids = {c["id"] for c in cars}
+    items = reply.body.get("deductions")
+    rows = [r for r in (claim_lib.clean_deduction(i, car_ids) for i in (items if isinstance(items, list) else [])
+                        [:claim_lib.MAX_TRANSACTIONS]) if r]
+    mine = [r for r in rows if r["car_id"] == car_id and r["code"] == "LEASE" and r["tax"]]
+    years = []
+    for year in sorted({tax.income_year(r["day"]) for r in mine}):
+        days = sorted({r["day"] for r in mine if tax.income_year(r["day"]) == year})
+        totals = [claim_lib.provider_pay(rows, car_id, d) for d in days]
+        years.append({"year": year, "pays": len(days), **{k: sum((t[k] for t in totals), Decimal("0.00")) for k in totals[0]}})
+    if mine:
+        day = max(r["day"] for r in mine)
+        held = next((row for row in leases if row["start_date"] <= day <= row["end_date"]), None)
+        provider = claim_lib.provider_pay(rows, car_id, day)
+        checks = []
+        for key, label, column in PROVIDER_CHECKS:
+            form = (held[column] if column else (held["posttax_payment"] / 11).quantize(Decimal("0.01"))) if held else None
+            checks.append({"key": key, "label": label, "provider": provider[key], "form": form,
+                           "difference": None if form is None else provider[key] - form})
+        page.update(pay=day, checks=checks)
+    return render_template("provider_check.html", **{**page, "years": years})
 
 
 @routes.post("/claims/sync")
