@@ -499,10 +499,11 @@ def any_associate_lease(conn):
     return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.lease WHERE associate_lease) AS x").fetchone()["x"]
 
 
-def lease_years(conn, car_id):
-    """garagebooks.lease_income_year() for one car's leases, by lease and income year."""
-    return conn.execute("SELECT * FROM garagebooks.lease_income_year() WHERE car_id = %s ORDER BY income_year, lease_id",
-                        (car_id,)).fetchall()
+def lease_years(conn, car_id, use_actual=True):
+    """garagebooks.lease_income_year() for one car's leases, by lease and income year. Without `use_actual`, the lease
+    form's figures alone."""
+    return conn.execute("SELECT * FROM garagebooks.lease_income_year(%s) WHERE car_id = %s ORDER BY income_year, lease_id",
+                        (use_actual, car_id)).fetchall()
 
 
 def any_tax_choice(conn, person="employee"):
@@ -1432,6 +1433,31 @@ def set_lease_depreciation(conn, lease_id, income_year, amount, note):
     conn.execute("INSERT INTO garagebooks.lease_depreciation (lease_id, income_year, amount, note) VALUES (%s, %s, %s, %s) "
                  "ON CONFLICT (lease_id, income_year) DO UPDATE SET amount = EXCLUDED.amount, note = EXCLUDED.note",
                  (lease_id, income_year, amount, note))
+
+
+def save_deductions(conn, rows, since):
+    """Keep what the provider took for the leases (claims.clean_deduction rows) from `since`, in place of what was
+    kept from then. Only the rows the yearly figures read are kept. Nothing to keep leaves what was there."""
+    keep = [r for r in rows if (r["code"] == "ADMIN FEE" and r["car_id"] is None)
+            or (r["car_id"] is not None and (r["code"] == "CONTRIBGST" or (r["code"] == "LEASE" and r["tax"])))]
+    if not keep:
+        return
+    conn.execute("DELETE FROM garagebooks.provider_deduction WHERE %s::date IS NULL OR day >= %s", (since, since))
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO garagebooks.provider_deduction (car_id, day, code, tax, amount) VALUES (%s, %s, %s, %s, %s)",
+                        [(r["car_id"], r["day"], r["code"], r["tax"], r["amount"]) for r in keep
+                         if since is None or r["day"] >= since])
+
+
+def deductions_since(conn, sync_since):
+    """Where a sync should read deductions from: the first lease's start while none are kept, else the sync's own
+    date. None with no lease: nothing to read."""
+    start = conn.execute("SELECT min(start_date) AS d FROM garagebooks.lease").fetchone()["d"]
+    if start is None:
+        return None
+    if sync_since is None or not conn.execute("SELECT 1 FROM garagebooks.provider_deduction LIMIT 1").fetchone():
+        return start
+    return max(sync_since, start)
 
 
 def delete_lease(conn, car_id, lease_id):
