@@ -120,14 +120,14 @@ def test_a_photo_is_asked_for_its_address_and_odometer_and_the_address_is_looked
     got = read_photo(client, monkeypatch)
     asked = [c for c in fake.calls if "generateContent" in c["url"]][0]["body"]["contents"][0]["parts"][0]["text"]
     assert '"address"' in asked and '"odometer_km"' in asked and "never a suburb" in asked
-    assert seen == [([STREET], ["Liberty"])] and got["odometer_km"] == "104006"
+    assert seen == [([STREET], ["Liberty", "liberty fuel", "liberty oil"])] and got["odometer_km"] == "104006"
     assert "location" not in got["ai_fields"] and "address" not in got["ai_fields"]
 
 
 @pytest.mark.parametrize(("vendor", "want"), [
     pytest.param("Ampol", ["Ampol", "caltex", "eg australia", "eg club"], id="a-brand-and-its-old-names"),
     pytest.param("EG Club", ["EG Club", "Ampol", "caltex", "eg australia"], id="an-old-name-leads-with-itself"),
-    pytest.param("Liberty", ["Liberty"], id="a-brand-with-no-old-names"),
+    pytest.param("Metro Petroleum", ["Metro Petroleum"], id="a-brand-with-no-old-names"),
     pytest.param("  ", [], id="no-vendor"),
     pytest.param(None, [], id="none"),
 ])
