@@ -9,7 +9,7 @@ GRANT SELECT, UPDATE ON garagebooks.setting TO :"app_role";
 GRANT SELECT, INSERT ON garagebooks.category TO :"app_role";
 GRANT UPDATE (upload_folder, budget_pool, gst_free, has_period, applies_to, has_litres) ON garagebooks.category TO :"app_role";
 -- Lease details and budgets per car.
-GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.lease, garagebooks.lease_budget TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.lease, garagebooks.lease_budget, garagebooks.lease_depreciation TO :"app_role";
 GRANT EXECUTE ON FUNCTION garagebooks.fbt_year(date) TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_folder, garagebooks.onedrive_account TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit TO :"app_role";
@@ -61,7 +61,8 @@ GRANT EXECUTE ON FUNCTION garagebooks.income_year(date), garagebooks.tax_table_y
     garagebooks.tax_position(text, integer), garagebooks.marginal_rate(text, date) TO :"app_role";
 -- An associate lease after tax: the ATO's car limit (data, read only) and each lease's figures by income year.
 GRANT SELECT ON garagebooks.car_limit TO :"app_role";
-GRANT EXECUTE ON FUNCTION garagebooks.income_tax(integer, numeric), garagebooks.lease_income_year() TO :"app_role";
+GRANT EXECUTE ON FUNCTION garagebooks.income_tax(integer, numeric), garagebooks.lease_income_year(),
+    garagebooks.package_cost_year() TO :"app_role";
 -- The after-tax cost of ownership by income year, which the dashboard draws.
 GRANT EXECUTE ON FUNCTION garagebooks.after_tax_by_income_year(text) TO :"app_role";
 -- Scheduled jobs: the scheduler adds a row for each job and records each run.

@@ -1,0 +1,1 @@
+A lease's yearly cost now includes the post-tax contribution (and the GST on it), the provider's fee, a one-off setup fee (deductible by the associate) and depreciation as your tax return shows it in place of the calculated figure. `garagebooks.package_cost_year()` breaks each year into those parts for charts; the contribution is never an expense.
