@@ -26,11 +26,12 @@ Justifications are OpenVEX's: `component_not_present`, `vulnerable_code_not_pres
 - **Every SBOM run reports against it.** The run's summary counts the findings with each status, and lists any
   finding with no statement yet, and any statement that needs another look (below). The run's `sbom` artefact holds
   the file, Trivy's report (`report-image.json`) and which flagged packages the app loads (`usage.json`).
-- **A copy for viewing.** The published SBOM lists components only, so a viewer such as
-  [CycloneDX Sunshine](https://cyclonedx.github.io/Sunshine/) shows no vulnerabilities in it. The artefact's
-  `image-vulnerabilities.cyclonedx.json` is the same SBOM with its vulnerabilities (all severities, less those stated
-  `not_affected`) for that. Sunshine's circular-dependency warnings are real: a few Debian packages depend on each
-  other (`libc6` and `libgcc-s1`, `libssl3t64` and `openssl-provider-legacy`), which is harmless.
+- **The SBOMs carry the vulnerabilities.** Each published SBOM embeds the vulnerabilities known when it was made,
+  all severities, less those stated `not_affected` here, so a viewer such as
+  [CycloneDX Sunshine](https://cyclonedx.github.io/Sunshine/) shows them. The list is as of that run: scan the SBOM
+  again (`trivy sbom --vex vex/garagebooks.openvex.json <file>`) for today's. Sunshine's circular-dependency
+  warnings are real: a few Debian packages depend on each other (`libc6` and `libgcc-s1`, `libssl3t64` and
+  `openssl-provider-legacy`), which is harmless.
 - **Each release publishes it.** The release has it attached as `garagebooks-<tag>.openvex.json`, and it is attested
   against the published image's digest, beside the SBOM, so anyone can check it belongs to that image:
 
