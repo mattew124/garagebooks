@@ -829,6 +829,15 @@ _DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longit
              "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None}
 
 
+def mark_missed_fill(conn, car_id, after):
+    """A fill-up without litres was recorded at `after`: the next one with litres can't be measured from the one
+    before it, which is what missed_fill says."""
+    conn.execute(
+        "UPDATE garagebooks.expense SET missed_fill = true WHERE id = (SELECT id FROM garagebooks.expense "
+        "WHERE car_id = %s AND litres IS NOT NULL AND occurred_at > %s ORDER BY occurred_at, id LIMIT 1)",
+        (car_id, after))
+
+
 def insert_expense(conn, v):
     expense_id = conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "

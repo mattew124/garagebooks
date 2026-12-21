@@ -41,6 +41,22 @@ def test_the_list_filters_by_category_and_changes_layout(page, demo, live_server
     page.evaluate("localStorage.clear()")
 
 
+def test_add_a_fill_up_found_on_a_bank_statement(page, demo, live_server, admin):
+    page.goto(live_server + "/import/statement")
+    page.set_input_files("input[name=file]", files=[{"name": "statement.csv", "mimeType": "text/csv",
+                                                    "buffer": b"30/10/2025,-92.40,Sample Fuel Stop\n"
+                                                              b"20/11/2025,-55.00,Shell (Exampleton)\n"}])
+    page.click("button:has-text('Read the file')")
+    expect(page.locator("#matched tr", has_text="Sample Fuel Stop")).to_have_count(1)
+    row = page.locator("#missing tr", has_text="Shell (Exampleton)")
+    row.locator("input[type=checkbox]").check()
+    row.locator("select").select_option(label="Demo Hatchback")
+    page.click("button:has-text('Add ticked')")
+    expect(page.locator("main")).to_contain_text("Added 1 fill-up from the bank statement.")
+    saved = admin.execute("SELECT vendor, place, litres FROM garagebooks.expense WHERE amount = 55.00").fetchone()
+    assert (saved["vendor"], saved["place"], saved["litres"]) == ("Shell", "Exampleton", None)
+
+
 def test_edit_an_expense(page, demo, live_server, admin):
     expense = admin.execute("SELECT id FROM garagebooks.expense WHERE vendor = 'Sample Fuel Stop'").fetchone()["id"]
     page.goto(f"{live_server}/{expense}/edit")
