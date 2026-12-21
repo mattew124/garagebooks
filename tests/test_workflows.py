@@ -128,3 +128,22 @@ def test_a_release_attaches_the_bill_of_materials_of_the_image_it_published():
     for callee in WORKFLOWS["sbom.yml"]["jobs"].values():   # a called workflow can't hold more than its caller gives
         for scope, level in callee["permissions"].items():
             assert job["permissions"].get(scope) in (level, "write"), scope
+
+
+def sbom_step(name):
+    return next(s for s in WORKFLOWS["sbom.yml"]["jobs"]["sbom"]["steps"] if s.get("name") == name)
+
+
+def test_the_published_boms_carry_their_vulnerabilities_less_those_the_vex_file_rules_out():
+    """Viewers such as CycloneDX Sunshine show only what a BOM holds, so each published one embeds its findings, and
+    a finding stated not_affected in vex/garagebooks.openvex.json is left out (that file says why)."""
+    run = sbom_step("Add the vulnerabilities to each BOM")["run"]
+    for bom in ("sbom-source.cdx.json", "sbom-image.cdx.json"):
+        assert bom in run
+    assert "--scanners vuln" in run and "--vex /vex/garagebooks.openvex.json" in run
+    steps = [s.get("name") for s in WORKFLOWS["sbom.yml"]["jobs"]["sbom"]["steps"]]
+    # Findings and usage are worked out from the inventory before it is replaced; the schema check sees the result.
+    assert steps.index("Which flagged packages the app loads") < steps.index("Add the vulnerabilities to each BOM")
+    assert steps.index("Add the vulnerabilities to each BOM") < steps.index(
+        "Validate against the CycloneDX 1.7 schema (the version Trivy writes)")
+    assert "A copy with vulnerabilities, for viewing" not in steps
