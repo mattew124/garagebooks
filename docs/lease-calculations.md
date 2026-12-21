@@ -395,6 +395,11 @@ setup fee             = the lease's one-off fee, counted in the income year of i
 household cost        = fee + contribution GST + setup fee − tax saved + associate's extra tax   (associate lease)
 ```
 
+With a claims connector, the pays the provider has really taken replace the lease form's payment, contribution,
+contribution GST and fee; the lease form stands for the pays outside the provider's history (matched to the nearest
+pay date, within half a pay period). The package's admin fee is shared by the leases that have one.
+`garagebooks.lease_income_year(false)` gives the lease form's figures alone.
+
 The calculated depreciation can be replaced for any income year by the figure in your tax return (MyTax): the next
 year's depreciation then starts from the value less the figure you entered. `garagebooks.package_cost_year()`
 splits each lease's year into the pre-tax payments, contribution, fee, contribution GST, setup fee and the associate's

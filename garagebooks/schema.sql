@@ -1357,6 +1357,17 @@ CREATE TABLE IF NOT EXISTS garagebooks.lease_depreciation (
     PRIMARY KEY (lease_id, income_year)
 );
 
+-- The salary the provider really took for a lease (POST /v1/deductions, kept by the claims sync): the car's lease
+-- payment (pre- and post-tax), the GST on the post-tax contribution, and the package's admin fee (no car).
+CREATE TABLE IF NOT EXISTS garagebooks.provider_deduction (
+    id     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    car_id smallint REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    day    date NOT NULL,
+    code   text NOT NULL CHECK (code IN ('LEASE', 'CONTRIBGST', 'ADMIN FEE')),
+    tax    text CHECK (tax IN ('pre', 'post')),
+    amount numeric(12, 2) NOT NULL
+);
+
 -- Each lease's figures for each income year (1 July to 30 June) it is held in: the one definition the FBT year
 -- report and the dashboard share. Money is rounded to the cent once per figure. A figure that needs something not
 -- entered (a bracket, the car's value) is NULL, never 0.
@@ -1387,14 +1398,19 @@ CREATE TABLE IF NOT EXISTS garagebooks.lease_depreciation (
 --                     is deducted from business_income
 -- Not modelled: the low income tax offset, the Medicare levy's low-income phase-in, GST on the payments, HELP.
 -- The result gained columns, which CREATE OR REPLACE cannot do; nothing stored depends on it.
+-- With use_actual (the default) a pay the provider has really taken (provider_deduction) replaces the lease form's
+-- figures, and the lease form stands for the pays before and after the provider's history (actual_pays: how many are
+-- real). lease_income_year(false) is the lease form alone, for comparison.
 DROP FUNCTION IF EXISTS garagebooks.lease_income_year();
-CREATE OR REPLACE FUNCTION garagebooks.lease_income_year()
+DROP FUNCTION IF EXISTS garagebooks.lease_income_year(boolean);
+CREATE OR REPLACE FUNCTION garagebooks.lease_income_year(use_actual boolean DEFAULT true)
 RETURNS TABLE (lease_id integer, car_id smallint, associate boolean, income_year integer, days_held integer,
                days_in_year integer, pays integer, payments numeric, pretax numeric, admin_fees numeric,
                employee_rate numeric, employee_saving numeric, depreciation numeric, business_income numeric,
                associate_rate numeric, associate_tax numeric, associate_medicare numeric, small_business_offset numeric,
                associate_cost numeric, household_cost numeric, depreciation_calculated numeric,
-               depreciation_source text, contribution numeric, contribution_gst numeric, setup_fee numeric)
+               depreciation_source text, contribution numeric, contribution_gst numeric, setup_fee numeric,
+               actual_pays integer)
 LANGUAGE plpgsql STABLE
 AS $fn$
 #variable_conflict use_column
@@ -1409,27 +1425,49 @@ DECLARE
     net numeric;
     higher numeric;
     tax_return numeric;
+    seen record;
+    real record;
+    gap integer;
+    projected integer;
 BEGIN
     FOR l IN SELECT * FROM garagebooks.lease ORDER BY id LOOP
         value := least(COALESCE(l.depreciation_value, l.car_cost),
                        (SELECT c.amount FROM garagebooks.car_limit c
                         WHERE c.income_year <= garagebooks.income_year(l.start_date) ORDER BY c.income_year DESC LIMIT 1));
+        -- the span the provider's history covers for this lease, widened by half a pay period
+        SELECT min(d.day) AS first_day, max(d.day) AS last_day INTO seen FROM garagebooks.provider_deduction d
+        WHERE use_actual AND d.car_id = l.car_id AND d.code = 'LEASE' AND d.day BETWEEN l.start_date AND l.end_date;
+        gap := CASE l.pay_frequency WHEN 'weekly' THEN 3 WHEN 'fortnightly' THEN 7 ELSE 15 END;
         FOR y IN garagebooks.income_year(l.start_date) .. garagebooks.income_year(l.end_date) LOOP
             first_day := greatest(l.start_date, make_date(y, 7, 1));
             last_day := least(l.end_date, make_date(y + 1, 6, 30));
             lease_id := l.id; car_id := l.car_id; associate := l.associate_lease; income_year := y;
             days_held := last_day - first_day + 1;
             days_in_year := make_date(y + 1, 7, 1) - make_date(y, 7, 1);
-            SELECT count(*) INTO pays FROM generate_series(0, 2000) n
+            SELECT count(*), count(*) FILTER (WHERE seen.first_day IS NULL
+                                              OR p.d NOT BETWEEN seen.first_day - gap AND seen.last_day + gap)
+            INTO pays, projected FROM generate_series(0, 2000) n
             CROSS JOIN LATERAL (SELECT CASE l.pay_frequency WHEN 'weekly' THEN l.start_date + 7 * n
                                                             WHEN 'fortnightly' THEN l.start_date + 14 * n
                                                             ELSE (l.start_date + make_interval(months => n))::date END AS d) p
             WHERE p.d BETWEEN first_day AND last_day;
-            payments := round((l.pretax_payment + l.posttax_payment) * pays, 2);
-            admin_fees := round(l.admin_fee * pays, 2);
-            contribution := round(l.posttax_payment * pays, 2);
-            contribution_gst := round(l.posttax_payment / 11 * pays, 2);
-            pretax := round((l.pretax_payment + l.admin_fee) * pays, 2) + contribution_gst;
+            -- the real pays; the package's admin fee is shared by the leases that pay one on that day
+            SELECT COALESCE(sum(d.amount) FILTER (WHERE d.code = 'LEASE' AND d.tax = 'pre'), 0) AS pre,
+                   COALESCE(sum(d.amount) FILTER (WHERE d.code = 'LEASE' AND d.tax = 'post'), 0) AS post,
+                   COALESCE(sum(d.amount) FILTER (WHERE d.code = 'CONTRIBGST'), 0) AS gst,
+                   COALESCE(round(sum(d.amount / (SELECT count(*) FROM garagebooks.lease o WHERE o.admin_fee > 0
+                                                  AND d.day BETWEEN o.start_date AND o.end_date))
+                                  FILTER (WHERE d.code = 'ADMIN FEE' AND l.admin_fee > 0), 2), 0) AS fee,
+                   count(DISTINCT d.day) FILTER (WHERE d.code = 'LEASE') AS days
+            INTO real FROM garagebooks.provider_deduction d
+            WHERE seen.first_day IS NOT NULL AND d.day BETWEEN first_day AND last_day
+              AND (d.car_id = l.car_id OR (d.car_id IS NULL AND d.code = 'ADMIN FEE'));
+            actual_pays := real.days;
+            contribution := real.post + round(l.posttax_payment * projected, 2);
+            payments := real.pre + real.post + round((l.pretax_payment + l.posttax_payment) * projected, 2);
+            contribution_gst := real.gst + round(l.posttax_payment / 11 * projected, 2);
+            admin_fees := real.fee + round(l.admin_fee * projected, 2);
+            pretax := real.pre + round(l.pretax_payment * projected, 2) + admin_fees + contribution_gst;
             setup_fee := CASE WHEN garagebooks.income_year(COALESCE(l.setup_fee_date, l.start_date)) = y
                               THEN COALESCE(l.setup_fee, 0) ELSE 0 END;
             SELECT * INTO emp FROM garagebooks.tax_position('employee', y);

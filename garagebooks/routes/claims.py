@@ -322,7 +322,34 @@ def do_sync(ctx, since, cars):
         db.save_transactions(conn, provider, rows, since)
         db.save_claim_lines(conn, provider, lines, since)
         db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
+    sync_deductions(ctx, since, cars)
     return "synced", None
+
+
+def clean_deductions(reply, cars):
+    items = reply.body.get("deductions")
+    car_ids = {c["id"] for c in cars}
+    return [r for r in (claim_lib.clean_deduction(i, car_ids)
+                        for i in (items if isinstance(items, list) else [])[:claim_lib.MAX_TRANSACTIONS]) if r]
+
+
+def sync_deductions(ctx, since, cars):
+    """Keep the salary taken for the leases too. The call is optional: a connector without it, or one that can't
+    answer just now, leaves what was kept and the sync still counts."""
+    with ctx.connect() as conn:
+        start = db.deductions_since(conn, since)
+    if start is None:
+        return
+    try:
+        reply = ctx.connector.deductions(cars, since=start)
+    except claim_lib.ConnectorError as exc:
+        ctx.log.warning("the salary deductions weren't read: %s", exc.user_message)
+        return
+    if not reply.ok:
+        ctx.log.info("the salary deductions weren't read: the connector answered %s", reply.status)
+        return
+    with ctx.connect() as conn:
+        db.save_deductions(conn, clean_deductions(reply, cars), start)
 
 
 def finish_sync(ctx, since, cars):
@@ -373,11 +400,12 @@ def provider_check(ctx, car_id):
     with ctx.connect() as conn:
         leases = db.car_leases(conn, car_id)
         cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
-    page = {"car": car, "leases": leases, "problem": None, "signin": False, "years": [], "pay": None, "checks": []}
+    page = {"car": car, "leases": leases, "problem": None, "signin": False, "years": [], "pay": None, "checks": [], "compare": []}
     if not leases:
         return render_template("provider_check.html", **page)
     try:
-        reply = ctx.connector.deductions(cars, since=min(row["start_date"] for row in leases))
+        start = min(row["start_date"] for row in leases)
+        reply = ctx.connector.deductions(cars, since=start)
     except claim_lib.ConnectorError as exc:
         return render_template("provider_check.html", **{**page, "problem": exc.user_message})
     if reply.needs_signin:
@@ -386,10 +414,12 @@ def provider_check(ctx, car_id):
         return render_template("provider_check.html", **{**page, "problem": "The claims connector doesn't offer the salary deductions yet: update it."})
     if not reply.ok:
         return render_template("provider_check.html", **{**page, "problem": reply.error})
-    car_ids = {c["id"] for c in cars}
-    items = reply.body.get("deductions")
-    rows = [r for r in (claim_lib.clean_deduction(i, car_ids) for i in (items if isinstance(items, list) else [])
-                        [:claim_lib.MAX_TRANSACTIONS]) if r]
+    rows = clean_deductions(reply, cars)
+    with ctx.connect() as conn:
+        db.save_deductions(conn, rows, start)
+        actual = db.lease_years(conn, car_id)
+        form = {(r["lease_id"], r["income_year"]): r for r in db.lease_years(conn, car_id, use_actual=False)}
+    page["compare"] = [{"actual": r, "form": form[r["lease_id"], r["income_year"]]} for r in actual if r["actual_pays"]]
     mine = [r for r in rows if r["car_id"] == car_id and r["code"] == "LEASE" and r["tax"]]
     years = []
     for year in sorted({tax.income_year(r["day"]) for r in mine}):
