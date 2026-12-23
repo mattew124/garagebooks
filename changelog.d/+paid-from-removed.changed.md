@@ -1,0 +1,1 @@
+Every expense dated within a lease (except a purchase) is now treated as paid from its package, whatever its category budget pool, so the Paid from choice is no longer offered on the expense form (an expense that already has one keeps it). Lease budgets only record the yearly amounts and no longer affect what an expense costs after tax.

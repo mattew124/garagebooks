@@ -347,6 +347,8 @@ h1 img.provider-icon, h2 img.provider-icon { height: 3rem; margin: -.6rem .25rem
 
 /* ---- importing invoices ---- */
 form.import { display: grid; gap: 1rem; }
+.import-bulk { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; }
+.import-bulk button { padding: .2rem .6rem; }
 [data-view=rows] form.import .table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
 .import-table td { vertical-align: top; }
 .import-table input:not([type=checkbox]), .import-table select { width: 100%; min-width: 0; padding: .3rem .4rem; }

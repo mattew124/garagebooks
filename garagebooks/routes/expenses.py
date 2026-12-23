@@ -38,7 +38,7 @@ def after_tax_view(rows, rate_set):
     `rate_set` is whether any bracket is chosen at all."""
     costs, packaged, total, needs_gst = {}, 0, Decimal(0), set()
     for row in rows:
-        paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["budget_pool"], row["kind"])
+        paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"])
         cost = lease.effective_cost(row["amount"], paid_from_package, row["gst_free"], row["marginal_rate"],
                                     gst_amount=row["gst_amount"])
         if paid_from_package:
@@ -55,7 +55,6 @@ def form_context(ctx, values=None, errors=None, expense_id=None):
         account = db.onedrive_account(conn) if ctx.drive else None
         folders = db.car_folders(conn)
         return {
-            "leased_cars": db.lease_car_ids(conn),
             # Which storage each car's invoices go to, for the file picker: only where it can be used.
             "car_storage": {car_id: f["backend"] for car_id, f in folders.items() if store_for(ctx, f["backend"])},
             "default_storage": "onedrive" if ctx.drive else "local",
@@ -401,6 +400,9 @@ def import_message():
     kept = request.args.get("leases", 0, type=int)
     if kept:
         text += f" Kept {kept} lease document{'' if kept == 1 else 's'} with {'its' if kept == 1 else 'their'} lease."
+    made = request.args.get("leases_made", 0, type=int)
+    if made:
+        text += f" Made {made} lease{'' if made == 1 else 's'} from {'its' if made == 1 else 'their'} form{'' if made == 1 else 's'}."
     copied, not_copied = (request.args.get(k, 0, type=int) for k in ("copied", "copy_failed"))
     if copied:
         text += f" Saved {copied} attached PDF{'' if copied == 1 else 's'} in the car's invoice storage."

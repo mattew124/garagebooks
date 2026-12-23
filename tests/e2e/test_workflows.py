@@ -235,3 +235,17 @@ def test_the_jobs_page_moves_fill_ups_to_their_station_and_says_what_it_did(page
     with page.expect_navigation():
         page.get_by_role("button", name="Move fill-ups to their station").click()
     expect(page.locator(".settings-body > .notice")).to_contain_text("moved to their petrol station")
+
+
+def test_the_odometer_is_estimated_from_recent_readings_for_a_car_teslamate_does_not_track(page, demo, live_server):
+    page.goto(live_server + "/new")
+    page.select_option("select[name=car_id]", label="Demo Hatchback")
+    page.fill("input[name=date]", "2025-11-10")
+    page.fill("input[name=time]", "09:00")
+    page.click("#estimate-odometer")
+    expect(page.locator("#odometer-hint")).to_contain_text("Estimated from this car's recent readings")
+    estimate = float(page.input_value("input[name=odometer_km]"))
+    assert 81020 < estimate < 83000            # carried on past the last reading at the pace of the earlier ones
+    page.fill("input[name=date]", "2015-01-01")                                 # no reading within 90 days of it
+    page.click("#estimate-odometer")
+    expect(page.locator("#odometer-hint")).to_contain_text("Not enough readings")

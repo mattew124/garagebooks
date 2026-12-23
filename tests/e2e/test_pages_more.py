@@ -578,7 +578,7 @@ def test_cost_after_tax(phone, live_server, admin):
         add_report_lease(page, today, [lambda: page.locator("#f-charging_reimbursed").check()])   # the car is battery electric
         page.goto(live_server + "/new")
         page.select_option("select[name=car_id]", label=NAME)
-        expect(page.locator("#paid-from-field")).to_be_visible()               # the car has a lease
+        expect(page.locator("#paid-from-field")).to_have_count(0)              # every expense in a lease is packaged: no choice
         page.select_option("select[name=category_id]", label="Insurance")
         page.fill("input[name=amount]", "1100.00")
         page.fill("input[name=vendor]", NAME)
@@ -587,15 +587,6 @@ def test_cost_after_tax(phone, live_server, admin):
         row = page.locator("tr", has_text=NAME)
         expect(row.locator("small.after-tax")).to_contain_text("$680.00 after tax")
         expect(page.locator("#after-tax-total")).to_contain_text("after tax")
-        row.get_by_role("link", name="Edit").click()                           # paid personally: no after-tax figure
-        page.select_option("select[name=packaged]", "personal")
-        page.click("button[type=submit].button")
-        page.wait_for_url(re.compile(r"msg=updated"))
-        expect(page.locator("tr", has_text=NAME).locator("small.after-tax")).to_have_count(0)
-        page.locator("tr", has_text=NAME).get_by_role("link", name="Edit").click()
-        page.select_option("select[name=packaged]", "auto")
-        page.click("button[type=submit].button")
-        page.wait_for_url(re.compile(r"msg=updated"))
         page.goto(live_server + "/cars")
         page.locator(".car", has_text=NAME).get_by_role("link", name="Lease").click()
         page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()

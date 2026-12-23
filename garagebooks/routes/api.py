@@ -277,7 +277,8 @@ def api_fuel(ctx):
 
 @routes.get("/api/odometer")
 def api_odometer(ctx):
-    """Odometer at a given local date/time — drives the form's auto-fill."""
+    """Odometer at a given local date/time — drives the form's auto-fill. With `estimate=1`, for a car TeslaMate doesn't track:
+    the estimate worked out from the readings near that date (garagebooks.odometer_estimate), or null when they give none."""
     car_id = request.args.get("car_id", type=int)
     if car_id is None:
         return jsonify(error="car_id required"), 400
@@ -286,6 +287,9 @@ def api_odometer(ctx):
             request.args.get("date"), request.args.get("time"), ctx.tz)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+    if request.args.get("estimate"):
+        with ctx.connect() as conn:
+            return jsonify(odometer_km=db.odometer_estimate(conn, car_id, when))
     # Only TeslaMate's: an older reading entered by hand is not the odometer on this day.
     with ctx.connect() as conn:
         reading = sources.odometer_at(conn, ctx.teslamate(), car_id, when, manual=False)
