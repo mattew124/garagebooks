@@ -322,13 +322,12 @@ def budget_for_year(lease, budgets, pool, year):
 # whole of the rest is paid from pre-tax salary. Not tax advice. The same definition is in SQL as
 # garagebooks.expense_after_tax(); a test holds the two together.
 
-def is_packaged(choice, covered, pool, kind):
+def is_packaged(choice, covered, kind):
     """Whether an expense is paid from the package. `choice` is the owner's (True, False, or None for
-    automatic); automatic means a lease covers its date, its category has a budget pool, and the category
-    is not a purchase."""
+    automatic); automatic means a lease covers its date and the category is not a purchase."""
     if choice is not None:
         return bool(choice)
-    return bool(covered) and pool is not None and kind != "purchase"
+    return bool(covered) and kind != "purchase"
 
 
 def effective_cost(amount, packaged, gst_free, rate_percent, gst_amount=None):
@@ -414,7 +413,7 @@ def after_tax_lines(rows, key):
     any of its packaged expenses has none (no bracket chosen for its year)."""
     lines = {}
     for row in rows:
-        packaged = is_packaged(row["packaged"], row["lease_id"] is not None, row["budget_pool"], row["kind"])
+        packaged = is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"])
         cost = effective_cost(row["amount"], packaged, row["gst_free"], row["marginal_rate"],
                               gst_amount=row["gst_amount"])
         line = lines.setdefault(key(row), {"invoice": Decimal(0), "effective": Decimal(0), "packaged": 0})

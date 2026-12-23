@@ -793,8 +793,8 @@ SELECT garagebooks.build_odometer_at(true);
 --   setting.marginal_tax_rate  the owner's marginal rate as a percentage, Medicare levy included (34 for
 --                              32 + 2); NULL = not entered, and no after-tax figure is shown anywhere
 --   expense.packaged           true = paid from the package, false = paid personally, NULL = automatic:
---                              packaged when a lease of the car covers the date, the category has a budget
---                              pool and is not a purchase
+--                              packaged when a lease of the car covers the date and the category is
+--                              not a purchase (a budget pool no longer matters)
 --   category.gst_free          "GST only partly applies" (the column kept its first name, when the option was
 --                              "GST-free"): the GST is not taken to be one eleventh of the invoice, it is the
 --                              expense's gst_amount, and with none known no GST is counted (registration: only its CTP
@@ -2073,8 +2073,7 @@ AS $fn$
                        WHERE l.car_id = e.car_id
                          AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
                        ORDER BY l.start_date LIMIT 1) l ON true
-    CROSS JOIN LATERAL (SELECT COALESCE(e.packaged, l.id IS NOT NULL AND k.budget_pool IS NOT NULL
-                                                    AND k.kind <> 'purchase') AS packaged) p
+    CROSS JOIN LATERAL (SELECT COALESCE(e.packaged, l.id IS NOT NULL AND k.kind <> 'purchase') AS packaged) p
     CROSS JOIN LATERAL (SELECT garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE tz)::date) AS rate) r
 $fn$;
 

@@ -165,9 +165,10 @@ never asks for a salary.
 
 Then, for a car with a lease:
 
-- On the **Add expense** form, **Paid from** (shown only for a car with a lease) is *Automatic* by default: an
-  expense in a category with a budget pool, dated within a lease, is treated as paid from the package, and a
-  purchase never is. Choose *The package (pre-tax salary)* or *Personally* when that is wrong.
+- Every expense dated within a lease is treated as paid from the package (the GST claimed back, the rest from
+  pre-tax salary), whatever its category, except a purchase. There is no choice to make on the form. An expense
+  that was given *Paid from* a choice before keeps showing it on its Edit page, so it can be set back to *Automatic*.
+  The lease's budgets are only a record: they don't change what an expense costs after tax.
 - The expense list shows a packaged expense's cost after tax in small type beside its amount, and an
   after-tax total beside the invoice total. A car with no lease, or no tax bracket chosen, shows nothing extra.
 - The FBT year report has an **After tax** part, and the dashboard has two panels below the others (see
@@ -185,7 +186,6 @@ The formulas, their simplifications and a worked example are on
 [Novated lease calculations](lease-calculations.md#cost-after-tax-l5).
 
 <!-- screenshot: settings-after-tax - The Settings page: the tax bracket and Medicare levy for each income year, and the ATO's cents-per-km rates by FBT year -->
-<!-- screenshot: expense-paid-from - The Add expense form for a car with a lease, with the Paid from choice -->
 <!-- screenshot: list-after-tax - The expense list, with a packaged expense's cost after tax beside its amount and the after-tax total -->
 <!-- screenshot: fbt-after-tax - The After tax part of the FBT year report, with the home charging reimbursement -->
 

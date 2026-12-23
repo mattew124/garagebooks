@@ -11,7 +11,9 @@ category, vendor, amount and odometer, and shows them in a table to check, corre
 file already linked to an expense never appears again. Tick **Skip** on files that never need
 importing (a brochure, say) and they stop being offered; **Offer them again** at the foot of the page
 brings them back. When you press Import with some files left unticked, the page asks whether to
-skip those too; choose Cancel to leave them for next time.
+skip those too; choose Cancel to leave them for next time. **Tick all** and **Untick all** above the table do that
+for every row's Import box, or for every row's Skip box (Tick all for Import leaves rows set to Skip alone; ticking Skip
+unticks that row's Import).
 
 On a phone the table of this page, and of the [aCar import](#importing-from-acar), is shown as one card for each cost,
 whichever of **Rows** or **Tiles** you chose for the expense list.
@@ -76,7 +78,10 @@ A PDF that is an associate lease form (it states its lease start and end dates o
 or a lease agreement isn't an invoice, so the import doesn't offer it as an expense. Its row says what it is.
 If the car has a lease starting on the date the form states, the row is ticked to **keep the file with that
 lease** as its lease form (an agreement goes to the car's lease when it has just one); the lease page then links
-to it. If there is no such lease yet, the row offers **Add a lease from this**, which opens the Add a lease page
+to it. If there is no such lease yet, the row is ticked to **make the lease from the form** (from the dates, payment,
+FBT base value, kilometres and budgets it states, as the Add a lease page reads them) and keep the form with it; the lease
+page opens afterwards so you can check the figures. When the form doesn't state enough to make a lease (no payment, say) or its dates overlap another
+lease of the car, the row says why and offers **Add a lease from this**, which opens the Add a lease page
 where you choose the file to fill in the boxes. A lease that already has that document isn't offered it again.
 Such a file is never renamed or moved: its row has no rename option. For an invoice, the **Rename** box
 starts unticked, so nothing is renamed unless you tick it.

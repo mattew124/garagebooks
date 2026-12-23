@@ -657,3 +657,20 @@ def test_list_sorting_parameters_are_not_echoed_unescaped(client):
     page = client.get('/?sort="><script>alert(1)</script>&dir="><script>alert(2)</script>')
     assert page.status_code == 200
     assert b"<script>alert" not in page.data
+
+
+def test_the_odometer_can_be_estimated_for_a_car_teslamate_does_not_track(client, admin):
+    admin.execute("INSERT INTO garagebooks.car (id, name) VALUES (7, 'Petrol car')")
+    admin.execute("INSERT INTO garagebooks.odometer_reading (car_id, km, read_at) VALUES "
+                  "(7, 10000, '2026-01-01 12:00+10'), (7, 12000, '2026-03-02 12:00+10')")        # 60 days, 2,000 km
+    q = lambda car, day: client.get(f"/api/odometer?car_id={car}&date={day}&time=12:00&estimate=1").get_json()
+    assert q(7, "2026-02-01") == {"odometer_km": 11033}        # between the readings, in proportion to the time
+    assert q(7, "2026-03-12") == {"odometer_km": 12333}        # after the last, at the pace of the readings
+    assert q(7, "2027-01-01") == {"odometer_km": None}         # too long after the last reading to say
+    assert q(1, "2026-02-01") == {"odometer_km": None}         # a car TeslaMate tracks has its own figures
+    assert client.get("/api/odometer?car_id=7&date=2026-02-01&time=12:00").get_json() == {"odometer_km": None}   # not estimated unasked
+
+
+def test_the_form_offers_to_estimate_the_odometer(client):
+    page = client.get("/new").data.decode()
+    assert 'id="estimate-odometer"' in page and "Estimate from recent readings" in page

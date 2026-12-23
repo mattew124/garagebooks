@@ -121,10 +121,10 @@ salary, as the provider's package is; the lease's own post-tax payment doesn't s
 contribution is set by the car's value (the FBT taxable value under the employee contribution method), not by
 any expense.
 
-**Which expenses are packaged.** On the expense form, **Paid from** is *Automatic*, *The package* or
-*Personally*. *Automatic* means paid from the package when a lease of that car covers the expense's date (in
-the app's time zone), the category has a budget pool, and the category isn't a purchase. The other two choices
-override that. Existing expenses are all *Automatic*, so nothing has to be entered again.
+**Which expenses are packaged.** An expense is paid from the package when a lease of that car covers its date
+(in the app's time zone) and its category isn't a purchase. The category's budget pool doesn't matter. An expense
+saved earlier with **Paid from** set to *The package* or *Personally* keeps that choice (shown on its Edit page,
+where *Automatic* undoes it); the form doesn't offer it otherwise.
 
 **Simplifications.** GST is taken to be a flat 1/11 of an invoice, except in a category whose GST only partly
 applies (the Categories page has a **GST only partly applies** tick, ticked for Registration to start with: a

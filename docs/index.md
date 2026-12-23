@@ -97,7 +97,10 @@ job. See [Reminders](reminders.md).
 
 Category, date, time, amount, odometer, vendor, notes and the invoice. The odometer can be filled in
 from TeslaMate's own position data for the chosen date and time: the **Fill from TeslaMate** button
-appears only for a car that TeslaMate tracks, and only while TeslaMate is connected. The amount field works out sums
+appears only for a car that TeslaMate tracks, and only while TeslaMate is connected. Any other car has an
+**Estimate from recent readings** button, which works the odometer out from the readings entered on the car and on
+its other expenses near that date (see [Estimated odometer](importing.md#estimated-odometer)); it says so when there
+aren't enough to go on, and the figure it puts in the box is yours to check. The amount field works out sums
 (`120.50+89.95`, `400/3`) when you leave it, press Enter or save, and has keys for the operators.
 On an expense you have already saved, an invoice shows as a link (with **Download** for one in the invoice
 folder), and **Replace the invoice** opens the file box and the OneDrive or folder picker; the link itself isn't a

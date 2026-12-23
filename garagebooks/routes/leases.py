@@ -167,6 +167,28 @@ def parse_lease(ctx, car, lease_id=None):
     return values, errors
 
 
+def lease_from_form_fields(ctx, car, found, ref_field=None, ref=None):
+    """A lease made from what `leaseform.read` found in a provider's lease form, checked as the Add a lease page checks it
+    (an overlap with the car's other leases included). `ref` is the form's own link or path (`ref_field` says which),
+    kept with the lease. -> (values, errors); `errors` says what the form lacked (the payment, say), and then no lease can be made."""
+    form = {"fbt_method": "statutory", "statutory_percent": "20", "tax_treatment": "employee_contribution",
+            **{k: ("on" if v is True else v) for k, v in found.items()}}
+    form.setdefault("financier", found.get("package_name", ""))         # the package's provider names the lease
+    if ref:
+        form["form_url" if ref_field == "invoice_url" else "form_path"] = ref
+    with ctx.connect() as conn:
+        budgets_on = db.lease_budgets_on(conn)
+    values, errors = validation.parse_lease_form(form, lease.POOLS, lease.FREQUENCIES, lease.FBT_METHODS,
+                                                 lease.TAX_TREATMENTS, budgets_on, electric=car["kind"] == "BEV")
+    if not errors:
+        with ctx.connect() as conn:
+            clash = db.overlapping_lease(conn, car["id"], values["start_date"], values["end_date"])
+        if clash:
+            errors["start_date"] = (f"These dates overlap the lease from {clash['start_date']:%d %b %Y} "
+                                    f"to {clash['end_date']:%d %b %Y}.")
+    return values, errors
+
+
 def upload_lease_document(ctx, car, values, doc, pdf):
     """Save a lease document in the "Lease" subfolder of the car's folder. -> (the storage, the file's reference)."""
     with ctx.connect() as conn:

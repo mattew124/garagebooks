@@ -50,14 +50,13 @@ def test_effective_cost(invoice, packaged, gst_free, rate, want):
 
 def test_the_automatic_rule_and_the_owners_choice():
     # automatic: a lease covers the date, the category has a pool, and it is not a purchase
-    assert lease.is_packaged(None, True, "insurance", "running") is True
-    assert lease.is_packaged(None, False, "insurance", "running") is False
-    assert lease.is_packaged(None, True, None, "running") is False
-    assert lease.is_packaged(None, True, "insurance", "purchase") is False
-    assert lease.is_packaged(None, True, "fuel_charging", "energy") is True
+    assert lease.is_packaged(None, True, "running") is True
+    assert lease.is_packaged(None, False, "running") is False
+    assert lease.is_packaged(None, True, "purchase") is False
+    assert lease.is_packaged(None, True, "energy") is True
     # the choice wins, whatever the rule says
-    assert lease.is_packaged(True, False, None, "purchase") is True
-    assert lease.is_packaged(False, True, "insurance", "running") is False
+    assert lease.is_packaged(True, False, "purchase") is True
+    assert lease.is_packaged(False, True, "running") is False
 
 
 def test_the_ev_rate_of_a_year_without_one_is_the_latest_earlier_years():
@@ -201,7 +200,7 @@ def test_the_restricted_role_can_do_what_the_app_does(pg, admin):
 
 # ---- the SQL function and the Python function agree ---------------------------------------------------
 
-POOLS = ["Insurance", "Initial purchase", "Misc"]           # a pool and running; a purchase; running with no pool
+POOLS = ["Insurance", "Initial purchase", "Misc"]           # a pool and running; a purchase; running with no pool (both packaged)
 # 2025-26's and 2026-27's brackets by their first dollar (the same edges in both years), and the Medicare levies.
 BRACKET_RATES = {2025: {0: 0, 18201: 16, 45001: 30, 135001: 37, 190001: 45},
                  2026: {0: 0, 18201: 15, 45001: 30, 135001: 37, 190001: 45}}
@@ -262,7 +261,7 @@ def test_the_sql_function_and_the_python_one_agree(pg, choices, pretax, posttax,
                 day = when.astimezone(BRISBANE).date()
                 covered = has_lease and start_day <= day <= end_day
                 kind = "purchase" if name == "Initial purchase" else "running"
-                packaged = lease.is_packaged(choice, covered, None if name == "Misc" else "insurance", kind)
+                packaged = lease.is_packaged(choice, covered, kind)
                 rate = expected_rate(choices, day)
                 want = lease.effective_cost(amount, packaged, gst_free, rate, gst_amount=gst)
                 assert got[expense_id]["packaged"] == packaged
@@ -297,11 +296,15 @@ def stored_expense(url):
         return conn.execute("SELECT * FROM garagebooks.expense ORDER BY id DESC LIMIT 1").fetchone()
 
 
-def test_paid_from_is_offered_only_for_a_car_with_a_lease(app):
+def test_paid_from_is_not_offered_unless_an_expense_already_has_a_choice(app):
     client, url, car_id = app
     assert 'name="packaged"' not in client.get("/new").data.decode()
     add_lease(client, car_id)
-    page = client.get("/new").data.decode()
+    assert 'name="packaged"' not in client.get("/new").data.decode()            # a lease alone doesn't offer it
+    with connect(url) as conn:
+        insurance = category(conn, "Insurance")
+    assert new_expense(client, car_id, insurance, packaged="personal").status_code == 303
+    page = client.get(f"/{stored_expense(url)['id']}/edit").data.decode()
     assert 'name="packaged"' in page and "The package" in page and "Personally" in page and "Automatic" in page
 
 
@@ -368,6 +371,18 @@ def test_without_a_rate_the_list_says_so_and_shows_no_after_tax_figure(app):
     body = client.get("/").data.decode()
     assert 'class="after-tax"' not in body and 'id="after-tax-total"' not in body and "$680.00" not in body
     assert 'id="no-tax-rate"' in body and "/settings" in body
+
+
+def test_a_category_with_no_budget_pool_is_packaged_within_a_lease_in_the_database_too(app):
+    client, url, car_id = app
+    add_lease(client, car_id)
+    with connect(url) as conn:
+        conn.execute("INSERT INTO garagebooks.category (name, kind, sort_order) VALUES ('Sundries', 'running', 900)")
+        sundries = category(conn, "Sundries")
+    assert new_expense(client, car_id, sundries).status_code == 303
+    with connect(url) as conn:
+        row = conn.execute("SELECT packaged, effective_cost FROM garagebooks.expense_after_tax('Australia/Brisbane')").fetchone()
+    assert row["packaged"] is True and row["effective_cost"] is None            # no rate chosen: never the invoice
 
 
 def test_a_car_with_no_lease_has_nothing_extra_in_the_list(app):
