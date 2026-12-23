@@ -338,7 +338,7 @@ cash in hand     = salary + lease payments − tax − Medicare + LITO − HELP 
 
 For a lease marked **Associate lease**, GarageBooks works the household's side of this model out for each
 income year (1 July to 30 June) the lease is held in, from what is entered: the lease's payments and dates,
-the car's **value for depreciation** (on the lease form; blank uses the car's cost), and under Settings → Tax a tax
+the depreciation from your tax return for each year (entered on the FBT year report), or the car's **value for depreciation** (on the lease form; blank means none is worked out: the car's cost is not used), and under Settings → Tax a tax
 bracket and Medicare status for you and for the **Associate** (the associate's columns appear once a car has
 an associate lease). A bracket stands for an income without the lease (its middle, or $10,000 into the top
 one), as in the workbook. No salary is asked for.
