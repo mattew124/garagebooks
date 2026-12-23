@@ -338,7 +338,7 @@ cash in hand     = salary + lease payments − tax − Medicare + LITO − HELP 
 
 For a lease marked **Associate lease**, GarageBooks works the household's side of this model out for each
 income year (1 July to 30 June) the lease is held in, from what is entered: the lease's payments and dates,
-the depreciation from your tax return for each year (entered on the FBT year report), or the car's **value for depreciation** (on the lease form; blank means none is worked out: the car's cost is not used), and under Settings → Tax a tax
+whether it is the car's **first lease** (a tick on the lease form: depreciation starts from the FBT base value; a renewal carries on from where the car's last lease ended), the optional **value for depreciation** to start from instead, the depreciation from your tax return for each year (entered on the FBT year report, which checks or replaces the calculated figure), and under Settings → Tax a tax
 bracket and Medicare status for you and for the **Associate** (the associate's columns appear once a car has
 an associate lease). A bracket stands for an income without the lease (its middle, or $10,000 into the top
 one), as in the workbook. No salary is asked for.
@@ -346,8 +346,10 @@ one), as in the workbook. No salary is asked for.
 ```text
 payments            = (pre-tax + post-tax payment) × pay dates in the year       (received by the associate)
 depreciation        = value at the start of the year × 25% × days held ÷ days in the year
-                      (first year: the lower of the value for depreciation and the car limit of the
-                       income year the lease starts in; later years: that less the depreciation before)
+                      (first year: the lower of the car limit of the income year the lease starts in and the
+                       value for depreciation, else the FBT base value of a first lease, else the value the
+                       car's previous associate lease ended with; the car's cost is never used.
+                       Later years: that less the depreciation before, the tax return's figure when entered)
 business income     = payments − depreciation
 associate's tax     = tax on (their income + business income) − tax on their income   (the year's brackets)
 Medicare            = their levy (2%, 1%, 0) × business income

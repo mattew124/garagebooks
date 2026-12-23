@@ -229,7 +229,7 @@
     <tbody>
     {% for r in associate %}
     <tr data-income-year="{{ r.income_year }}"><td>{{ tax_label(r.income_year) }}</td><td class="num">{{ r.payments|money }}</td>
-      <td class="num">{{ amount(r.depreciation, "Enter the depreciation from your tax return below.") }}
+      <td class="num">{{ amount(r.depreciation, "Tick 'First lease of this car' on the lease, or enter the depreciation from your tax return below.") }}
         {%- if r.depreciation_source == 'mytax' %}<br><small>tax return; calculated {{ r.depreciation_calculated|money if r.depreciation_calculated is not none else '–' }}</small>{% endif %}</td>
       <td class="num">{{ amount(r.associate_cost, "Choose the associate's tax bracket in Settings.") }}</td>
       <td class="num">{{ (r.admin_fees + r.contribution_gst)|money }}</td><td class="num">{{ r.setup_fee|money }}</td>

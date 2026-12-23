@@ -1377,9 +1377,10 @@ CREATE TABLE IF NOT EXISTS garagebooks.provider_deduction (
 --   pretax            the pre-tax part of them, plus the admin fee x pays: what comes from pre-tax salary
 --   employee_saving   pretax x your marginal rate for the year
 --   depreciation      associate lease only: diminishing value, 25% a year (200% / 8 years) of the value at the
---                     start of the year x days held / days in the year; the first year's value is the lower of
---                     depreciation_value (never car_cost) and the car limit, each later year's is that less the
---                     depreciation before it
+--                     start of the year x days held / days in the year; the first year's value is the lower of the
+--                     car limit and depreciation_value, else (a lease ticked first_lease) fbt_base_value, else what
+--                     the car's previous associate lease ended with (never car_cost); each later year's is that less
+--                     the depreciation before it (the tax return's figure when one is entered)
 --   business_income   payments - depreciation (the associate's; a loss is negative)
 --   associate_tax     the associate's income tax on (the income their bracket stands for + business_income), less on
 --                     the income alone, by the year's brackets
@@ -1401,6 +1402,7 @@ CREATE TABLE IF NOT EXISTS garagebooks.provider_deduction (
 -- With use_actual (the default) a pay the provider has really taken (provider_deduction) replaces the lease form's
 -- figures, and the lease form stands for the pays before and after the provider's history (actual_pays: how many are
 -- real). lease_income_year(false) is the lease form alone, for comparison.
+ALTER TABLE garagebooks.lease ADD COLUMN IF NOT EXISTS first_lease boolean NOT NULL DEFAULT false;
 DROP FUNCTION IF EXISTS garagebooks.lease_income_year();
 DROP FUNCTION IF EXISTS garagebooks.lease_income_year(boolean);
 CREATE OR REPLACE FUNCTION garagebooks.lease_income_year(use_actual boolean DEFAULT true)
@@ -1429,12 +1431,19 @@ DECLARE
     real record;
     gap integer;
     projected integer;
+    carry numeric;
+    prev_car smallint;
+    car_max numeric;
 BEGIN
-    FOR l IN SELECT * FROM garagebooks.lease ORDER BY id LOOP
-        value := least(l.depreciation_value,
-                       (SELECT c.amount FROM garagebooks.car_limit c
-                        WHERE c.income_year <= garagebooks.income_year(l.start_date) ORDER BY c.income_year DESC LIMIT 1));
-        IF l.depreciation_value IS NULL THEN value := NULL; END IF;    -- least() ignores a NULL
+    FOR l IN SELECT * FROM garagebooks.lease ORDER BY car_id, start_date, id LOOP
+        IF l.car_id IS DISTINCT FROM prev_car THEN carry := NULL; prev_car := l.car_id; END IF;
+        SELECT c.amount INTO car_max FROM garagebooks.car_limit c
+        WHERE c.income_year <= garagebooks.income_year(l.start_date) ORDER BY c.income_year DESC LIMIT 1;
+        -- the opening value: one entered, else the FBT base value of a first lease, else where the car's last
+        -- associate lease left off; NULL (nothing is worked out) when none of those is known
+        value := CASE WHEN l.depreciation_value IS NOT NULL THEN least(l.depreciation_value, car_max)
+                      WHEN l.first_lease AND l.fbt_base_value IS NOT NULL THEN least(l.fbt_base_value, car_max)
+                      ELSE carry END;
         -- the span the provider's history covers for this lease, widened by half a pay period
         SELECT min(d.day) AS first_day, max(d.day) AS last_day INTO seen FROM garagebooks.provider_deduction d
         WHERE use_actual AND d.car_id = l.car_id AND d.code = 'LEASE' AND d.day BETWEEN l.start_date AND l.end_date;
@@ -1490,6 +1499,7 @@ BEGIN
                 IF value IS NOT NULL THEN
                     value := greatest(value - COALESCE(depreciation, 0), 0);
                 END IF;
+                carry := value;
                 IF depreciation IS NOT NULL THEN
                     business_income := payments - depreciation - setup_fee;
                 END IF;
