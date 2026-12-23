@@ -141,7 +141,7 @@ to the provider).
 An expense in the **Service** category records what the service covered: tick the items (fuel filter, oil filter,
 engine oil, tyre rotation, windscreen washer fluid, windscreen wipers, brakes, brake fluid, timing belt, air filter,
 coolant, cabin air filter) on its import row, or on the Add and Edit form. On an import row, the items whose names
-appear in the PDF (whole words, any case) are ticked for you. The items only show while the category is Service, and are
+appear in the PDF (whole words, any case) are ticked for you. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date when it isn't the invoice date, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
 dropped if you change the category. The Service category is in the maintenance lease budget pool to begin with.
 
 The list is yours: **Categories → Service items** adds, renames and deletes items (a small **×** on its row deletes one; deleting one takes it off the

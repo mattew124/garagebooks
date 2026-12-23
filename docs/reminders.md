@@ -39,7 +39,7 @@ date claims and financing go by). On the Add or Edit form, **Service date** and 
 (a date alone means noon); leave them empty and the invoice's date and time are used. Work done in parts has a row
 for each further time under **Also done on**: four tyres bought, two fitted on the service date (tick those wheels on
 the expense) and the other two on a later day (add that day, tick the wheels, and enter the odometer then if you
-know it). A reminder counts from the latest time, with its odometer reading.
+know it; left blank, it is filled from TeslaMate's reading for that time when the car has one). A reminder counts from the latest time, with its odometer reading. The expense's page also lists, for a per-wheel category (Tyres) or item (Brakes), when each wheel was last done and the odometer then, from the expenses and further times together.
 
 The odometer follows the work too: **Fill from TeslaMate** on the form uses the service date and time when they're
 set, and the estimated odometer shown beside an expense with none is for that moment.

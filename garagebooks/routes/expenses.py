@@ -226,6 +226,14 @@ def save_services(conn, expense_id, category_id, raw_ids, wheels=None):
                             {i: (wheels or {}).get(str(i)) for i in ids if i in per_wheel})
 
 
+def fill_visit_odometers(ctx, conn, car_id, visits):
+    """A further visit with no odometer typed gets TeslaMate's reading for its time, when the car has one."""
+    for v in visits:
+        if v["odometer_km"] is None:
+            found = sources.odometer_at(conn, ctx.teslamate(conn), car_id, v["service_at"], manual=False)
+            v["odometer_km"] = None if found is None else found.km
+
+
 def visit_rows_of(form):
     """The further service visits typed on a form."""
     return validation.visit_rows(form.get, form.getlist, form.get("visit_count", type=int) or 0)
@@ -444,6 +452,7 @@ def create(ctx):
     locate(ctx, values)
     with ctx.connect() as conn:
         expense_id = db.insert_expense(conn, values)
+        fill_visit_odometers(ctx, conn, values["car_id"], values["visits"])
         db.set_expense_visits(conn, expense_id, values["visits"])
         chargelink.link(ctx, conn, expense_id)
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
@@ -463,6 +472,18 @@ def load_or_404(conn, expense_id):
     return or_404(db.get_expense(conn, expense_id))
 
 
+def wheel_history(conn, row, expense_id):
+    """[(what, {wheel: (when, km)})]: for the per-wheel category an expense is in, and each per-wheel service item it
+    has, when each wheel of its car was last done."""
+    out = []
+    if next((c for c in db.categories(conn) if c["id"] == row["category_id"] and c["per_wheel"]), None):
+        out.append((row["category"], db.wheel_last_done(conn, row["car_id"], category_id=row["category_id"])))
+    ticked = set(db.expense_service_ids(conn, expense_id))
+    out += [(item["name"], db.wheel_last_done(conn, row["car_id"], service_item_id=item["id"]))
+            for item in db.service_items(conn) if item["per_wheel"] and item["id"] in ticked]
+    return [(what, last) for what, last in out if last]
+
+
 @routes.get("/<int:expense_id>")
 def view_expense(ctx, expense_id):
     """One expense, read-only: what a click on the list's row or tile opens. Edit and Delete are on it."""
@@ -473,6 +494,7 @@ def view_expense(ctx, expense_id):
         spans, _ = tesla_charge_view(conn, ctx, [row])
         page = {"e": row, "view": view, "after_cost": after["costs"].get(expense_id), "charge_times": spans,
                 "services": db.expense_services(conn, [expense_id]).get(expense_id, []), "visits": db.expense_visits(conn, expense_id),
+                "wheel_history": wheel_history(conn, row, expense_id),
                 "documents": db.documents(conn, expense_id), "claim": claim_summary(ctx, conn, row)}
     return render_template("expense_view.html", **page)
 
@@ -538,6 +560,7 @@ def update(ctx, expense_id):
     locate(ctx, values, current)
     with ctx.connect() as conn:
         or_404(db.update_expense(conn, expense_id, values))
+        fill_visit_odometers(ctx, conn, values["car_id"], values["visits"])
         db.set_expense_visits(conn, expense_id, values["visits"])
         save_services(conn, expense_id, values["category_id"], request.form.getlist("service_item"),
                       wheels_from(request.form.getlist, "service_item", request.form.getlist("service_item")))

@@ -1604,6 +1604,29 @@ def last_done(conn, car_id, category_id=None, service_item_id=None):
     return next(iter(done_expenses(conn, car_id, category_id, service_item_id, limit=1)), None)
 
 
+def wheel_last_done(conn, car_id, category_id=None, service_item_id=None):
+    """-> {wheel: (when, odometer km)}: when each wheel (FL, FR, RL, RR) of a car was last done for a per-wheel item
+    (else category), by an expense's own wheels at its service time (else invoice time) or by a further visit's.
+    A wheel never done is left out; with neither item nor category, {}."""
+    if service_item_id is not None:
+        own = ("SELECT unnest(l.wheels) AS w, COALESCE(e.service_at, e.occurred_at) AS at, e.odometer_km AS km "
+               "FROM garagebooks.expense e JOIN garagebooks.expense_service_item l ON l.expense_id = e.id AND l.item_id = %(subject)s "
+               "WHERE e.car_id = %(car)s")
+        later = ("SELECT unnest(v.wheels), v.service_at, v.odometer_km FROM garagebooks.expense_service_visit v "
+                 "JOIN garagebooks.expense e ON e.id = v.expense_id "
+                 "JOIN garagebooks.expense_service_item l ON l.expense_id = e.id AND l.item_id = %(subject)s WHERE e.car_id = %(car)s")
+    elif category_id is not None:
+        own = ("SELECT unnest(e.wheels) AS w, COALESCE(e.service_at, e.occurred_at) AS at, e.odometer_km AS km "
+               "FROM garagebooks.expense e WHERE e.car_id = %(car)s AND e.category_id = %(subject)s")
+        later = ("SELECT unnest(v.wheels), v.service_at, v.odometer_km FROM garagebooks.expense_service_visit v "
+                 "JOIN garagebooks.expense e ON e.id = v.expense_id WHERE e.car_id = %(car)s AND e.category_id = %(subject)s")
+    else:
+        return {}
+    rows = conn.execute(f"SELECT DISTINCT ON (w) w, at, km FROM ({own} UNION ALL {later}) x ORDER BY w, at DESC",
+                        {"car": car_id, "subject": service_item_id if service_item_id is not None else category_id}).fetchall()
+    return {r["w"]: (r["at"], r["km"]) for r in rows}
+
+
 def latest_service(conn, expense_id):
     """-> the row (`at`, `km`) of when an expense's work was last done and the odometer then (see _LATEST_SERVICE)."""
     return conn.execute(f"SELECT d.at, d.km FROM garagebooks.expense e CROSS JOIN LATERAL {_LATEST_SERVICE} d "

@@ -2,6 +2,7 @@
 and further visits for work done in parts (four tyres bought, two fitted now and two later). Reminders and the
 odometer go by the work, and a blank service time means the invoice's."""
 from datetime import date, datetime
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -104,3 +105,81 @@ def test_the_odometer_estimate_is_for_the_service_time_not_the_invoice(admin):
     finally:
         admin.execute("DELETE FROM garagebooks.expense WHERE car_id = 7")
         admin.execute("DELETE FROM garagebooks.car WHERE id = 7")
+
+
+# ---- each wheel's last time -----------------------------------------------------------------------------------
+
+def tyre_expense(admin, day, wheels, km, car=1):
+    cat = admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Tyres'").fetchone()["id"]
+    return admin.execute("INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, odometer_km, wheels) "
+                         "VALUES (%s, %s, %s, 800, %s, %s) RETURNING id", (car, cat, f"{day} 12:00+10", km, wheels)).fetchone()["id"]
+
+
+def test_each_wheels_last_time_is_the_latest_expense_or_visit_that_names_it(admin):
+    from garagebooks import db
+    cat = admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Tyres'").fetchone()["id"]
+    old = tyre_expense(admin, "2024-01-10", ["FL", "FR", "RL", "RR"], 30000)
+    new = tyre_expense(admin, "2026-11-07", ["FL", "FR"], 57000)
+    admin.execute("UPDATE garagebooks.expense SET service_at = '2026-11-20 09:00+10' WHERE id = %s", (new,))
+    admin.execute("INSERT INTO garagebooks.expense_service_visit (expense_id, service_at, wheels, odometer_km) "
+                  "VALUES (%s, '2026-12-05 12:00+10', ARRAY['RL', 'RR'], 58100)", (new,))
+    got = db.wheel_last_done(admin, 1, category_id=cat)
+    assert {w: (a.astimezone(TZ).date(), km) for w, (a, km) in got.items()} == {
+        "FL": (date(2026, 11, 20), 57000), "FR": (date(2026, 11, 20), 57000),
+        "RL": (date(2026, 12, 5), 58100), "RR": (date(2026, 12, 5), 58100)}
+    assert old and db.wheel_last_done(admin, 2, category_id=cat) == {}            # another car's: nothing
+
+
+def test_a_wheel_never_done_is_left_out_and_no_subject_means_nothing(admin):
+    from garagebooks import db
+    cat = admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Tyres'").fetchone()["id"]
+    tyre_expense(admin, "2026-11-07", ["FL", "FR"], 57000)
+    assert set(db.wheel_last_done(admin, 1, category_id=cat)) == {"FL", "FR"}
+    assert db.wheel_last_done(admin, 1) == {}
+
+
+def test_the_expense_page_says_when_each_wheel_was_last_done(client, admin):  # noqa: F811
+    eid = tyre_expense(admin, "2026-11-07", ["FL", "FR"], 57000)
+    admin.execute("INSERT INTO garagebooks.expense_service_visit (expense_id, service_at, wheels) "
+                  "VALUES (%s, '2026-12-05 12:00+10', ARRAY['RL', 'RR'])", (eid,))
+    page = client.get(f"/{eid}").data.decode()
+    assert "Each wheel last done" in page and "Rear left" in page and "05 Dec 2026" in page and "07 Nov 2026" in page
+
+
+# ---- a visit's odometer from TeslaMate --------------------------------------------------------------------------
+
+def test_a_visit_without_an_odometer_gets_the_teslamate_reading_for_its_time(client, admin, monkeypatch):  # noqa: F811
+    from garagebooks import sources
+    asked = []
+
+    def reading(conn, teslamate, car_id, when, manual=True):
+        asked.append((car_id, when, manual))
+        return sources.Reading(58123.4, "teslamate")
+    monkeypatch.setattr(sources, "odometer_at", reading)
+    client.post("/new", data=form(admin, visit_count="2", visit_date_0="2026-12-05", visit_date_1="2026-12-06",
+                                  visit_odometer_1="58200"), headers=ORIGIN)
+    assert [(v["service_at"].astimezone(TZ).date(), v["odometer_km"]) for v in visits(admin)] == [
+        (date(2026, 12, 5), Decimal("58123.4")), (date(2026, 12, 6), 58200)]               # typed readings are kept
+    assert asked == [(1, at((2026, 12, 5)), False)]                              # only asked for the blank one, TeslaMate's only
+
+
+def test_a_visit_stays_blank_when_there_is_no_reading(client, admin, monkeypatch):  # noqa: F811
+    from garagebooks import sources
+    monkeypatch.setattr(sources, "odometer_at", lambda *a, **k: None)
+    client.post("/new", data=form(admin, visit_count="1", visit_date_0="2026-12-05"), headers=ORIGIN)
+    assert [v["odometer_km"] for v in visits(admin)] == [None]
+
+
+# ---- a service date read from the invoice ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("line", "expected"), [
+    pytest.param("Date of service: 05/12/2026", date(2026, 12, 5), id="date-of-service"),
+    pytest.param("Service Date 5 Dec 2026", date(2026, 12, 5), id="service-date-in-words"),
+    pytest.param("Work completed on 05.12.2026", date(2026, 12, 5), id="work-completed-on"),
+    pytest.param("Date completed: 05-12-2026", date(2026, 12, 5), id="date-completed"),
+    pytest.param("Invoice Date: 05/12/2026", None, id="an-invoice-date-is-not-it"),
+])
+def test_the_invoice_can_say_when_the_work_was_done(line, expected):
+    from garagebooks import invoices
+    got = invoices.propose("", "inv.pdf", f"TAX INVOICE\nInvoice Date: 10/12/2026\n{line}\nTotal $80.00\n", [])
+    assert got["service_date"] == expected
