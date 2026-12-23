@@ -284,3 +284,62 @@ def test_the_cost_of_the_car_is_not_a_value_for_depreciation_only_the_tax_return
         assert first[2027]["depreciation"] is None                  # nothing is worked out from a value: enter the next year's
     finally:
         clean(admin)
+
+
+# ---- the first lease: the FBT base value is the car's value for depreciation; renewals carry on from it -------------
+
+def first(admin, base="40000", **over):
+    return associate_lease(admin, depreciation_value=None, fbt_base_value=base, first_lease=True, **over)
+
+
+def test_a_first_lease_depreciates_from_its_fbt_base_value(admin):
+    try:
+        lease_id = first(admin)
+        choose(admin)
+        rows = years(admin, lease_id)
+        assert (rows[2026]["depreciation"], rows[2027]["depreciation"]) == (D("10000.00"), D("7500.00"))
+        assert rows[2026]["depreciation_source"] == "calculated"
+    finally:
+        clean(admin)
+
+
+def test_the_fbt_base_value_above_the_car_limit_is_limited_to_it(admin):
+    try:
+        lease_id = first(admin, base="100000")
+        assert years(admin, lease_id)[2026]["depreciation"] == D("17418.50")        # 25% of the limit
+    finally:
+        clean(admin)
+
+
+def test_a_lease_that_is_not_the_first_works_nothing_out_from_its_fbt_base_value(admin):
+    try:
+        lease_id = associate_lease(admin, depreciation_value=None, fbt_base_value="40000")
+        assert years(admin, lease_id)[2026]["depreciation"] is None
+    finally:
+        clean(admin)
+
+
+def test_a_renewal_carries_on_from_the_value_the_first_lease_ended_with_and_a_tax_return_figure_resets_it(admin):
+    try:
+        one = first(admin, start="2026-07-01", end="2027-06-30")
+        two = associate_lease(admin, depreciation_value=None, fbt_base_value="50000", start="2027-07-01", end="2029-06-30")
+        choose(admin)
+        assert years(admin, one)[2026]["depreciation"] == D("10000.00")
+        assert [years(admin, two)[y]["depreciation"] for y in (2027, 2028)] == [D("7500.00"), D("5625.00")]
+        admin.execute("INSERT INTO garagebooks.lease_depreciation (lease_id, income_year, amount) VALUES (%s, 2027, 6000)", (two,))
+        rest = years(admin, two)
+        assert (rest[2027]["depreciation"], rest[2027]["depreciation_source"], rest[2028]["depreciation"]) == (
+            D("6000.00"), "mytax", D("6000.00"))                    # 30,000 - 6,000 = 24,000 x 25%
+    finally:
+        clean(admin)
+
+
+def test_the_first_lease_tick_is_kept_on_an_associate_lease_only(app):
+    client, url, car_id = app
+    for associate, kept in (("on", True), ("", False)):
+        form = good_form(first_lease="on", **({"associate_lease": associate} if associate else {}))
+        form.pop("financier", None) if associate else None
+        assert client.post(f"/cars/{car_id}/lease/new", data={**form, "financier": "Example Finance" if not associate else ""}, headers=ORIGIN).status_code == 303
+        with connect(url) as conn:
+            assert conn.execute("SELECT first_lease FROM garagebooks.lease ORDER BY id DESC LIMIT 1").fetchone()["first_lease"] is kept
+            conn.execute("DELETE FROM garagebooks.lease")
