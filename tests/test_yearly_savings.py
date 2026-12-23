@@ -270,3 +270,17 @@ def test_a_lease_with_no_value_for_the_car_has_no_depreciation_not_the_car_limit
         assert first["depreciation"] is None and first["associate_cost"] is None and first["household_cost"] is None
     finally:
         clean(admin)
+
+
+def test_the_cost_of_the_car_is_not_a_value_for_depreciation_only_the_tax_returns_figures_are(admin):
+    try:
+        lease_id = associate_lease(admin, cost="40000", depreciation_value=None)            # a cost, no value for depreciation
+        choose(admin)
+        assert years(admin, lease_id)[2026]["depreciation"] is None
+        admin.execute("INSERT INTO garagebooks.lease_depreciation (lease_id, income_year, amount) VALUES (%s, 2026, 9000)", (lease_id,))
+        first = years(admin, lease_id)
+        assert (first[2026]["depreciation"], first[2026]["depreciation_source"]) == (D("9000.00"), "mytax")
+        assert first[2026]["household_cost"] is not None
+        assert first[2027]["depreciation"] is None                  # nothing is worked out from a value: enter the next year's
+    finally:
+        clean(admin)

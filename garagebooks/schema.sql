@@ -1378,7 +1378,7 @@ CREATE TABLE IF NOT EXISTS garagebooks.provider_deduction (
 --   employee_saving   pretax x your marginal rate for the year
 --   depreciation      associate lease only: diminishing value, 25% a year (200% / 8 years) of the value at the
 --                     start of the year x days held / days in the year; the first year's value is the lower of
---                     depreciation_value (or car_cost) and the car limit, each later year's is that less the
+--                     depreciation_value (never car_cost) and the car limit, each later year's is that less the
 --                     depreciation before it
 --   business_income   payments - depreciation (the associate's; a loss is negative)
 --   associate_tax     the associate's income tax on (the income their bracket stands for + business_income), less on
@@ -1431,10 +1431,10 @@ DECLARE
     projected integer;
 BEGIN
     FOR l IN SELECT * FROM garagebooks.lease ORDER BY id LOOP
-        value := least(COALESCE(l.depreciation_value, l.car_cost),
+        value := least(l.depreciation_value,
                        (SELECT c.amount FROM garagebooks.car_limit c
                         WHERE c.income_year <= garagebooks.income_year(l.start_date) ORDER BY c.income_year DESC LIMIT 1));
-        IF COALESCE(l.depreciation_value, l.car_cost) IS NULL THEN value := NULL; END IF;    -- least() ignores a NULL
+        IF l.depreciation_value IS NULL THEN value := NULL; END IF;    -- least() ignores a NULL
         -- the span the provider's history covers for this lease, widened by half a pay period
         SELECT min(d.day) AS first_day, max(d.day) AS last_day INTO seen FROM garagebooks.provider_deduction d
         WHERE use_actual AND d.car_id = l.car_id AND d.code = 'LEASE' AND d.day BETWEEN l.start_date AND l.end_date;
