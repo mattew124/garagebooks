@@ -115,6 +115,7 @@ def lease_form_values(row, budgets):
     values = {k: ("" if v is None else v) for k, v in row.items()}
     values["associate_lease"] = "on" if row["associate_lease"] else ""
     values["charging_reimbursed"] = "on" if row["charging_reimbursed"] else ""
+    values["first_lease"] = "on" if row["first_lease"] else ""
     for pool, amount in budgets.items():
         values[f"budget_{pool}"] = amount
     return values

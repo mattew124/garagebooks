@@ -1326,7 +1326,7 @@ LEASE_FIELDS = ("package_name", "financier", "start_date", "end_date", "refinanc
                 "pay_frequency", "pretax_payment", "posttax_payment", "admin_fee", "car_cost",
                 "residual_amount", "residual_percent", "fbt_base_value", "fbt_method", "statutory_percent",
                 "ev_exempt", "tax_treatment", "tax_treatment_note", "estimated_km_per_year",
-                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "charging_reimbursed", "depreciation_value",
+                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "first_lease", "charging_reimbursed", "depreciation_value",
                 "setup_fee", "setup_fee_date",
                 "form_url", "form_path", "agreement_url", "agreement_path")
 

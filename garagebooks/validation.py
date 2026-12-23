@@ -910,6 +910,7 @@ class _LeaseFields:
         if not self.associate:    # only the associate's depreciation uses it
             values["depreciation_value"] = None
             errors.pop("depreciation_value", None)
+        values["first_lease"] = self.associate and self.form.get("first_lease") == "on"
         self.money("residual_amount", "the residual amount")
         self.attempt("residual_percent", _percent, self.form.get("residual_percent"), "The residual percentage", 3)
         if self.associate:        # no balloon on an associate lease: whatever was in the hidden boxes is dropped
