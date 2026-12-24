@@ -41,7 +41,7 @@
   <label>Car
     <select name="car_id" required>
       {% if cars|length != 1 %}<option value="">Choose…</option>{% endif %}
-      {% for c in cars %}<option value="{{ c.id }}" data-storage="{{ car_storage.get(c.id, '') }}" data-kind="{{ c.kind }}"{{ ' data-leased="1"' if c.id in leased_cars }}{% if c.id in teslamate_cars %} data-teslamate="1"{% endif %} {{ 'selected' if values.car_id|string == c.id|string }}>{{ c.name or ('Car ' ~ c.id) }}{{ ' (sold)' if c.sold_at }}</option>{% endfor %}
+      {% for c in cars %}<option value="{{ c.id }}" data-storage="{{ car_storage.get(c.id, '') }}" data-kind="{{ c.kind }}"{% if c.id in teslamate_cars %} data-teslamate="1"{% endif %} {{ 'selected' if values.car_id|string == c.id|string }}>{{ c.name or ('Car ' ~ c.id) }}{{ ' (sold)' if c.sold_at }}</option>{% endfor %}
     </select>{{ err('car_id') }}
   </label>
 {% endmacro %}
@@ -207,17 +207,18 @@
     </template>
   </details>
 
-  {# Where an expense was paid from matters only for a car with a lease: the choice is shown for those (and a saved choice, so it can be undone). #}
+  {# Every expense dated within a lease is paid from its package, so the choice is not offered. An expense that already
+     has a choice keeps showing it, so it can be undone. #}
   {% set paid = values.get('packaged') or 'auto' %}
-  {% if leased_cars or paid != 'auto' or errors.get('packaged') %}
-  <label id="paid-from-field"{{ '' if (values.get('car_id', 0)|int(0) in leased_cars or paid != 'auto' or errors.get('packaged')) else ' hidden' }}>Paid from
+  {% if paid != 'auto' or errors.get('packaged') %}
+  <label id="paid-from-field">Paid from
     <select name="packaged">
       <option value="auto" {{ 'selected' if paid == 'auto' }}>Automatic</option>
       <option value="package" {{ 'selected' if paid == 'package' }}>The package (pre-tax salary)</option>
       <option value="personal" {{ 'selected' if paid == 'personal' }}>Personally</option>
     </select>{{ err('packaged') }}
-    <small>Automatic treats an expense in a category with a lease budget pool as paid from the package while a lease covers its date. Choose
-      the other two when that is wrong. This only changes what it is shown to cost after tax.</small>
+    <small>Automatic treats an expense as paid from the package while a lease covers its date. This expense has a choice saved from before: choose
+      Automatic to undo it. It only changes what the expense is shown to cost after tax.</small>
   </label>
   {% endif %}
 
@@ -256,7 +257,8 @@
       <input name="odometer_km" inputmode="decimal" autocomplete="off" value="{{ values.odometer_km }}">
       <span>km</span></span>{{ err('odometer_km') }}
     <small>{% if teslamate_cars %}<button type="button" id="fill-odometer" class="linklike"{{ '' if values.get('car_id', 0)|int(0) in teslamate_cars else ' hidden' }}>Fill from TeslaMate</button>
-      {% endif %}<span id="odometer-hint"></span></small>
+      {% endif %}<button type="button" id="estimate-odometer" class="linklike"{{ ' hidden' if values.get('car_id', 0)|int(0) in teslamate_cars }}>Estimate from recent readings</button>
+      <span id="odometer-hint"></span></small>
   </label>
 
   <div class="stack" id="fuel-after" {{ '' if litres_on else 'hidden' }}>

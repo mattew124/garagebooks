@@ -79,7 +79,7 @@ def _without_sold(dash):
 
 
 AFTER_TAX_PANELS = ("Running costs after tax", "After tax by FBT year", "After-tax cost by income year", "Household cost after tax",
-                    "Lease after tax by income year", "After tax by category and FBT year")
+                    "Lease after tax by income year", "After tax by category and FBT year", "Savings and costs by income year")
 
 
 def _without_after_tax(dash):

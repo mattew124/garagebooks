@@ -1,5 +1,7 @@
 """What importing invoices from a folder or mailbox shares: the file picker, reading a file into a row, learning from corrections."""
 
+import json
+import re
 from datetime import datetime, time as dtime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -10,6 +12,7 @@ from flask import (abort, redirect, render_template, request,
 
 from .. import db, docinfo, dupadvice, invoices, leaseform, onedrive, outlook, sources, storage, validation
 from ..constants import LEARN_FIELDS, SOURCES
+from .leases import lease_from_form_fields
 from .registry import Routes
 from .common import car_or_404
 from .expenses import dup_view, upload_invoice
@@ -301,16 +304,28 @@ def lease_document_row(ctx, car, text):
     if match is None and doc == "agreement" and len(leases) == 1:
         match = leases[0]
     found = {"doc": doc, "label": label, "lease_id": None, "add_url": url_for("car_lease_new", car_id=car["id"]),
-             "kept": False, "lease_start": ""}
+             "kept": False, "lease_start": "", "lease_end": ""}
     if match is not None:
         started = f"{match['start_date']:%d %b %Y}".lstrip("0")
         kept = bool(match[f"{doc}_url"] or match[f"{doc}_path"])
         found.update(lease_id=None if kept else match["id"], kept=kept, lease_start=started)
+    problem = ""
+    if match is None and doc == "form":        # no lease for it yet: make one from the figures the form states
+        fields = leaseform.read(text)
+        values, errors = lease_from_form_fields(ctx, car, fields)
+        if errors:
+            problem = " Couldn't make a lease from it: " + " ".join(errors.values())
+        else:
+            found.update(create=json.dumps(fields), lease_start=f"{values['start_date']:%d %b %Y}".lstrip("0"),
+                         lease_end=f"{values['end_date']:%d %b %Y}".lstrip("0"))
     found["note"] = (
         f"This looks like a {label.lower()}, not an invoice, so it isn't offered as an expense. "
         + (f"The lease from {found['lease_start']} already has one." if found["kept"] else
            f"Tick it to keep it with the lease from {found['lease_start']}; the file isn't renamed or moved."
-           if found["lease_id"] else "No lease matches it yet: add one from it first."))
+           if found["lease_id"] else
+           f"Tick it to make the lease from {found['lease_start']} to {found['lease_end']} from it, with the figures it states "
+           "(check them on the lease page afterwards); the file isn't renamed or moved." if "create" in found else
+           "No lease matches it yet: add one from it first." + problem))
     return found
 
 
@@ -368,8 +383,11 @@ def read_file(ctx, store, car, imp, n, f):
             row["car_fill"], row["car_fields"] = True, offered
             row.update({f"car_{k}": str(guess["car_details"][k]) for k in offered})
     with ctx.connect() as conn:         # the service items this PDF names: shown when the category is Service
-        named = {i["name"]: str(i["id"]) for i in db.service_items(conn)}
-    row["services"] = [named[n] for n in invoices.service_items_in(text, list(named))]
+        items = db.service_items(conn)
+    row["services"] = service_items_for(text, items, car.get("kind") if car["id"] else None)
+    service = by_name.get(db.SERVICE_CATEGORY)
+    if row["services"] and not row["category_id"] and service:       # work done with no category read: it is a service
+        row["category_id"] = str(service)
     if guess["suggest_skip"]:        # a brochure or letter: not offered again unless the owner un-ticks Skip
         row.update(skip=True, include=False,
                    note="Doesn't look like an invoice (no amount, no invoice words): skipped. Untick Skip to import it.")
@@ -395,6 +413,20 @@ def read_file(ctx, store, car, imp, n, f):
     skip_identical(ctx, car, row)
     row["guess"] = {k: row[k] for k in LEARN_FIELDS}
     return row
+
+
+def service_items_for(text, items, car_kind):
+    """The ids of the service items the text names that suit the car. A name that doesn't suit it (an engine's "Air
+    filter" on an electric car) stands for the items that do and contain it ("Cabin air filter"): the owner changes
+    the one chosen if the work was another kind."""
+    ids = {i["name"]: str(i["id"]) for i in items}
+    suits = {i["name"] for i in items if db.applies(i["applies_to"], car_kind)}
+    chosen = []
+    for name in invoices.service_items_in(text, list(ids)):
+        stand_in = [name] if name in suits else [
+            n for n in suits if re.search(r"\b" + re.escape(name.lower()) + r"\b", n.lower())]
+        chosen += [ids[n] for n in stand_in if ids[n] not in chosen]
+    return chosen
 
 
 def skip_identical(ctx, car, row):

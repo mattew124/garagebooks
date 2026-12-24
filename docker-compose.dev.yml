@@ -131,7 +131,7 @@ services:
   # The dashboard volume belongs to whoever wrote it first (root when new, 10001 from an earlier
   # run), and the app replaces its dashboard file there on every start: hand it to the app's user.
   dev-dashboards-owner:
-    image: postgres:18-trixie   # already pulled for dev-db; only its chown is used
+    image: postgres:19-trixie   # already pulled for dev-db; only its chown is used
     user: root
     network_mode: none
     entrypoint: ["chown", "-R", "${DEV_UID:-10001}:${DEV_GID:-10001}", "/dashboards"]
@@ -139,7 +139,7 @@ services:
       - dev-dashboards:/dashboards
 
   dev-db:
-    image: postgres:18-trixie   # same major version as TeslaMate's documented image
+    image: postgres:19-trixie   # the newest PostgreSQL TeslaMate supports (compat.POSTGRES_NEWEST)
     restart: unless-stopped
     environment:
       POSTGRES_USER: teslamate

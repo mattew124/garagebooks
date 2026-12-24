@@ -68,7 +68,7 @@ def accept_invoice(ctx, found_id):
     done = import_found(ctx, found)
     if done.why:        # for the others the import page says it itself: the storage's trouble, or that it has gone
         return _review(found, done.why if done.why in NOT_ACCEPTED else None)
-    return finish(ctx, found["kind"], found["car_id"], done.sub, done.saver, 0)
+    return finish(ctx, found["kind"], found["car_id"], done.sub, done.saver, 0, 0)
 
 
 def _file(ctx, store, found, folder):

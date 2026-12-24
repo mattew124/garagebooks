@@ -15,6 +15,7 @@ LOOK_AT = 500
 
 def locate_places(conn, lookup, limit=BATCH):
     """Find the point of up to `limit` places that have none. -> a few words for the Jobs page."""
+    aliases = vendors.alias_map(conn)
     waiting = conn.execute("SELECT id, place, vendor, litres FROM garagebooks.expense WHERE place IS NOT NULL AND latitude IS NULL "
                            "ORDER BY id LIMIT %s", (LOOK_AT,)).fetchall()
     located = missing = tried = 0
@@ -24,7 +25,8 @@ def locate_places(conn, lookup, limit=BATCH):
         if tried >= limit:
             break
         tried += 1
-        found = lookup.find_place(row["place"], station=row["vendor"] if row["litres"] is not None else None)
+        found = lookup.find_place(row["place"], station=vendors.station_names(row["vendor"], aliases)
+                                  if row["litres"] is not None else None)
         if not found:
             missing += 1
             continue
@@ -49,10 +51,7 @@ def relocate_stations(conn, lookup, aliases, after_id, limit=BATCH):
     more, rows = len(rows) > limit, rows[:limit]
     done = {"moved": 0, "same": 0, "not_found": 0, "last_id": rows[-1]["id"] if rows else after_id, "more": more}
     for row in rows:
-        group = vendors.canonical(row["vendor"], aliases, fuel=True)
-        olds = sorted(alias for alias, vendor in aliases.items() if vendor == group)
-        names = list(dict.fromkeys([row["vendor"], group, *olds]))[:6]
-        point = lookup.find_station(row["place"], names)
+        point = lookup.find_station(row["place"], vendors.station_names(row["vendor"], aliases))
         if not point:
             done["not_found"] += 1
         elif None not in (row["latitude"], row["longitude"]) and max(

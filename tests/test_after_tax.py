@@ -26,40 +26,37 @@ RATES = {2022: D("4.20"), 2023: D("4.20"), 2024: D("4.20"), 2025: D("4.20"), 202
 
 
 # ---- the formula, as pure functions -----------------------------------------------------------------
-# Worked example: a $1,100.00 invoice (GST included), a lease paying 300.00 pre-tax and 20.00 post-tax a pay,
-# and a marginal rate of 34%. GST is 1/11 of the invoice, so 1,000.00 is left. The post-tax share of the lease
-# is 20 / 320 = 0.0625, so 1,000.00 x (0.9375 x 0.66 + 0.0625) = 681.25.
+# Worked example: a $1,100.00 invoice (GST included) and a marginal rate of 34%. GST is 1/11 of the invoice, so
+# 1,000.00 is left, and all of it is paid from pre-tax salary: 1,000.00 x 0.66 = 660.00. The lease's own payments
+# (its pre-tax and post-tax parts) don't enter into it: the post-tax contribution is set by the car's value.
 
-@pytest.mark.parametrize("invoice,packaged,gst_free,pre,post,rate,want", [
-    ("1100.00", True, False, "300.00", "20.00", "34", "681.25"),            # the worked example
-    ("1100.00", True, True, "300.00", "20.00", "34", "749.38"),             # GST-free keeps all of it; 749.375 rounds half up
-    ("1100.00", False, False, "300.00", "20.00", "34", "1100.00"),          # paid personally: the invoice
-    ("1100.00", False, False, "300.00", "20.00", None, "1100.00"),          # ... and no rate needed
-    ("1100.00", True, False, "300.00", "20.00", None, None),                # packaged but no rate: unknown, never zero
-    ("-1100.00", True, False, "300.00", "20.00", "34", "-681.25"),          # a rebate follows the same formula
-    ("1100.00", True, False, None, None, "34", "660.00"),                   # no lease: 1,000 x 0.66
-    ("1100.00", True, False, "0.00", "0.00", "34", "660.00"),               # no payments: no post-tax share
-    ("1100.00", True, False, "300.00", "20.00", "0", "1000.00"),            # rate 0%
-    ("1100.00", True, False, "300.00", "20.00", "100", "62.50")],           # rate 100%: only the post-tax share
-    ids=["worked-example", "gst-free-rounds-half-up", "personal", "personal-no-rate", "no-rate", "rebate",
-         "no-lease", "no-payments", "rate-0", "rate-100"])
-def test_effective_cost(invoice, packaged, gst_free, pre, post, rate, want):
+@pytest.mark.parametrize("invoice,packaged,gst_free,rate,want", [
+    ("1100.00", True, False, "34", "660.00"),                    # the worked example
+    ("1100.00", True, True, "34", "726.00"),                     # GST-free keeps all of it: 1,100 x 0.66
+    ("1100.00", False, False, "34", "1100.00"),                  # paid personally: the invoice
+    ("1100.00", False, False, None, "1100.00"),                  # ... and no rate needed
+    ("1100.00", True, False, None, None),                        # packaged but no rate: unknown, never zero
+    ("-1100.00", True, False, "34", "-660.00"),                  # a rebate follows the same formula
+    ("95.80", True, False, "37", "54.87"),                       # a fuel receipt: 87.0909 x 0.63 = 54.867 -> 54.87
+    ("1100.00", True, False, "0", "1000.00"),                    # rate 0%
+    ("1100.00", True, False, "100", "0.00")],                    # rate 100%: the whole of it saved
+    ids=["worked-example", "gst-free", "personal", "personal-no-rate", "no-rate", "rebate", "fuel-receipt",
+         "rate-0", "rate-100"])
+def test_effective_cost(invoice, packaged, gst_free, rate, want):
     def dec(v):
         return None if v is None else D(v)
-    got = lease.effective_cost(D(invoice), packaged, gst_free, dec(pre), dec(post), dec(rate))
-    assert got == dec(want)
+    assert lease.effective_cost(D(invoice), packaged, gst_free, dec(rate)) == dec(want)
 
 
 def test_the_automatic_rule_and_the_owners_choice():
     # automatic: a lease covers the date, the category has a pool, and it is not a purchase
-    assert lease.is_packaged(None, True, "insurance", "running") is True
-    assert lease.is_packaged(None, False, "insurance", "running") is False
-    assert lease.is_packaged(None, True, None, "running") is False
-    assert lease.is_packaged(None, True, "insurance", "purchase") is False
-    assert lease.is_packaged(None, True, "fuel_charging", "energy") is True
+    assert lease.is_packaged(None, True, "running") is True
+    assert lease.is_packaged(None, False, "running") is False
+    assert lease.is_packaged(None, True, "purchase") is False
+    assert lease.is_packaged(None, True, "energy") is True
     # the choice wins, whatever the rule says
-    assert lease.is_packaged(True, False, None, "purchase") is True
-    assert lease.is_packaged(False, True, "insurance", "running") is False
+    assert lease.is_packaged(True, False, "purchase") is True
+    assert lease.is_packaged(False, True, "running") is False
 
 
 def test_the_ev_rate_of_a_year_without_one_is_the_latest_earlier_years():
@@ -203,7 +200,7 @@ def test_the_restricted_role_can_do_what_the_app_does(pg, admin):
 
 # ---- the SQL function and the Python function agree ---------------------------------------------------
 
-POOLS = ["Insurance", "Initial purchase", "Misc"]           # a pool and running; a purchase; running with no pool
+POOLS = ["Insurance", "Initial purchase", "Misc"]           # a pool and running; a purchase; running with no pool (both packaged)
 # 2025-26's and 2026-27's brackets by their first dollar (the same edges in both years), and the Medicare levies.
 BRACKET_RATES = {2025: {0: 0, 18201: 16, 45001: 30, 135001: 37, 190001: 45},
                  2026: {0: 0, 18201: 15, 45001: 30, 135001: 37, 190001: 45}}
@@ -264,12 +261,11 @@ def test_the_sql_function_and_the_python_one_agree(pg, choices, pretax, posttax,
                 day = when.astimezone(BRISBANE).date()
                 covered = has_lease and start_day <= day <= end_day
                 kind = "purchase" if name == "Initial purchase" else "running"
-                packaged = lease.is_packaged(choice, covered, None if name == "Misc" else "insurance", kind)
+                packaged = lease.is_packaged(choice, covered, kind)
                 rate = expected_rate(choices, day)
-                want = lease.effective_cost(amount, packaged, gst_free, pretax if covered else None,
-                                            posttax if covered else None, rate, gst_amount=gst)
+                want = lease.effective_cost(amount, packaged, gst_free, rate, gst_amount=gst)
                 assert got[expense_id]["packaged"] == packaged
-                assert got[expense_id]["effective_cost"] == want, (amount, packaged, gst_free, pretax, posttax, rate)
+                assert got[expense_id]["effective_cost"] == want, (amount, packaged, gst_free, rate)
             raise psycopg.Rollback()
 
 
@@ -300,11 +296,15 @@ def stored_expense(url):
         return conn.execute("SELECT * FROM garagebooks.expense ORDER BY id DESC LIMIT 1").fetchone()
 
 
-def test_paid_from_is_offered_only_for_a_car_with_a_lease(app):
+def test_paid_from_is_not_offered_unless_an_expense_already_has_a_choice(app):
     client, url, car_id = app
     assert 'name="packaged"' not in client.get("/new").data.decode()
     add_lease(client, car_id)
-    page = client.get("/new").data.decode()
+    assert 'name="packaged"' not in client.get("/new").data.decode()            # a lease alone doesn't offer it
+    with connect(url) as conn:
+        insurance = category(conn, "Insurance")
+    assert new_expense(client, car_id, insurance, packaged="personal").status_code == 303
+    page = client.get(f"/{stored_expense(url)['id']}/edit").data.decode()
     assert 'name="packaged"' in page and "The package" in page and "Personally" in page and "Automatic" in page
 
 
@@ -358,9 +358,9 @@ def test_a_packaged_expense_shows_what_it_costs_after_tax_and_the_totals_do_too(
         conn.execute("UPDATE garagebooks.expense SET packaged = false WHERE amount = 200")
     page = client.get("/")
     body, shown = page.data.decode(), text(page)
-    assert "$700.00" in shown and "after tax" in shown.lower()
+    assert "$680.00" in shown and "after tax" in shown.lower()
     assert body.count('class="after-tax"') == 1                              # only the packaged one
-    assert "$1,300.00" in shown and "$900.00" in text_of(re.search(r'id="after-tax-total".*?</span>', body, re.S).group(0))
+    assert "$1,300.00" in shown and "$880.00" in text_of(re.search(r'id="after-tax-total".*?</span>', body, re.S).group(0))
 
 
 def test_without_a_rate_the_list_says_so_and_shows_no_after_tax_figure(app):
@@ -369,8 +369,20 @@ def test_without_a_rate_the_list_says_so_and_shows_no_after_tax_figure(app):
     with connect(url) as conn:
         expense(conn, car_id, "Insurance", "2025-11-10T09:00+10", 1100)
     body = client.get("/").data.decode()
-    assert 'class="after-tax"' not in body and 'id="after-tax-total"' not in body and "$700.00" not in body
+    assert 'class="after-tax"' not in body and 'id="after-tax-total"' not in body and "$680.00" not in body
     assert 'id="no-tax-rate"' in body and "/settings" in body
+
+
+def test_a_category_with_no_budget_pool_is_packaged_within_a_lease_in_the_database_too(app):
+    client, url, car_id = app
+    add_lease(client, car_id)
+    with connect(url) as conn:
+        conn.execute("INSERT INTO garagebooks.category (name, kind, sort_order) VALUES ('Sundries', 'running', 900)")
+        sundries = category(conn, "Sundries")
+    assert new_expense(client, car_id, sundries).status_code == 303
+    with connect(url) as conn:
+        row = conn.execute("SELECT packaged, effective_cost FROM garagebooks.expense_after_tax('Australia/Brisbane')").fetchone()
+    assert row["packaged"] is True and row["effective_cost"] is None            # no rate chosen: never the invoice
 
 
 def test_a_car_with_no_lease_has_nothing_extra_in_the_list(app):
@@ -406,12 +418,12 @@ def test_a_category_can_be_marked_as_only_partly_gst_and_the_cost_follows(app):
         insurance = category(conn, "Insurance")
     page = client.get("/categories").data.decode()
     assert f'name="gst_partial_{insurance}"' in page and "GST only partly applies" in page
-    assert "$700.00" in text(client.get("/"))
+    assert "$680.00" in text(client.get("/"))
     assert client.post("/categories/save", data={"category_id": str(insurance), f"gst_partial_{insurance}": "1"},
                        headers=ORIGIN).status_code == 303
-    assert "$770.00" in text(client.get("/"))           # no GST read or entered: none is counted
+    assert "$748.00" in text(client.get("/"))           # no GST read or entered: none is counted, 1,100 x 0.68
     client.post("/categories/save", data={"category_id": str(insurance)}, headers=ORIGIN)   # an unticked box sends nothing
-    assert "$700.00" in text(client.get("/"))
+    assert "$680.00" in text(client.get("/"))
 
 
 # ---- the lease form ----------------------------------------------------------------------------------------
@@ -464,7 +476,7 @@ def test_the_report_shows_invoice_and_effective_cost_per_line_and_the_total(app)
     set_rate(client)
     fill_year(url, car_id)
     shown = text_of(section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()))
-    assert "$2,300.00" in shown and "$1,600.00" in shown                      # 1,100 + 1,000 + 200 invoiced; 700.00 x 2 + 200 (a 32% rate)
+    assert "$2,300.00" in shown and "$1,560.00" in shown                      # 1,100 + 1,000 + 200 invoiced; 680.00 x 2 + 200 (a 32% rate)
     assert "2 packaged" in shown and "dashboard" in shown.lower()           # the breakdown by line is on the dashboard
     assert "not tax advice" in text(client.get(f"/cars/{car_id}/fbt?year=2025")).lower()
 
@@ -478,7 +490,7 @@ def test_the_report_adds_the_home_charging_reimbursement_and_the_tax_saved(app):
     box = text_of(re.search(r'id="fbt-reimbursement".*?</div>', section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()), re.S).group(0))
     assert "2,000 km" in box and "4.20" in box and "$84.00" in box and "$26.88" in box
     total = text_of(re.search(r'id="fbt-after-tax-total".*?</tr>', client.get(f"/cars/{car_id}/fbt?year=2025").data.decode(), re.S).group(0))
-    assert "$1,573.12" in total                                              # 1,600.00 less 26.88 (84.00 x 32%)
+    assert "$1,533.12" in total                                              # 1,560.00 less 26.88 (84.00 x 32%)
 
 
 def test_an_unknown_odometer_makes_the_reimbursement_unknown_not_zero(app):
@@ -490,7 +502,7 @@ def test_an_unknown_odometer_makes_the_reimbursement_unknown_not_zero(app):
     box = text_of(re.search(r'id="fbt-reimbursement".*?</div>', section(body), re.S).group(0))
     assert "not known" in box.lower() and "$0.00" not in box
     total = text_of(re.search(r'id="fbt-after-tax-total".*?</tr>', body, re.S).group(0))
-    assert "unavailable" in total.lower() and "$1,600.00" not in total.replace("before", "")  # no figure stands in for it
+    assert "unavailable" in total.lower() and "$1,560.00" not in total.replace("before", "")  # no figure stands in for it
 
 
 def test_the_rate_of_an_earlier_year_is_used_and_named_when_the_year_has_none(app):
@@ -516,7 +528,7 @@ def test_without_a_rate_the_report_says_so_and_shows_no_after_tax_figure(app):
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
     box = section(body)
     assert 'id="fbt-after-tax-norate"' in box and "/settings" in box
-    assert "$1,600.00" not in box and "$84.00" not in box and "$26.88" not in box
+    assert "$1,560.00" not in box and "$84.00" not in box and "$26.88" not in box
 
 
 def test_the_after_tax_part_follows_the_pools_when_budgets_are_on(app):
@@ -526,7 +538,7 @@ def test_the_after_tax_part_follows_the_pools_when_budgets_are_on(app):
     assert client.post("/settings", data={"lease_budgets": "1"}, headers=ORIGIN).status_code == 303
     fill_year(url, car_id)
     shown = text_of(section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()))
-    assert "breakdown by pool" in shown and "$1,600.00" in shown
+    assert "breakdown by pool" in shown and "$1,560.00" in shown
 
 
 def test_a_car_that_is_not_reimbursed_has_no_reimbursement_box(app):
@@ -569,7 +581,7 @@ def test_with_no_teslamate_at_all_the_after_tax_part_still_draws(empty_db, monke
     add_lease(client, car_id, charging_reimbursed="on")
     set_rate(client)
     fill_year(empty_db, car_id)
-    assert "$1,600.00" in text_of(section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()))
+    assert "$1,560.00" in text_of(section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()))
 
 
 # ---- the dashboard -------------------------------------------------------------------------------------------
@@ -662,10 +674,10 @@ def test_the_panels_total_invoice_and_effective_cost_by_fbt_year(admin):
         rows = admin.execute(runnable(next(p for p in dash["panels"] if p["title"] == "After tax by FBT year")["targets"][0]["rawSql"])
                              .replace("'UTC'", "'Australia/Brisbane'")).fetchall()
         assert [(r["FBT year"], r["Invoices"], r["After tax"]) for r in rows] == [
-            ("FBT 2025–26", D("1100.00"), D("700.00")), ("FBT 2026–27", D("1100.00"), D("700.00"))]
+            ("FBT 2025–26", D("1100.00"), D("680.00")), ("FBT 2026–27", D("1100.00"), D("680.00"))]
         stat = admin.execute(runnable(next(p for p in dash["panels"] if p["title"] == "Running costs after tax")["targets"][0]["rawSql"])
                              .replace("'UTC'", "'Australia/Brisbane'")).fetchone()
-        assert (stat["Invoices"], stat["After tax"]) == (D("2200.00"), D("1400.00"))
+        assert (stat["Invoices"], stat["After tax"]) == (D("2200.00"), D("1360.00"))
         admin.execute("TRUNCATE garagebooks.tax_choice")
         stat = admin.execute(runnable(next(p for p in dash["panels"] if p["title"] == "Running costs after tax")["targets"][0]["rawSql"])
                              .replace("'UTC'", "'Australia/Brisbane'")).fetchone()

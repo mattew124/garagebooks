@@ -124,6 +124,21 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
   if (importForm) {
+    // Tick all / Untick all above the table, for the Import or the Skip column. Rows still being read are included
+    // as they arrive (the buttons act on what is there when pressed). A row set to skip isn't ticked to import by
+    // "Tick all" (untick its Skip first), and a row merged into another's expense (its box disabled) is left alone.
+    importForm.addEventListener("click", (e) => {
+      const button = e.target.closest("button[data-bulk]");
+      if (!button) return;
+      const on = button.dataset.to === "1";
+      const prefix = button.dataset.bulk;
+      importForm.querySelectorAll(`input[name^=${prefix}_]`).forEach((box) => {
+        const skipBox = importForm.elements["skip_" + box.name.slice(prefix.length + 1)];
+        if (box.disabled || box.checked === on || (prefix === "include" && on && skipBox && skipBox.checked)) return;
+        box.checked = on;
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
     importForm.addEventListener("change", relabel);
     relabel();
     // A category that has a period (insurance, registration) shows its start and end dates.
@@ -470,18 +485,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   window.addEventListener("popstate", () => { if (document.querySelector("form[data-live]")) showList(location.href, null, false); });
   if (document.querySelector("form[data-live]")) bindList();
-
-  // Add or edit an expense: "Paid from" matters only for a car with a lease, so it follows the chosen car
-  // (the server draws it the same way; a choice already made stays visible so it can be undone).
-  const paidFrom = document.getElementById("paid-from-field");
-  if (paidFrom && paidFrom.closest("form").elements.car_id) {
-    const f = paidFrom.closest("form");
-    const showPaidFrom = () => {
-      const option = f.elements.car_id.selectedOptions && f.elements.car_id.selectedOptions[0];
-      paidFrom.hidden = !(option && option.dataset.leased) && f.elements.packaged.value === "auto";
-    };
-    f.elements.car_id.addEventListener("change", showPaidFrom);
-  }
 
   // Add a reminder: a standard reminder fills in the title and how often it repeats, and the first due date
   // and odometer reading from today and the car's odometer. A car's type decides which are offered: a battery
@@ -973,12 +976,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const chosen = form.elements.car_id.selectedOptions[0];
     return !!chosen && chosen.dataset.teslamate === "1";
   };
-  const showFill = () => { if (fillButton) fillButton.hidden = !tracked(); };
+  const estimateButton = document.getElementById("estimate-odometer");     // for any other car: worked out from its readings
+  const showFill = () => {
+    if (fillButton) fillButton.hidden = !tracked();
+    if (estimateButton) estimateButton.hidden = tracked();
+  };
   form.elements.car_id.addEventListener("change", showFill);
   showFill();
 
-  async function fill(manual) {
-    if (!tracked()) return;
+  async function fill(manual, estimate = false) {
+    if (tracked() === estimate) return;
     // The reading is for when the work was done, which is the service date and time if given.
     const { car_id, service_date, service_time } = form.elements;
     const date = service_date.value ? service_date : form.elements.date;
@@ -988,14 +995,17 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     const q = new URLSearchParams({ car_id: car_id.value, date: date.value, time: time.value });
+    if (estimate) q.set("estimate", "1");
     try {
       const res = await fetch(form.dataset.odometerUrl + "?" + q);
       const data = await res.json();
       if (data.odometer_km == null) {
-        hint.textContent = "TeslaMate has no position at or before that time.";
+        hint.textContent = estimate
+          ? "Not enough readings near that date to estimate: add a reading to this car, or an expense with an odometer."
+          : "TeslaMate has no position at or before that time.";
       } else {
         odo.value = data.odometer_km;
-        hint.textContent = "Filled from TeslaMate.";
+        hint.textContent = estimate ? "Estimated from this car's recent readings: check it." : "Filled from TeslaMate.";
       }
     } catch (e) {
       hint.textContent = "Lookup failed.";
@@ -1003,6 +1013,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (fillButton) fillButton.addEventListener("click", () => fill(true));
+  if (estimateButton) estimateButton.addEventListener("click", () => fill(true, true));
 
   // "Add another time": a further service visit's row, numbered after the ones there.
   const addVisit = document.getElementById("add-visit");

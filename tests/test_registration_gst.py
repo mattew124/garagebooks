@@ -99,10 +99,10 @@ def test_a_stored_gst_overrides_a_category_that_charges_it_too(admin):
 
 
 def test_the_python_formula_takes_the_stored_gst_too():
-    assert lease.effective_cost(D("300.00"), True, True, None, None, D("34"), gst_amount=D("18.18")) == D("186.00")
-    assert lease.effective_cost(D("330.00"), True, False, None, None, D("34"), gst_amount=D("0")) == D("217.80")
-    assert lease.effective_cost(D("330.00"), True, False, None, None, D("34")) == D("198.00")
-    assert lease.effective_cost(D("300.00"), False, True, None, None, D("34"), gst_amount=D("18.18")) == D("300.00")
+    assert lease.effective_cost(D("300.00"), True, True, D("34"), gst_amount=D("18.18")) == D("186.00")
+    assert lease.effective_cost(D("330.00"), True, False, D("34"), gst_amount=D("0")) == D("217.80")
+    assert lease.effective_cost(D("330.00"), True, False, D("34")) == D("198.00")
+    assert lease.effective_cost(D("300.00"), False, True, D("34"), gst_amount=D("18.18")) == D("300.00")
 
 
 # ---- the form --------------------------------------------------------------------------------

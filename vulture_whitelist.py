@@ -20,3 +20,6 @@ pytest_configure, pytest_collection_modifyitems
 # openpyxl cell and workbook properties set in scripts/build_lease_workbook.py.
 font, number_format, showErrorMessage, _sheets, creator, lastModifiedBy
 _.countries  # read by templates/reminders.html from the stored details
+
+# The supported PostgreSQL range, read by tests/conftest.py and tests/test_postgres_versions.py, which pin CI to it.
+POSTGRES_OLDEST, POSTGRES_NEWEST

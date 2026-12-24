@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, g, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import db, docinfo, invoices, lease, leaseform, sources, storage, validation
+from .. import db, docinfo, invoices, lease, leaseform, sources, storage, tax, validation
 from ..constants import LEASE_FOLDER, MESSAGES, STORES
 from .registry import Routes
 from .common import car_or_404, or_404, today_here
@@ -115,6 +115,7 @@ def lease_form_values(row, budgets):
     values = {k: ("" if v is None else v) for k, v in row.items()}
     values["associate_lease"] = "on" if row["associate_lease"] else ""
     values["charging_reimbursed"] = "on" if row["charging_reimbursed"] else ""
+    values["first_lease"] = "on" if row["first_lease"] else ""
     for pool, amount in budgets.items():
         values[f"budget_{pool}"] = amount
     return values
@@ -164,6 +165,28 @@ def parse_lease(ctx, car, lease_id=None):
         values[f"{doc}_url"] = values[f"{doc}_path"] = None
         values[f"{doc}_{'path' if store.ref_field == 'invoice_path' else 'url'}"] = ref
         ctx.log.info("lease document (%s) saved to %s (%d bytes)", doc, store.name, len(pdf))
+    return values, errors
+
+
+def lease_from_form_fields(ctx, car, found, ref_field=None, ref=None):
+    """A lease made from what `leaseform.read` found in a provider's lease form, checked as the Add a lease page checks it
+    (an overlap with the car's other leases included). `ref` is the form's own link or path (`ref_field` says which),
+    kept with the lease. -> (values, errors); `errors` says what the form lacked (the payment, say), and then no lease can be made."""
+    form = {"fbt_method": "statutory", "statutory_percent": "20", "tax_treatment": "employee_contribution",
+            **{k: ("on" if v is True else v) for k, v in found.items()}}
+    form.setdefault("financier", found.get("package_name", ""))         # the package's provider names the lease
+    if ref:
+        form["form_url" if ref_field == "invoice_url" else "form_path"] = ref
+    with ctx.connect() as conn:
+        budgets_on = db.lease_budgets_on(conn)
+    values, errors = validation.parse_lease_form(form, lease.POOLS, lease.FREQUENCIES, lease.FBT_METHODS,
+                                                 lease.TAX_TREATMENTS, budgets_on, electric=car["kind"] == "BEV")
+    if not errors:
+        with ctx.connect() as conn:
+            clash = db.overlapping_lease(conn, car["id"], values["start_date"], values["end_date"])
+        if clash:
+            errors["start_date"] = (f"These dates overlap the lease from {clash['start_date']:%d %b %Y} "
+                                    f"to {clash['end_date']:%d %b %Y}.")
     return values, errors
 
 
@@ -255,6 +278,30 @@ def car_lease_delete(ctx, car_id, lease_id):
     ctx.log.info("lease %s of car %s deleted", lease_id, car_id)
     ctx.refresh_dashboard()
     return redirect(url_for("car_lease", car_id=car_id, msg="lease_deleted"), 303)
+
+
+@routes.post("/cars/<int:car_id>/lease/<int:lease_id>/depreciation")
+def car_lease_depreciation(ctx, car_id, lease_id):
+    """An associate lease's depreciation for an income year as the tax return shows it (blank: back to the calculation)."""
+    car_or_404(ctx, car_id)
+    row, _budgets = lease_or_404(ctx, car_id, lease_id)
+    if not row["associate_lease"]:
+        abort(404)
+    try:
+        income_year = int(request.form.get("income_year", ""))
+        amount = validation.depreciation_amount(request.form.get("amount"))
+    except ValueError:
+        abort(400)
+    if not tax.income_year(row["start_date"]) <= income_year <= tax.income_year(row["end_date"]):
+        abort(400)
+    note = " ".join((request.form.get("note") or "").split())[:200] or None
+    with ctx.connect() as conn:
+        db.set_lease_depreciation(conn, lease_id, income_year, amount, note)
+    ctx.log.info("lease %s: tax return depreciation for %s set", lease_id, income_year)
+    ctx.refresh_dashboard()
+    fbt_year = request.form.get("fbt_year", "")
+    return redirect(url_for("car_fbt", car_id=car_id, msg="depreciation_saved",
+                            **({"year": int(fbt_year)} if fbt_year.isdigit() else {})), 303)
 
 
 @routes.post("/api/lease-prefill")

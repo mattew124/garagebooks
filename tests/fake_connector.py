@@ -74,6 +74,7 @@ def defaults():
         "statuses": {},          # provider_id -> a status entry to answer with
         "transactions": [],      # what POST /v1/transactions answers with (rows as in docs/claims-connector.md)
         "claims": [],            # ... and its claim history (one row per claim line)
+        "deductions": [],        # what POST /v1/deductions answers with (the salary taken, rows as in docs/claims-connector.md)
         "session": '{"cookies": [], "origins": []}',   # what GET /v1/session answers with (PUT /v1/session replaces it)
     }
 
@@ -125,6 +126,8 @@ class Fake:
         if (method, path) == ("POST", "/v1/signin/code"):
             if body.get("code") == cfg["code"]:
                 cfg["signed_in"], cfg["signin"] = True, {"state": "signed_in"}
+                if "session_valid" in cfg:
+                    cfg["session_valid"] = True
             else:
                 cfg["signin"] = {"state": "failed", "error": "That code was not accepted."}
             return 200, {"ok": True, "state": "checking"}
@@ -142,6 +145,14 @@ class Fake:
             since, until = body.get("since") or "0000-00-00", body.get("to") or "9999-99-99"
             keep = [t for t in cfg["transactions"] if not isinstance(t, dict) or since <= str(t.get("date")) <= until]
             return 200, {"ok": True, "provider": PROVIDER, "transactions": keep, "claims": [c for c in cfg["claims"] if not isinstance(c, dict) or str(c.get("date")) >= since]}
+        if (method, path) == ("POST", "/v1/deductions"):
+            if "deductions" in cfg["override"]:
+                return cfg["override"]["deductions"]
+            if not cfg["signed_in"]:
+                return 409, {"ok": False, "error": "Not signed in to the provider.", "needs": "signin"}
+            since, until = body.get("since") or "0000-00-00", body.get("to") or "9999-99-99"
+            keep = [d for d in cfg["deductions"] if not isinstance(d, dict) or since <= str(d.get("date")) <= until]
+            return 200, {"ok": True, "provider": PROVIDER, "deductions": keep, "daily": []}
         if method == "POST" and path in ("/v1/renewal/preview", "/v1/renewal/submit"):
             return self.renewal(path.rsplit("/", 1)[1], body)
         if method == "POST" and path in ("/v1/preview", "/v1/submit"):

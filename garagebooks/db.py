@@ -499,10 +499,11 @@ def any_associate_lease(conn):
     return conn.execute("SELECT EXISTS (SELECT 1 FROM garagebooks.lease WHERE associate_lease) AS x").fetchone()["x"]
 
 
-def lease_years(conn, car_id):
-    """garagebooks.lease_income_year() for one car's leases, by lease and income year."""
-    return conn.execute("SELECT * FROM garagebooks.lease_income_year() WHERE car_id = %s ORDER BY income_year, lease_id",
-                        (car_id,)).fetchall()
+def lease_years(conn, car_id, use_actual=True):
+    """garagebooks.lease_income_year() for one car's leases, by lease and income year. Without `use_actual`, the lease
+    form's figures alone."""
+    return conn.execute("SELECT * FROM garagebooks.lease_income_year(%s) WHERE car_id = %s ORDER BY income_year, lease_id",
+                        (use_actual, car_id)).fetchall()
 
 
 def any_tax_choice(conn, person="employee"):
@@ -723,11 +724,11 @@ _SELECT = """
 """
 
 # What the cost after tax needs of an expense (lease.effective_cost works it out): its own choice, its
-# category's pool, kind and GST status, the payments of the lease covering its date in time zone %(tz)s, and the
+# category's pool, kind and GST status, the lease covering its date in time zone %(tz)s, and the
 # marginal rate for the income year of that date (None when no tax bracket is chosen for it or before it).
 _AFTER_TAX_SELECT = """
     SELECT e.id, e.car_id, e.category_id, cat.name AS category, cat.kind, cat.budget_pool, cat.gst_free, e.amount,
-           e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id, l.pretax_payment, l.posttax_payment,
+           e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id,
            garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE %(tz)s)::date) AS marginal_rate
     FROM garagebooks.expense e
     JOIN garagebooks.category cat ON cat.id = e.category_id
@@ -826,6 +827,15 @@ _FIELDS = ("car_id", "category_id", "occurred_at", "amount", "odometer_km",
 
 _DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longitude": None, "place": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
              "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None, "service_at": None}
+
+
+def mark_missed_fill(conn, car_id, after):
+    """A fill-up without litres was recorded at `after`: the next one with litres can't be measured from the one
+    before it, which is what missed_fill says."""
+    conn.execute(
+        "UPDATE garagebooks.expense SET missed_fill = true WHERE id = (SELECT id FROM garagebooks.expense "
+        "WHERE car_id = %s AND litres IS NOT NULL AND occurred_at > %s ORDER BY occurred_at, id LIMIT 1)",
+        (car_id, after))
 
 
 def insert_expense(conn, v):
@@ -1316,7 +1326,8 @@ LEASE_FIELDS = ("package_name", "financier", "start_date", "end_date", "refinanc
                 "pay_frequency", "pretax_payment", "posttax_payment", "admin_fee", "car_cost",
                 "residual_amount", "residual_percent", "fbt_base_value", "fbt_method", "statutory_percent",
                 "ev_exempt", "tax_treatment", "tax_treatment_note", "estimated_km_per_year",
-                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "charging_reimbursed", "depreciation_value",
+                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "first_lease", "charging_reimbursed", "depreciation_value",
+                "setup_fee", "setup_fee_date",
                 "form_url", "form_path", "agreement_url", "agreement_path")
 
 
@@ -1410,6 +1421,43 @@ def update_lease(conn, car_id, lease_id, v):
                  (lease_id, old["start_date"]))
     _save_budgets(conn, lease_id, v["start_date"], v["budgets"])
     return "ok"
+
+
+def set_lease_depreciation(conn, lease_id, income_year, amount, note):
+    """The depreciation your tax return shows for a lease's income year, in place of the calculated one.
+    A blank amount (None) takes it away."""
+    if amount is None:
+        conn.execute("DELETE FROM garagebooks.lease_depreciation WHERE lease_id = %s AND income_year = %s",
+                     (lease_id, income_year))
+        return
+    conn.execute("INSERT INTO garagebooks.lease_depreciation (lease_id, income_year, amount, note) VALUES (%s, %s, %s, %s) "
+                 "ON CONFLICT (lease_id, income_year) DO UPDATE SET amount = EXCLUDED.amount, note = EXCLUDED.note",
+                 (lease_id, income_year, amount, note))
+
+
+def save_deductions(conn, rows, since):
+    """Keep what the provider took for the leases (claims.clean_deduction rows) from `since`, in place of what was
+    kept from then. Only the rows the yearly figures read are kept. Nothing to keep leaves what was there."""
+    keep = [r for r in rows if (r["code"] == "ADMIN FEE" and r["car_id"] is None)
+            or (r["car_id"] is not None and (r["code"] == "CONTRIBGST" or (r["code"] == "LEASE" and r["tax"])))]
+    if not keep:
+        return
+    conn.execute("DELETE FROM garagebooks.provider_deduction WHERE %s::date IS NULL OR day >= %s", (since, since))
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO garagebooks.provider_deduction (car_id, day, code, tax, amount) VALUES (%s, %s, %s, %s, %s)",
+                        [(r["car_id"], r["day"], r["code"], r["tax"], r["amount"]) for r in keep
+                         if since is None or r["day"] >= since])
+
+
+def deductions_since(conn, sync_since):
+    """Where a sync should read deductions from: the first lease's start while none are kept, else the sync's own
+    date. None with no lease: nothing to read."""
+    start = conn.execute("SELECT min(start_date) AS d FROM garagebooks.lease").fetchone()["d"]
+    if start is None:
+        return None
+    if sync_since is None or not conn.execute("SELECT 1 FROM garagebooks.provider_deduction LIMIT 1").fetchone():
+        return start
+    return max(sync_since, start)
 
 
 def delete_lease(conn, car_id, lease_id):

@@ -124,6 +124,11 @@ A row below the cost-after-tax panels puts the whole after-tax cost of a car tog
   an [associate lease](lease-calculations.md#in-garagebooks-an-associate-lease-after-tax) the payments stay in
   the household, so it is the associate's extra tax (on the payments less depreciation, net of the small
   business income tax offset) less the tax you save. Below zero is a saving.
+- **Savings and costs by income year**: where a lease's yearly cost comes from. Above zero: the pre-tax payments,
+  the post-tax contribution (set by the car's value, so it is shown here and is never an expense), the provider's
+  fee, the GST on the contribution, the lease's one-off setup fee and, for an associate lease, the associate's extra
+  tax. Below zero: the payments the associate receives and the tax you save. They add up to the household cost.
+  The depreciation is the calculated figure unless you entered the one from your tax return on the FBT year report.
 - **Household cost after tax**: the same, all years together, with the lease payments and your tax saved.
 - **Lease after tax by income year**: per year, the payments, your tax saved, the associate's depreciation and
   extra tax, and the household figure.

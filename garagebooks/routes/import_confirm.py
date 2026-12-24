@@ -2,6 +2,7 @@
 Nothing is saved when any ticked row is wrong, so the page comes back with every row as it was and the mistakes shown."""
 
 import functools
+import json
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,7 @@ from flask import redirect, request, url_for
 from .. import chargelink, db, docinfo, storage, validation
 from ..constants import LEARN_FIELDS
 from .common import offer_args
+from .leases import lease_from_form_fields
 from .expenses import category_wheels, powertrain_errors, ref_category_ids, save_services, wheels_from
 from .importing import CAR_KEYS, attach_rows, ctx_folder, import_row, keep_attachment, learn_from, new_car_spec, render_import
 
@@ -102,6 +104,8 @@ def _sort_row(ctx, sub, row, car, car_id, look):
         sub.skip_urls.append(row["url"])
     elif _field(n, "lease"):          # a lease form or agreement, kept with its lease: no expense, no rename
         sub.lease_picks.append((_field(n, "lease_id"), _field(n, "lease_doc"), row))
+    elif _field(n, "lease_new"):      # a lease form with no lease yet: the lease is made from it
+        _lease_from_row(ctx, sub, row, car)
     elif row["include"] and saved:      # this file goes on an expense that is already saved
         try:
             sub.attaches.append(_attachment(row, look))
@@ -115,12 +119,35 @@ def _sort_row(ctx, sub, row, car, car_id, look):
             sub.chosen.append((row, values))
 
 
+def _lease_from_row(ctx, sub, row, car):
+    """A lease form ticked to make its lease: what the form stated (sent back by the page) is checked as the Add a lease
+    page checks it, and kept in `sub.lease_makes` when right, else the row says what is wrong."""
+    try:
+        found = json.loads(_field(row["n"], "lease_fields"))
+        ref = (validation.parse_invoice_path if sub.ref_field == "invoice_path" else validation.parse_invoice_url)(row["url"])
+    except ValueError:
+        sub.errors[row["n"]] = "Couldn't read the lease form's figures again: untick it and add the lease by hand."
+        return
+    if not isinstance(found, dict) or not all(isinstance(k, str) and isinstance(v, (str, bool)) for k, v in found.items()):
+        sub.errors[row["n"]] = "Couldn't read the lease form's figures again: untick it and add the lease by hand."
+        return
+    values, errors = lease_from_form_fields(ctx, car, found, sub.ref_field, ref)
+    if errors:
+        sub.errors[row["n"]] = "Couldn't make a lease from this form: " + " ".join(errors.values())
+    elif any(v["start_date"] == values["start_date"] for v in sub.lease_makes):
+        pass       # a second copy of a form already ticked: the lease is made once, from the first
+    elif any(v["start_date"] <= values["end_date"] and values["start_date"] <= v["end_date"] for v in sub.lease_makes):
+        sub.errors[row["n"]] = "Another lease form ticked here overlaps these dates: tick only one."
+    else:
+        sub.lease_makes.append(values)
+
+
 def read_form(ctx, car, car_id, ref_field, look):
     """The rows of the import form, sorted: -> a namespace of `rows`, the `chosen` (row, expense values) to import,
     the `attaches` to saved expenses, the `skip_urls`, the `lease_picks`, and the `errors` by row number."""
     count = min(request.form.get("count", type=int) or 0, MAX_ROWS)
     sub = SimpleNamespace(ref_field=ref_field, count=count, rows=[], chosen=[], attaches=[], errors={}, skip_urls=[],
-                          lease_picks=[])
+                          lease_picks=[], lease_makes=[])
     for n in range(count):
         row = _form_row(n)
         sub.rows.append(row)
@@ -148,6 +175,18 @@ def make_car(ctx, kind, car, sub, look, fresh):
         values["car_id"] = car_id
     ctx.log.info("car %s made from an import", car_id)
     return car_id, {**car, "id": car_id, "name": spec["name"]}
+
+
+def make_leases(ctx, car_id, sub):
+    """Add the leases ticked from their forms. -> how many were made."""
+    made = 0
+    for values in sub.lease_makes:
+        with ctx.connect() as conn:
+            made += db.add_lease(conn, car_id, values) is not None      # None: another lease took those dates meanwhile
+    if made:
+        ctx.log.info("import made %d lease(s) for car %s from their forms", made, car_id)
+        ctx.refresh_dashboard()
+    return made
 
 
 def keep_lease_documents(ctx, car_id, sub):
@@ -303,7 +342,7 @@ def settle(ctx, car_id, sub, saver):
     learn_from(ctx, saver.store, saver.imported)
 
 
-def finish(ctx, kind, car_id, sub, saver, kept):
+def finish(ctx, kind, car_id, sub, saver, kept, made):
     """What follows a save, and the redirect that says what happened."""
     settle(ctx, car_id, sub, saver)
     counts = saver.counts
@@ -312,6 +351,8 @@ def finish(ctx, kind, car_id, sub, saver, kept):
         more.update(copied=counts.copied, copy_failed=counts.copy_failed)
     if kept:
         more.update(leases=kept)
+    if made:
+        more.update(leases_made=made)
     return redirect(url_for("index", msg="imported", n=len(saver.imported), attached=counts.attached,
                             renamed=counts.renamed, rename_failed=counts.rename_failed, **offer_args(ctx, saver.expense_ids),
                             **more), 303)
@@ -319,12 +360,12 @@ def finish(ctx, kind, car_id, sub, saver, kept):
 
 # ---- the whole confirmation --------------------------------------------------------------------------------------
 
-def _nothing_to_import(ctx, kind, store, car, car_id, sub, kept):
-    """The response when no row was ticked to import or attach: lease documents kept or files skipped are done, and
-    anything else is a mistake."""
-    if kept and len(sub.lease_picks) == kept and not sub.skip_urls:
-        return redirect(url_for("car_lease", car_id=car_id, msg="lease_document_kept"), 303)
-    if sub.skip_urls or kept:
+def _nothing_to_import(ctx, kind, store, car, car_id, sub, kept, made):
+    """The response when no row was ticked to import or attach: lease documents kept, leases made or files skipped are
+    done, and anything else is a mistake."""
+    if (kept or made) and len(sub.lease_picks) + len(sub.lease_makes) == kept + made and not sub.skip_urls:
+        return redirect(url_for("car_lease", car_id=car_id, msg="lease_made" if made else "lease_document_kept"), 303)
+    if sub.skip_urls or kept or made:
         return redirect(url_for(f"{kind}_import", car_id=car_id), 303)
     return render_import(ctx, store, car, sub.rows, status=400, notice="Tick at least one invoice to import.")
 
@@ -351,8 +392,9 @@ def confirm_import(ctx, kind, store, car, car_id):
     if sub.skip_urls:
         with ctx.connect() as conn:
             db.skip_imports(conn, car_id, sub.skip_urls)
+    made = make_leases(ctx, car_id, sub)
     kept = keep_lease_documents(ctx, car_id, sub)
     if not sub.chosen and not sub.attaches:
-        return _nothing_to_import(ctx, kind, store, car, car_id, sub, kept)
+        return _nothing_to_import(ctx, kind, store, car, car_id, sub, kept, made)
     saver = save_import(ctx, kind, store, car, car_id, sub, look)
-    return finish(ctx, kind, car_id, sub, saver, kept)
+    return finish(ctx, kind, car_id, sub, saver, kept, made)

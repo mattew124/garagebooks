@@ -95,9 +95,8 @@ arithmetic on what you enter, with deliberate simplifications, and **it is not t
 
 Two things are entered once: under Settings → Tax, for each **income tax year** (1 July to 30 June), the
 **tax bracket** your taxable income falls in and your **Medicare levy** status (the bracket only, never a
-salary: see [Tax year, bracket and Medicare status](#tax-year-bracket-and-medicare-status)); and, for each
-lease, its pre-tax and post-tax payments. An expense's date decides its income year, and its **rate** is that
-year's:
+salary: see [Tax year, bracket and Medicare status](#tax-year-bracket-and-medicare-status)). An expense's date
+decides its income year, and its **rate** is that year's:
 
 ```text
 rate        = the bracket's rate + the Medicare levy (2%, 1% half exempt, 0 exempt)
@@ -113,38 +112,39 @@ package, on a lease that covers its date:
 ex GST      = invoice amount − its GST            if the expense has a GST read from the document
             = invoice amount                      else if the category's GST only partly applies
             = invoice amount × 10 ÷ 11            otherwise
-post share  = post-tax payment ÷ (pre-tax payment + post-tax payment)      (0 when the two add to nothing)
-after tax   = ex GST × ((1 − post share) × (1 − rate) + post share)
+after tax   = ex GST × (1 − rate)
 ```
 
 An expense paid personally costs its invoice amount. A rebate (a negative amount) follows the same formula.
-The result is rounded half up to the cent, once, at the end. A packaged expense on a date no lease covers
-(you chose *The package* by hand) has a post share of 0.
+The result is rounded half up to the cent, once, at the end. Every packaged expense is paid wholly from pre-tax
+salary, as the provider's package is; the lease's own post-tax payment doesn't split it, because that
+contribution is set by the car's value (the FBT taxable value under the employee contribution method), not by
+any expense.
 
-**Which expenses are packaged.** On the expense form, **Paid from** is *Automatic*, *The package* or
-*Personally*. *Automatic* means paid from the package when a lease of that car covers the expense's date (in
-the app's time zone), the category has a budget pool, and the category isn't a purchase. The other two choices
-override that. Existing expenses are all *Automatic*, so nothing has to be entered again.
+**Which expenses are packaged.** An expense is paid from the package when a lease of that car covers its date
+(in the app's time zone) and its category isn't a purchase. The category's budget pool doesn't matter. An expense
+saved earlier with **Paid from** set to *The package* or *Personally* keeps that choice (shown on its Edit page,
+where *Automatic* undoes it); the form doesn't offer it otherwise.
 
 **Simplifications.** GST is taken to be a flat 1/11 of an invoice, except in a category whose GST only partly
 applies (the Categories page has a **GST only partly applies** tick, ticked for Registration to start with: a
 registration notice has GST on its CTP insurance part and none on the rest). There the GST is not assumed: it is the
-GST read from the invoice or entered on the expense, and with none known the expense is treated as having no GST. The part of the package paid from after-tax pay is
-taken to be the lease's own post-tax share of its payments, applied to every packaged expense. Payroll
+GST read from the invoice or entered on the expense, and with none known the expense is treated as having no GST.
+What an expense saves is its own ex-GST amount at your marginal rate: the lease's fixed deductions (the post-tax
+contribution and its GST, the provider's fee) are separate from it and are not shared out over expenses. Payroll
 timing, the cap on a package, and anything about your tax return other than the marginal rate are not
 modelled.
 
 **Worked example** (invented figures). An insurance invoice of $1,100.00 (GST included), dated in 2025–26, on a
-lease paying $300.00 pre-tax and $20.00 post-tax a pay. For 2025–26 the bracket chosen is $45,001 – $135,000
-(30%), not exempt from the Medicare levy, so the rate is 32%:
+lease that covers its date. For 2025–26 the bracket chosen is $45,001 – $135,000 (30%), not exempt from the Medicare
+levy, so the rate is 32%:
 
 ```text
 ex GST      = 1,100.00 × 10 ÷ 11                        = 1,000.00
-post share  = 20.00 ÷ (300.00 + 20.00)                  = 0.0625
-after tax   = 1,000.00 × (0.9375 × 0.68 + 0.0625)       = 700.00
+after tax   = 1,000.00 × (1 − 0.32)                     = 680.00
 ```
 
-The same $1,100.00 on a category whose GST only partly applies, with no GST entered, is 1,100.00 × 0.7 = $770.00.
+The same $1,100.00 on a category whose GST only partly applies, with no GST entered, is 1,100.00 × 0.68 = $748.00.
 
 **Home charging reimbursement.** For a battery electric car on a lease that has *Home charging is reimbursed at
 the ATO's cents-per-km rate* ticked, the FBT year report adds, for each FBT year:
@@ -338,7 +338,7 @@ cash in hand     = salary + lease payments − tax − Medicare + LITO − HELP 
 
 For a lease marked **Associate lease**, GarageBooks works the household's side of this model out for each
 income year (1 July to 30 June) the lease is held in, from what is entered: the lease's payments and dates,
-the car's **value for depreciation** (on the lease form; blank uses the car's cost), and under Settings → Tax a tax
+whether it is the car's **first lease** (a tick on the lease form: depreciation starts from the FBT base value; a renewal carries on from where the car's last lease ended), the optional **value for depreciation** to start from instead, the depreciation from your tax return for each year (entered on the FBT year report, which checks or replaces the calculated figure), and under Settings → Tax a tax
 bracket and Medicare status for you and for the **Associate** (the associate's columns appear once a car has
 an associate lease). A bracket stands for an income without the lease (its middle, or $10,000 into the top
 one), as in the workbook. No salary is asked for.
@@ -346,8 +346,10 @@ one), as in the workbook. No salary is asked for.
 ```text
 payments            = (pre-tax + post-tax payment) × pay dates in the year       (received by the associate)
 depreciation        = value at the start of the year × 25% × days held ÷ days in the year
-                      (first year: the lower of the value for depreciation and the car limit of the
-                       income year the lease starts in; later years: that less the depreciation before)
+                      (first year: the lower of the car limit of the income year the lease starts in and the
+                       value for depreciation, else the FBT base value of a first lease, else the value the
+                       car's previous associate lease ended with; the car's cost is never used.
+                       Later years: that less the depreciation before, the tax return's figure when entered)
 business income     = payments − depreciation
 associate's tax     = tax on (their income + business income) − tax on their income   (the year's brackets)
 Medicare            = their levy (2%, 1%, 0) × business income
@@ -379,6 +381,33 @@ associate: $45,001 – $135,000 (30%), not exempt, which stands for $90,000.50.
 2027–28  depreciation 30,000 × 25% = 7,500.00; business income 4,500.00
          associate's extra tax = 1,350.00 + 90.00 − 143.77 = 1,296.23; household −3,383.77
 ```
+
+#### The yearly cost of a lease: contribution, fee, setup fee and your tax return's depreciation
+
+The household cost above also holds what the salary packaging provider and the lease itself charge, per income year:
+
+```text
+post-tax contribution = post-tax payment × pay dates   (set by the car's value, not by what you spend; it is no
+                        expense and is never added to the expense list)
+contribution GST      = post-tax payment ÷ 11 × pay dates   (taken from pre-tax salary, so it saves tax and is a cost)
+provider fee          = admin fee × pay dates
+setup fee             = the lease's one-off fee, counted in the income year of its date (the lease's start if blank);
+                        not paid through the provider, so no tax is saved on it, but the associate deducts it:
+                        business income = payments − depreciation − setup fee
+household cost        = fee + contribution GST + setup fee − tax saved + associate's extra tax   (associate lease)
+```
+
+With a claims connector, the pays the provider has really taken replace the lease form's payment, contribution,
+contribution GST and fee; the lease form stands for the pays outside the provider's history (matched to the nearest
+pay date, within half a pay period). The package's admin fee is shared by the leases that have one.
+`garagebooks.lease_income_year(false)` gives the lease form's figures alone.
+
+The calculated depreciation can be replaced for any income year by the figure in your tax return (MyTax): the next
+year's depreciation then starts from the value less the figure you entered. `garagebooks.package_cost_year()`
+splits each lease's year into the pre-tax payments, contribution, fee, contribution GST, setup fee and the associate's
+extra tax (costs), and the payments the associate receives and the tax you saved (credits), for the chart. They add up
+to the household cost. Invented example: a $500 setup fee in 2026–27 on the example above makes business income
+$1,500.00 and the associate's extra tax $432.87.
 
 The FBT year report shows these for the two income years the FBT year runs across. The one definition is `garagebooks.lease_income_year()` in the database.
 

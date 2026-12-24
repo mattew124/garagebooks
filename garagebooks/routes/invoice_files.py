@@ -31,15 +31,18 @@ def wants_viewer():
             and not request.args.get("download"))
 
 
-def viewer(name):
-    """The viewer page for the file at this address."""
+def viewer(ctx, name, expense=None, note=None):
+    """The viewer page for the file at this address, titled as the expense's page is (its vendor or category and its
+    amount) when it belongs to one, otherwise by the file's name. `note` is added after the date (an attached
+    document's name)."""
+    heading = (f"{expense['vendor'] or expense['category']} · {ctx.money(expense['amount'])}" if expense else name)
     query = {**request.args.to_dict(), "raw": "1"}
     raw = f"{request.script_root}{request.path}?{urlencode(query)}"
     download = f"{request.script_root}{request.path}?{urlencode({**request.args.to_dict(), 'download': '1'})}"
-    return render_template("pdf_viewer.html", name=name, raw=raw, download=download)
+    return render_template("pdf_viewer.html", heading=heading, expense=expense, note=note, raw=raw, download=download)
 
 
-def send_invoice(ctx, ref):
+def send_invoice(ctx, ref, expense=None, note=None):
     """A PDF from the invoice folder, shown in the browser's own viewer (?download=1 saves it
     instead). The folder is behind the same forward-auth as every other page."""
     or_404(ctx.local)
@@ -49,7 +52,7 @@ def send_invoice(ctx, ref):
         ctx.log.warning("invoice not served: %s", exc)
         return render_template("error.html", title="Invoice not found", text=exc.user_message), 404
     if wants_viewer():
-        return viewer(path.name)
+        return viewer(ctx, path.name, expense, note)
     resp = send_file(path, mimetype="application/pdf", download_name=path.name,
                      as_attachment=bool(request.args.get("download")))
     resp.headers["Cache-Control"] = "private, no-cache"   # the browser may keep it, but asks each time
@@ -62,14 +65,14 @@ def served_from_drive(ctx, web_url):
     return ctx.drive is not None and onedrive.is_drive_url(web_url)
 
 
-def send_drive_invoice(ctx, web_url):
+def send_drive_invoice(ctx, web_url, expense=None, note=None):
     """A PDF from OneDrive, fetched by the app with its own sign-in and shown in the browser's viewer
     (?download=1 saves it). Only a real PDF is shown inline: anything else is sent as a plain download, so a
     file that isn't what its name says can't run as a page."""
     store = store_for(ctx, "onedrive")
     or_404(store)
     if wants_viewer():           # the viewer fetches the file itself (?raw=1), so an error shows there
-        return viewer("Invoice")
+        return viewer(ctx, "Invoice", expense, note)
     try:
         name, content = store.fetch(web_url)
     except onedrive.NotFound as exc:
@@ -91,9 +94,9 @@ def invoice(ctx, expense_id):
     with ctx.connect() as conn:
         row = load_or_404(conn, expense_id)
     if row["invoice_path"]:
-        return send_invoice(ctx, row["invoice_path"])
+        return send_invoice(ctx, row["invoice_path"], row)
     if served_from_drive(ctx, row["invoice_url"]):
-        return send_drive_invoice(ctx, row["invoice_url"])
+        return send_drive_invoice(ctx, row["invoice_url"], row)
     return abort(404)
 
 
@@ -102,11 +105,12 @@ def document(ctx, document_id):
     """A PDF merged into an expense on the import page: from the invoice folder, or the stored link."""
     with ctx.connect() as conn:
         doc = db.get_document(conn, document_id)
-    or_404(doc)
+        or_404(doc)
+        expense = db.get_expense(conn, doc["expense_id"])
     if doc["invoice_path"]:
-        return send_invoice(ctx, doc["invoice_path"])
+        return send_invoice(ctx, doc["invoice_path"], expense, doc["name"])
     if served_from_drive(ctx, doc["invoice_url"]):
-        return send_drive_invoice(ctx, doc["invoice_url"])
+        return send_drive_invoice(ctx, doc["invoice_url"], expense, doc["name"])
     return redirect(doc["invoice_url"], 302)        # https only: the table refuses anything else
 
 

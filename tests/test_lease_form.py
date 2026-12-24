@@ -52,3 +52,15 @@ def test_the_term_is_whole_months_between_the_dates():
     assert leaseform.term_months(date(2026, 7, 1), date(2028, 6, 30)) == 24
     assert leaseform.term_months(date(2026, 7, 1), date(2029, 6, 30)) == 36
     assert leaseform.term_months(date(2026, 7, 1), date(2026, 7, 20)) == 1
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("line, fee", [
+    ("Lease setup fee: $350.00", "350.00"), ("Establishment fee  $1,200", "1200.00"),
+    ("Set-up fee (one off) : 99.50", "99.50"), ("Documentation fee $0.00", None), ("Admin fee per pay $1.00", None),
+], ids=["setup", "establishment with comma", "set-up", "zero", "not one-off"])
+def test_reads_a_one_off_setup_fee_when_the_form_states_it(line, fee):
+    found = leaseform.read(TEXT + "\n" + line + "\n")
+    assert found.get("setup_fee") == fee

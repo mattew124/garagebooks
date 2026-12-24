@@ -57,8 +57,8 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 - **Settings pages** are listed in `garagebooks/settings_nav.py` and extend `settings_base.html` (fill
   `block settings`), which gives them the sidebar. A new one never edits `base.html`. Its Save writes only its own
   fields (`db.save_settings(conn, field=value)`).
-- **No dead code.** `vulture` (config in `pyproject.toml`, exceptions in `vulture_whitelist.py` with a reason)
-  and `ruff check .` must be clean before a push.
+- **No dead code.** `vulture` (exceptions in `vulture_whitelist.py` with a reason) and `ruff check .` must be clean:
+  the Stop hook (`.claude/hooks/on-stop.sh`) won't let a session finish until they are. `REVIEW.md` says how to review.
 - **Meaningful, parameterised tests.** Cases that differ only by input are one `@pytest.mark.parametrize`
   with readable ids. Each test asserts the business effect (the row, the figure, the refusal), not just
   a status code, and covers edge and failure states. Don't add a test for framework behaviour. Coverage is
@@ -67,15 +67,17 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
   in `tests/e2e/test_pages.py` (and a workflow in `test_workflows.py` if it changes data), invented data in
   `tests/e2e/seed.py` if it needs some, and, if the docs show it, a row in `SHOTS` in
   `tests/e2e/test_screenshots.py` and a reference in `docs/`. The browser fails a test on any console error,
-  page exception or HTTP 5xx. Never edit `docs/images/` by hand for these pages: the *Docs screenshots*
-  workflow retakes them on `main`. Run `.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3`
+  page exception or HTTP 5xx. Never edit `docs/images/` by hand for these pages: `make release-prep`
+  fetches new ones for a release. Run `.venv/bin/python -m pytest -m e2e tests/e2e -q -n 3`
   (`TEST_TESLAMATE=0` as CI does).
 
 ## Commands
 
 Everything runs through `make`; `make help` lists each target with its options, so don't read the `Makefile` or
-`scripts/` to find one. Start a checkout with `make setup`. Merge a pull request with `make ship PR=<number>`.
-More in [docs/development.md](docs/development.md). A new `dev.sh` command gets a target, with its options in its
+`scripts/` to find one. Start a checkout with `make setup`. Merge with `make ship PR=<number>`, or several with
+`make ship PRS="<number> <number>"`.
+More in [docs/development.md](docs/development.md); what runs at each stage is in
+[docs/workflow.md](docs/workflow.md), whose table a test compares with `.github/workflows/`. A new `dev.sh` command gets a target, with its options in its
 help line, in the same change.
 
 Test a change as "Tests" below says (CI is the full pytest run), and look at the screenshots
@@ -145,31 +147,13 @@ Parallel work (sub-agents, stacked pull requests) collides in the same few files
 
 ## Tests
 
+Which checks to run for a change, and how to report them, is the `verify` skill. What stays true everywhere:
+
 - Failing test first means it was run and seen to fail. Say so in the pull request. Writing tests
   and code together doesn't count.
-- Don't run a whole suite twice for one change. CI runs the full pytest suite on every push, three ways
-  (with TeslaMate and `--cov`, `TEST_TESLAMATE=0`, and on the recorded TeslaMate schema): it is the gate for
-  pytest. Locally, run the test files your change touches (`make test FILES=tests/test_x.py`), then `make test-failed`
-  after a failure. Run a whole pytest suite locally only for a change that reaches across the app (schema,
-  `conftest.py`, `create_app`).
-- Two browser suites, so each pull request runs only what it needs (a full run of the stack suite is heavy:
-  a stack, a Grafana and Chromium, and several sessions at once exhaust the host):
-  - `tests/e2e/` (`make test-e2e`, no stack) covers every primary page and the add, edit, delete, filter, car,
-    reminder and history workflows. CI runs it on every push, so it is the gate for those; locally run it for a
-    change to a route, template or form (`FILES=tests/e2e/test_pages.py` for one file).
-  - `tests/browser/` (`make up`, then `make test-browser`) drives a running stack and covers what e2e can't:
-    the Grafana dashboard (and the reminders, FBT and after-tax steps that check its panels), OneDrive and
-    Outlook (`ONEDRIVE=1`), and the claims connector. Everything else it once held (layout, calculators, drag,
-    uploads, the lease, FBT, aCar and Tesla pages, forms) is in `tests/e2e/`. It isn't in CI.
-    A pull request runs only the steps for what it touches (`ONLY=TEXT` runs the steps whose name contains
-    TEXT, and may be given for each area), and none when it touches nothing they cover. The whole suite runs
-    once, on the main stack, after a batch of merges and before a release (the `test-stack` skill). Runs are
-    queued one at a time on the host and capped in CPU and memory by `scripts/dev.sh`.
-  - When steps fail, fix them and run `make test-browser FAILED=1`, which reruns only the steps that failed.
-    Never rerun the whole suite for one failure. A step that fails once and passes on `--failed` with no
-    change is load or timing: say so in the pull request and don't chase it.
-- After merging `main` into a branch, rerun nothing locally if only docs conflicted: CI
-  checks the merge. If code conflicted, run the tests of the files involved.
+- Don't run a whole suite twice for one change: CI runs every pytest job and `tests/e2e/` on each push and is the
+  gate for them. `tests/browser/` (a running stack) isn't in CI; a pull request runs only its steps for what it
+  touches, because a full run is heavy enough that several at once exhaust the host.
 - Browser tests: select within one form (`form[action$="/readings"] input[name=date]`), not
   `.car input[name=date]`, because a card holds several forms. Clean up what a test adds in a
   `finally`, and make the clean-up sweep what an aborted earlier run left. Grafana only draws panels in

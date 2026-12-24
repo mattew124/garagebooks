@@ -51,8 +51,10 @@ sample-invoices: ## Write made-up invoice PDFs into the stack's invoice folder
 
 # ---- releasing ----------------------------------------------------------------------------------
 
-.PHONY: changelog
-changelog: ## Build a release's CHANGELOG.md entry from changelog.d/; VERSION=X.Y.Z-rcN
+.PHONY: release-prep changelog
+release-prep: ## On a new branch from main: the changelog entry and fresh docs screenshots for a release; VERSION=X.Y.Z-rcN
+	scripts/release_prep.sh $(VERSION)
+changelog: ## Only the CHANGELOG.md entry, from changelog.d/ (release-prep runs it); VERSION=X.Y.Z-rcN
 	.venv/bin/python scripts/changelog.py $(VERSION)
 
 # ---- browser tests and OneDrive -----------------------------------------------------------------
@@ -88,9 +90,9 @@ demo-screenshots: ## Take the documentation screenshots (demo stack only, never 
 # ---- housekeeping across stacks -----------------------------------------------------------------
 
 .PHONY: ship
-ship: ## Merge a pull request: PR=<number>. Squash-merges once required checks pass, then deploys to the main dev stack in the background (log ~/.cache/garagebooks/ship.log)
-	@test -n "$(PR)" || { echo "usage: make ship PR=<number>"; exit 2; }
-	scripts/ship.sh $(PR)
+ship: ## Squash-merge: PR=<number>, or PRS="<number> <number>" in that order (checked together first). Then deploys once to the main dev stack in the background (log ~/.cache/garagebooks/ship.log)
+	@test -n "$(PR)$(PRS)" || { echo 'usage: make ship PR=<number>, or PRS="<number> <number>"'; exit 2; }
+	scripts/ship.sh $(PR) $(PRS)
 
 .PHONY: prune auto-prune auto-prune-on auto-prune-off
 prune: ## Destroy stacks of merged branches and removed checkouts; DRY_RUN=1 only lists them

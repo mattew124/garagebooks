@@ -28,7 +28,8 @@ Rules of thumb:
    `documentation`, `dependencies`, `internal`, or `breaking`): the labels are the groups in the release
    notes. Each pull request adds a file to `changelog.d/` ([its README](changelog.d/README.md)), with a `breaking`
    one for anything that breaks or needs action on upgrade.
-   Before tagging, run `make changelog VERSION=X.Y.Z-rcN` in its own pull request, and open the entry it writes
+   Before tagging, make a branch from `origin/main` and run `make release-prep VERSION=X.Y.Z-rcN`. It writes the changelog
+   entry and fetches fresh docs screenshots for that one pull request. Look at the pictures that changed, and open the entry
    with a short paragraph saying what the release means for an installer and why it is worth having,
    then a **To upgrade** line. That paragraph is the first thing people read in the release notes.
    First run the *Docs sync* workflow (`gh workflow run docs-sync.yml`) and merge what it opens, so the release's
@@ -99,5 +100,6 @@ To fix a release's notes afterwards, edit the changelog entry on `main` and run
 No Makefile. The `Dockerfile` in the repository root is the whole recipe, and
 `.github/workflows/release.yml` runs on any `v*` tag: tests first (`ci.yml`), then
 `docker/build-push-action` pushes to ghcr.io using the workflow's own `GITHUB_TOKEN`
-(no stored secrets), and passes the tag as the `VERSION` build argument, which the image keeps in
-`APP_VERSION` (shown in the app's footer). Pushes to `main` and pull requests run only the tests.
+(no stored secrets), attaches the bills of materials (`sbom.yml`), and passes the tag as the `VERSION` build argument, which the image keeps in
+`APP_VERSION` (shown in the app's footer). What runs at every other stage is in
+[docs/workflow.md](docs/workflow.md).

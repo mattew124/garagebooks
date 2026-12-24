@@ -243,3 +243,43 @@ def test_a_station_openstreetmap_gives_no_suburb_is_found_near_the_suburb():
     assert boxed and boxed[0]["q"] == ["Ampol"] and boxed[0]["bounded"] == ["1"]
     west, north, east, south = (float(x) for x in boxed[0]["viewbox"][0].split(","))
     assert west < 150.69 < east and south < -30.19 < north            # a box around the suburb's point
+
+
+def _equivalents_fetch(stations):
+    """OpenStreetMap as it names things: a text search for the vendor's name finds nothing, a search of the box for
+    "fuel" lists `stations`."""
+    seen = []
+
+    def fetch(url, headers):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        seen.append(params)
+        if "viewbox" in params and params["q"] == ["fuel"]:
+            return json.dumps(stations).encode()
+        if params["q"][0] == "Exampleton, QLD 4000":
+            return json.dumps([{"lat": "-30.19", "lon": "150.69", "address": {}}]).encode()
+        return b"[]"
+    return fetch, seen
+
+
+def _fuel_named(name, road="Sample Creek Road", lat="-30.2", lon="150.7"):
+    return {"lat": lat, "lon": lon, "category": "amenity", "type": "fuel", "name": name, "address": {"road": road}}
+
+
+def test_a_station_still_named_for_its_old_brand_on_the_map_is_found_by_an_equivalent_name():
+    """EG Australia became Ampol at that site: OpenStreetMap still says EG Australia, so the vendor's old names count."""
+    fetch, seen = _equivalents_fetch([_fuel_named("Shell", lat="-30.1", lon="150.6"), _fuel_named("EG Australia")])
+    got = geocode.Lookup("dev", fetch=fetch, pause=0).find_place(
+        "12 Sample Creek Road, Exampleton, QLD 4000", station=["Ampol", "EG Australia", "Caltex"])
+    assert got == (Decimal("-30.200000"), Decimal("150.700000"))          # not the Shell next to it, nearer the suburb
+    assert [p["q"] for p in seen if "viewbox" in p and p["q"] == ["fuel"]]
+
+
+@pytest.mark.parametrize("stations, why", [
+    ([_fuel_named("Shell")], "a station of another brand"),
+    ([_fuel_named("EG Australia", road="Other Street")], "an equivalent name on another street"),
+])
+def test_an_equivalent_name_only_counts_for_a_station_that_is_one(stations, why):
+    fetch, _ = _equivalents_fetch(stations)
+    got = geocode.Lookup("dev", fetch=fetch, pause=0).find_place(
+        "12 Sample Creek Road, Exampleton, QLD 4000", station=["Ampol", "EG Australia"])
+    assert got is None, why

@@ -11,7 +11,9 @@ category, vendor, amount and odometer, and shows them in a table to check, corre
 file already linked to an expense never appears again. Tick **Skip** on files that never need
 importing (a brochure, say) and they stop being offered; **Offer them again** at the foot of the page
 brings them back. When you press Import with some files left unticked, the page asks whether to
-skip those too; choose Cancel to leave them for next time.
+skip those too; choose Cancel to leave them for next time. **Tick all** and **Untick all** above the table do that
+for every row's Import box, or for every row's Skip box (Tick all for Import leaves rows set to Skip alone; ticking Skip
+unticks that row's Import).
 
 On a phone the table of this page, and of the [aCar import](#importing-from-acar), is shown as one card for each cost,
 whichever of **Rows** or **Tiles** you chose for the expense list.
@@ -76,7 +78,10 @@ A PDF that is an associate lease form (it states its lease start and end dates o
 or a lease agreement isn't an invoice, so the import doesn't offer it as an expense. Its row says what it is.
 If the car has a lease starting on the date the form states, the row is ticked to **keep the file with that
 lease** as its lease form (an agreement goes to the car's lease when it has just one); the lease page then links
-to it. If there is no such lease yet, the row offers **Add a lease from this**, which opens the Add a lease page
+to it. If there is no such lease yet, the row is ticked to **make the lease from the form** (from the dates, payment,
+FBT base value, kilometres and budgets it states, as the Add a lease page reads them) and keep the form with it; the lease
+page opens afterwards so you can check the figures. When the form doesn't state enough to make a lease (no payment, say) or its dates overlap another
+lease of the car, the row says why and offers **Add a lease from this**, which opens the Add a lease page
 where you choose the file to fill in the boxes. A lease that already has that document isn't offered it again.
 Such a file is never renamed or moved: its row has no rename option. For an invoice, the **Rename** box
 starts unticked, so nothing is renamed unless you tick it.
@@ -141,7 +146,7 @@ to the provider).
 An expense in the **Service** category records what the service covered: tick the items (fuel filter, oil filter,
 engine oil, tyre rotation, windscreen washer fluid, windscreen wipers, brakes, brake fluid, timing belt, air filter,
 coolant, cabin air filter) on its import row, or on the Add and Edit form. On an import row, the items whose names
-appear in the PDF (whole words, any case) are ticked for you. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date when it isn't the invoice date, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
+appear in the PDF (whole words, any case) are ticked for you, but only those that suit the car: a car that doesn't have an engine gets the *Cabin air filter* where the PDF says just "air filter", for you to change if it was another kind. A row with items ticked and no category read is given Service. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date when it isn't the invoice date, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
 dropped if you change the category. The Service category is in the maintenance lease budget pool to begin with.
 
 The list is yours: **Categories → Service items** adds, renames and deletes items (a small **×** on its row deletes one; deleting one takes it off the
@@ -387,6 +392,29 @@ Tolls already imported without these are given them if you import the file again
 already have is flagged as a [possible duplicate](#possible-duplicates) and left unticked, and one that is saved
 exactly as it is (same car, category, time and amount) is skipped. One import takes up to 1,000 rows: download a
 shorter period from Linkt for more.
+
+## Checking a bank statement
+
+<!-- screenshot: statement-check - The bank statement check: payments not recorded, those already recorded and their cars -->
+
+**Settings → Bank statement check** takes a CSV of bank or card transactions and shows which expense, and which car,
+each payment is. Each line needs a date (day first), a description and an amount; files with or without a heading row,
+with debit and credit columns or a running balance, are read. The file isn't kept.
+
+- A payment matches an expense of **exactly the same amount dated within three days** of it, since a card payment
+  reaches the account after it is made. Each expense matches one payment at most.
+- **Fuel payments with no expense** (the bank calls it fuel, or the description names a fuel retailer) are listed to
+  add. The car is the one with an engine you owned on that day, or where there is more than one, the one with a fill-up
+  nearest the date: check it. A retailer's old name becomes its current one ([vendor names](#the-vendor)), and a suburb
+  in brackets becomes the location.
+- A row is left unticked, with the fill-up beside it, when it might be one you have: the same amount up to two weeks
+  away, within $1 on nearly the same day, or any fill-up within three days that no other payment matched (what is left
+  to pay after a gift card looks like a fill-up of its own).
+- Gift card purchases, charging, money in and other spending are listed but not offered.
+
+Nothing is saved until you press **Add ticked**. An added fill-up has the bank's date, no litres and no odometer: edit
+it to add them. Because its litres aren't known, the car's next fill-up with litres is marked as following a missed one,
+so fuel economy isn't worked out across the gap (untick it on that expense if you then enter the litres).
 
 ## Estimated odometer
 

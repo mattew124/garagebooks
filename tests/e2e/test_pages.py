@@ -12,6 +12,7 @@ PAGES = [
     ("/categories", "Initial purchase"),
     ("/cars", "Demo Hatchback"),
     ("/import/linkt", "Linkt history CSV file"),
+    ("/import/statement", "Statement CSV file"),
     ("/reminders", "Renew registration"),
     ("/history", "Demo Model 3"),
     ("/learned", "learned"),

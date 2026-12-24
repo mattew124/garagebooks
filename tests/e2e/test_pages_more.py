@@ -354,6 +354,38 @@ def test_lease_associate(phone, live_server, admin):
         remove_cars(admin)
 
 
+def test_associate_lease_setup_fee_and_tax_return_depreciation(phone, live_server, admin):
+    """An associate lease with a setup fee: the FBT year report lists it, and the depreciation from the tax return
+    replaces the calculated one (and a blank amount puts the calculation back)."""
+    page = phone
+    try:
+        open_add_lease(page, add_car(page, live_server))
+        page.locator("#f-associate_lease").check()
+        fill_basic_lease(page, "2025-08-15", 36)
+        page.locator("#f-depreciation_value").fill("40000")
+        page.locator("#f-setup_fee").fill("350")
+        page.get_by_role("button", name="Add lease").click()
+        page.wait_for_url(re.compile(r"msg=lease_added"))
+        page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
+        page.goto(re.sub(r"\?.*", "", page.url) + "?year=2026")
+        row = page.locator("#fbt-associate tr[data-income-year='2025']")
+        expect(row).to_contain_text("$350.00")                                     # the setup fee, in the year it was paid
+        page.locator("#fbt-associate summary").click()
+        form = page.locator("#fbt-associate form[data-depreciation-year='2025']")
+        form.locator("input[name=amount]").fill("1234.50")
+        form.get_by_role("button", name="Save").click()
+        page.wait_for_url(re.compile(r"msg=depreciation_saved"))
+        expect(page.locator("#fbt-associate tr[data-income-year='2025']")).to_contain_text("$1,234.50")
+        expect(page.locator("#fbt-associate tr[data-income-year='2025']")).to_contain_text("tax return")
+        page.locator("#fbt-associate summary").click()
+        page.locator("#fbt-associate form[data-depreciation-year='2025'] input[name=amount]").fill("")
+        page.locator("#fbt-associate form[data-depreciation-year='2025']").get_by_role("button", name="Save").click()
+        page.wait_for_url(re.compile(r"msg=depreciation_saved"))
+        expect(page.locator("#fbt-associate tr[data-income-year='2025']")).not_to_contain_text("tax return")
+    finally:
+        remove_cars(admin)
+
+
 def test_lease_form_import(invoice_folder, phone, live_server, admin):  # noqa: F811 - the fixture, asked for first
     """A lease form PDF chosen on the Add a lease page fills the boxes; with an invoice folder, the form and
     an agreement are kept and linked on the lease page."""
@@ -546,29 +578,20 @@ def test_cost_after_tax(phone, live_server, admin):
         add_report_lease(page, today, [lambda: page.locator("#f-charging_reimbursed").check()])   # the car is battery electric
         page.goto(live_server + "/new")
         page.select_option("select[name=car_id]", label=NAME)
-        expect(page.locator("#paid-from-field")).to_be_visible()               # the car has a lease
+        expect(page.locator("#paid-from-field")).to_have_count(0)              # every expense in a lease is packaged: no choice
         page.select_option("select[name=category_id]", label="Insurance")
         page.fill("input[name=amount]", "1100.00")
         page.fill("input[name=vendor]", NAME)
         page.click("button[type=submit].button")
         page.wait_for_url(re.compile(r"msg=saved"))
         row = page.locator("tr", has_text=NAME)
-        expect(row.locator("small.after-tax")).to_contain_text("$700.00 after tax")
+        expect(row.locator("small.after-tax")).to_contain_text("$680.00 after tax")
         expect(page.locator("#after-tax-total")).to_contain_text("after tax")
-        row.get_by_role("link", name="Edit").click()                           # paid personally: no after-tax figure
-        page.select_option("select[name=packaged]", "personal")
-        page.click("button[type=submit].button")
-        page.wait_for_url(re.compile(r"msg=updated"))
-        expect(page.locator("tr", has_text=NAME).locator("small.after-tax")).to_have_count(0)
-        page.locator("tr", has_text=NAME).get_by_role("link", name="Edit").click()
-        page.select_option("select[name=packaged]", "auto")
-        page.click("button[type=submit].button")
-        page.wait_for_url(re.compile(r"msg=updated"))
         page.goto(live_server + "/cars")
         page.locator(".car", has_text=NAME).get_by_role("link", name="Lease").click()
         page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
         after = page.locator("#fbt-after-tax")
-        expect(after.locator("#fbt-after-tax-running")).to_contain_text("$700.00")
+        expect(after.locator("#fbt-after-tax-running")).to_contain_text("$680.00")
         expect(after.locator("#fbt-reimbursement")).to_contain_text("Not known")     # no odometer: never counted as nothing
         expect(after.locator("#fbt-after-tax-total")).to_contain_text("unavailable")
         no_sideways_scroll(page)
@@ -663,7 +686,7 @@ def test_acar_import_preview(phone, live_server, admin):
     under, above = cell.locator("[data-service-fields]").bounding_box(), cell.locator("select[name^=category_id_]").bounding_box()
     assert under["y"] >= above["y"] + above["height"] and above["height"] < 60, (above, under)
     assert page.evaluate("""[...document.querySelectorAll('.service-items label[hidden]')]
-        .every((label) => label.offsetParent === null)""")
+        .every((label) => label.offsetParent === null && label.parentElement.offsetParent === null)""")  # no empty gap left
 
     # A category made from a row's own list: saved, chosen on that row and offered on the others, nothing lost.
     # The two requests are answered here, so this test makes no real category.

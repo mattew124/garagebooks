@@ -36,7 +36,7 @@ settings.register_profile("ci", max_examples=200, deadline=None, print_blob=True
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 ROOT =Path(__file__).resolve().parent.parent
-IMAGE = os.environ.get("TEST_PG_IMAGE", "postgres:18-trixie")
+IMAGE = os.environ.get("TEST_PG_IMAGE", f"postgres:{compat.POSTGRES_NEWEST}-trixie")
 
 TESLAMATE = os.environ.get("TEST_TESLAMATE", "1").strip() != "0"
 TESLAMATE_IMAGE = os.environ.get("TEST_TESLAMATE_IMAGE") or f"teslamate/teslamate:{compat.TESTED_TESLAMATE}"
@@ -194,7 +194,7 @@ def admin(pg):
             "TRUNCATE garagebooks.expense, garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
             " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip, garagebooks.import_read, garagebooks.file_hash, garagebooks.linkt_vehicle,"
             " garagebooks.odometer_reading, garagebooks.map_download, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync, garagebooks.mail_folder, garagebooks.mail_folder_sync,"
-            " garagebooks.invoice_watch, garagebooks.found_invoice, garagebooks.notification, garagebooks.claims_session RESTART IDENTITY CASCADE",
+            " garagebooks.invoice_watch, garagebooks.found_invoice, garagebooks.notification, garagebooks.claims_session, garagebooks.provider_deduction RESTART IDENTITY CASCADE",
         ]
         if TESLAMATE:
             # CASCADE: real TeslaMate tables (drives...) reference them
