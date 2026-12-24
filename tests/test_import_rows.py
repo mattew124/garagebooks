@@ -17,7 +17,11 @@ BROCHURE = "Our new range\nCome and see the showroom\n"
 TAX = "TAX INVOICE\nExample Tyres Pty Ltd\nInvoice Date: 24/10/2026\n"
 POLICY = ("Period of insurance: from 24/10/2026 to 24/10/2027\nPolicy change: change of address\n"
           "Example Insurer Limited\nTotal   $20.00\n")
-TEXT = {b"%PDF-brochure": BROCHURE, b"%PDF-tax": TAX, b"%PDF-policy": POLICY}
+GARAGE = TAX.replace("Tyres", "Garage")
+ENGINE_FILTER = GARAGE + "Air filter replaced\nTotal   $80.00\n"
+CABIN_FILTER = GARAGE + "Cabin air filter replaced\nTotal   $80.00\n"
+TEXT = {b"%PDF-brochure": BROCHURE, b"%PDF-tax": TAX, b"%PDF-policy": POLICY,
+        b"%PDF-engine": ENGINE_FILTER, b"%PDF-cabin": CABIN_FILTER}
 
 
 @pytest.fixture()
@@ -26,6 +30,8 @@ def stocked(client, root, monkeypatch):  # noqa: F811
     (car / "brochure.pdf").write_bytes(b"%PDF-brochure")
     (car / "tax.pdf").write_bytes(b"%PDF-tax")
     (car / "policy.pdf").write_bytes(b"%PDF-policy")
+    (car / "engine.pdf").write_bytes(b"%PDF-engine")
+    (car / "cabin.pdf").write_bytes(b"%PDF-cabin")
     monkeypatch.setattr(invoices, "extract_text", lambda pdf: TEXT[pdf])
     choose(client)
     return client
@@ -58,6 +64,23 @@ def test_the_period_is_shown_only_for_a_category_that_has_one(stocked, admin):
     row = read(stocked, "policy.pdf")
     assert f'<option value="{category_id(admin, "Insurance")}" data-period="1"' in row
     assert f'<option value="{category_id(admin, "Tyres")}" data-period="0"' in row
+
+
+def ticked_items(row):
+    """The names of the service items the row has ticked."""
+    return re.findall(r'value="\d+" checked> <small>([^<]+)</small>', row)
+
+
+def test_an_engine_only_service_item_becomes_the_matching_one_that_suits_an_electric_car(stocked, admin):
+    """The invoice says "air filter": an electric car has no engine one, so the cabin air filter is ticked for the
+    owner to change if it was another kind."""
+    assert ticked_items(read(stocked, "engine.pdf")) == ["Cabin air filter"]
+
+
+def test_a_service_item_that_suits_the_car_is_ticked_and_the_category_is_service(stocked, admin):
+    row = read(stocked, "cabin.pdf")
+    assert ticked_items(row) == ["Cabin air filter"]
+    assert re.search(r'<option value="\d+"[^>]*data-service="1"[^>]*selected', row)
 
 
 def confirm(client, admin, **over):

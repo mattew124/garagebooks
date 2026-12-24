@@ -577,6 +577,8 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 /* Whatever a page hides stays hidden: the label styles above would otherwise show it again (a service item
    that doesn't suit the car, say). */
 .service-items [hidden], .import-table [hidden] { display: none !important; }
+/* A service item that doesn't suit the car hides its whole wrapper, or the empty box still takes a gap. */
+.service-item:has(> label[hidden]) { display: none !important; }
 .import-table .row-extras .service-items label.inline { display: inline-flex; align-items: center; gap: .25rem; margin: 0 .6rem .15rem 0; }
 .import-table .service-items input[type=checkbox] { width: auto; }
 

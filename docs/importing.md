@@ -146,7 +146,7 @@ to the provider).
 An expense in the **Service** category records what the service covered: tick the items (fuel filter, oil filter,
 engine oil, tyre rotation, windscreen washer fluid, windscreen wipers, brakes, brake fluid, timing belt, air filter,
 coolant, cabin air filter) on its import row, or on the Add and Edit form. On an import row, the items whose names
-appear in the PDF (whole words, any case) are ticked for you. The items only show while the category is Service, and are
+appear in the PDF (whole words, any case) are ticked for you, but only those that suit the car: a car that doesn't have an engine gets the *Cabin air filter* where the PDF says just "air filter", for you to change if it was another kind. A row with items ticked and no category read is given Service. The items only show while the category is Service, and are
 dropped if you change the category. The Service category is in the maintenance lease budget pool to begin with.
 
 The list is yours: **Categories → Service items** adds, renames and deletes items (a small **×** on its row deletes one; deleting one takes it off the
