@@ -1,0 +1,883 @@
+{
+  "comment": "Reviewed declarations of cryptography that no scanner sees. Every entry names the source it refers to: the check fails when that source changes. See tools/cbom/README.md.",
+  "assets": [
+    {
+      "id": "stored-secret-aead",
+      "name": "AES-256-GCM",
+      "primitive": "ae",
+      "bits": 256,
+      "mode": "gcm",
+      "functions": [
+        "encrypt",
+        "decrypt"
+      ],
+      "purpose": "Encrypts the sign-ins and keys the app saves in its database (OneDrive, mailbox, Tesla, AI key, ntfy token, claims session). Random 96-bit nonce per value, 128-bit tag, fixed associated data.",
+      "use": "at-rest",
+      "uses": [
+        "stored-secret-kdf",
+        "random-source"
+      ],
+      "sources": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "contains": "AESGCM(HKDF(",
+          "covers": [
+            "cryptography"
+          ]
+        }
+      ],
+      "refines": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "name": "AES-GCM"
+        }
+      ]
+    },
+    {
+      "id": "stored-secret-kdf",
+      "name": "HKDF",
+      "primitive": "kdf",
+      "bits": 256,
+      "functions": [
+        "keyderive"
+      ],
+      "purpose": "Derives the AES key from the operator's 256-bit GARAGEBOOKS_ENCRYPTION_KEY with HKDF-SHA-384 (fixed salt and context string), so the supplied key is never used directly.",
+      "use": "at-rest",
+      "uses": [
+        "stored-secret-key"
+      ],
+      "sources": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "contains": "HKDF(algorithm=hashes.SHA384(), length=32"
+        }
+      ],
+      "refines": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "name": "HKDF"
+        }
+      ]
+    },
+    {
+      "id": "legacy-fernet",
+      "name": "AES-128-CBC",
+      "primitive": "block-cipher",
+      "bits": 128,
+      "mode": "cbc",
+      "padding": "pkcs7",
+      "functions": [
+        "decrypt"
+      ],
+      "purpose": "Fernet (AES-128-CBC with HMAC-SHA-256): read only, to open values saved before 0.8. On start every such value is saved again as AES-256-GCM, so none remains.",
+      "use": "at-rest",
+      "properties": {
+        "status": "legacy-read-only"
+      },
+      "uses": [
+        "legacy-fernet-mac"
+      ],
+      "sources": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "contains": "Fernet(base64.urlsafe_b64encode(raw))"
+        }
+      ],
+      "refines": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "name": "AES-128-CBC"
+        }
+      ]
+    },
+    {
+      "id": "legacy-fernet-mac",
+      "name": "HMAC-SHA-256",
+      "primitive": "mac",
+      "bits": 256,
+      "functions": [
+        "verify"
+      ],
+      "purpose": "Fernet's authentication of its ciphertext, checked before the legacy value is decrypted.",
+      "use": "at-rest",
+      "properties": {
+        "status": "legacy-read-only"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "contains": "self._legacy.decrypt(token)"
+        }
+      ]
+    },
+    {
+      "id": "stored-secret-key",
+      "name": "GARAGEBOOKS_ENCRYPTION_KEY",
+      "assetType": "related-crypto-material",
+      "material": "secret-key",
+      "bits": 256,
+      "purpose": "The operator's key for saved secrets: 32 random bytes, URL-safe base64, supplied in the environment. The app refuses any other length. Rotating it makes saved values unreadable.",
+      "use": "at-rest",
+      "sources": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "contains": "if len(raw) != 32"
+        }
+      ]
+    },
+    {
+      "id": "connector-token-es384",
+      "name": "ECDSA-P-384",
+      "primitive": "signature",
+      "curve": "secp384r1",
+      "bits": 384,
+      "functions": [
+        "sign"
+      ],
+      "purpose": "Signs a one-minute JSON Web Token (ES384, ECDSA with SHA-384) on every request to the claims connector. The key is read from a PEM file at each request.",
+      "use": "in-transit",
+      "uses": [
+        "random-source"
+      ],
+      "sources": [
+        {
+          "file": "garagebooks/claims.py",
+          "contains": "algorithm = \"ES384\"",
+          "covers": [
+            "jwt",
+            "secrets",
+            "cryptography"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "connector-token-eddsa",
+      "name": "Ed25519",
+      "primitive": "signature",
+      "curve": "ed25519",
+      "bits": 255,
+      "functions": [
+        "sign"
+      ],
+      "purpose": "Accepted only while an installation rotates keys: the app logs a warning to replace it with a P-384 key.",
+      "use": "in-transit",
+      "properties": {
+        "status": "legacy-accepted"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/claims.py",
+          "contains": "algorithm = \"EdDSA\""
+        }
+      ]
+    },
+    {
+      "id": "connector-signing-key",
+      "name": "Claims connector signing key",
+      "assetType": "related-crypto-material",
+      "material": "private-key",
+      "bits": 384,
+      "purpose": "An unencrypted P-384 (or Ed25519) private key in a PEM file the installer mounts; the app refuses any other kind.",
+      "use": "in-transit",
+      "sources": [
+        {
+          "file": "garagebooks/claims.py",
+          "contains": "serialization.load_pem_private_key(pem, password=None)"
+        }
+      ]
+    },
+    {
+      "id": "connector-shared-token",
+      "name": "Claims connector shared token",
+      "assetType": "related-crypto-material",
+      "material": "token",
+      "purpose": "Deprecated bearer token sent in place of a signed one when no key file is set; the app logs a warning.",
+      "use": "in-transit",
+      "properties": {
+        "status": "deprecated"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/claims.py",
+          "contains": "(deprecated) it sends the shared `token`"
+        }
+      ]
+    },
+    {
+      "id": "random-source",
+      "name": "Operating-system CSPRNG",
+      "primitive": "drbg",
+      "functions": [
+        "generate"
+      ],
+      "purpose": "os.urandom and the secrets module: AES-GCM nonces, OAuth state and PKCE verifiers, token ids (jti), the accept-link token, temporary file names. No use of the random module (the tripwire fails if one appears).",
+      "properties": {
+        "rng": "csprng"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/secretbox.py",
+          "contains": "os.urandom(NONCE_BYTES)",
+          "covers": [
+            "os.urandom"
+          ]
+        },
+        {
+          "file": "garagebooks/onedrive.py",
+          "contains": "secrets.token_urlsafe(64)",
+          "covers": [
+            "secrets"
+          ]
+        },
+        {
+          "file": "garagebooks/tesla.py",
+          "contains": "secrets.token_urlsafe(32)",
+          "covers": [
+            "secrets"
+          ]
+        },
+        {
+          "file": "garagebooks/claims.py",
+          "contains": "secrets.token_urlsafe(16)"
+        },
+        {
+          "file": "garagebooks/invoicewatch.py",
+          "contains": "secrets.token_urlsafe(24)",
+          "covers": [
+            "secrets"
+          ]
+        },
+        {
+          "file": "garagebooks/storage.py",
+          "contains": "secrets.token_hex(8)",
+          "covers": [
+            "secrets"
+          ]
+        },
+        {
+          "file": "garagebooks/drivestore.py",
+          "contains": "uuid.uuid4()",
+          "covers": [
+            "uuid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constant-time-compare",
+      "name": "Constant-time comparison",
+      "primitive": "other",
+      "functions": [
+        "verify"
+      ],
+      "purpose": "hmac.compare_digest for the OAuth state (against the cookie and the saved value) and for the accept-link token.",
+      "sources": [
+        {
+          "file": "garagebooks/noticeaccept.py",
+          "contains": "hmac.compare_digest",
+          "covers": [
+            "hmac"
+          ]
+        },
+        {
+          "file": "garagebooks/routes/new_invoices.py",
+          "contains": "hmac.compare_digest",
+          "covers": [
+            "hmac"
+          ]
+        },
+        {
+          "file": "garagebooks/routes/tesla_routes.py",
+          "contains": "hmac.compare_digest",
+          "covers": [
+            "hmac"
+          ]
+        },
+        {
+          "file": "garagebooks/routes/onedrive_routes.py",
+          "contains": "hmac.compare_digest",
+          "covers": [
+            "hmac"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "oauth-state-cookie",
+      "name": "OAuth state cookie",
+      "assetType": "related-crypto-material",
+      "material": "token",
+      "bits": 256,
+      "purpose": "Binds a sign-in to the browser that started it: 256 random bits, HttpOnly, SameSite=Lax, Secure when the request arrived over HTTPS, lives minutes. The app has no session cookie and no login of its own.",
+      "use": "in-transit",
+      "properties": {
+        "cookie-flags": "HttpOnly; SameSite=Lax; Secure on HTTPS"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/routes/onedrive_routes.py",
+          "contains": "set_cookie(STATE_COOKIE"
+        },
+        {
+          "file": "garagebooks/routes/tesla_routes.py",
+          "contains": "resp.set_cookie(COOKIE"
+        }
+      ]
+    },
+    {
+      "id": "tls-microsoft",
+      "name": "TLS client: Microsoft sign-in and Graph",
+      "purpose": "OneDrive and Outlook: OAuth with PKCE (S256), then Graph API calls.",
+      "sources": [
+        {
+          "file": "garagebooks/onedrive.py",
+          "contains": "login.microsoftonline.com",
+          "covers": [
+            "urllib.request",
+            "http.client"
+          ]
+        },
+        {
+          "file": "garagebooks/onedrive.py",
+          "contains": "graph.microsoft.com"
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-tesla",
+      "name": "TLS client: Tesla Fleet API",
+      "purpose": "Charging history and invoices (OAuth).",
+      "sources": [
+        {
+          "file": "garagebooks/tesla.py",
+          "contains": "fleet-auth.prd.vn.cloud.tesla.com",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-gemini",
+      "name": "TLS client: Gemini API",
+      "purpose": "Reading an invoice with the owner's AI key (sent as a header).",
+      "sources": [
+        {
+          "file": "garagebooks/llm.py",
+          "contains": "generativelanguage.googleapis.com",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-nominatim",
+      "name": "TLS client: OpenStreetMap Nominatim",
+      "purpose": "Place lookups.",
+      "sources": [
+        {
+          "file": "garagebooks/geocode.py",
+          "contains": "nominatim.openstreetmap.org",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-ato",
+      "name": "TLS client: Australian Taxation Office",
+      "purpose": "Reads published rates; refuses any other host.",
+      "sources": [
+        {
+          "file": "garagebooks/ato.py",
+          "contains": "www.ato.gov.au",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-github",
+      "name": "TLS client: GitHub releases",
+      "purpose": "Checks for a newer release.",
+      "sources": [
+        {
+          "file": "garagebooks/updates.py",
+          "contains": "api.github.com",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-icon-cdn",
+      "name": "TLS client: icon CDN",
+      "purpose": "Downloads icons; https only.",
+      "sources": [
+        {
+          "file": "garagebooks/icons.py",
+          "contains": "cdn.jsdelivr.net",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-map-portal",
+      "name": "TLS client: car map-update portal",
+      "purpose": "Looks up and downloads map updates; an https address of the vendor's hosts only.",
+      "sources": [
+        {
+          "file": "garagebooks/mapupdates.py",
+          "contains": "updateportal.skoda-auto.com",
+          "covers": [
+            "urllib.request"
+          ]
+        },
+        {
+          "file": "garagebooks/mapdownload.py",
+          "contains": "skoda-auto",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "connector-transport",
+      "name": "Claims connector client transport",
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "use": "in-transit",
+      "uses": [
+        "python-tls-defaults",
+        "connector-token-es384"
+      ],
+      "purpose": "The connector's address is the installer's: http:// or https://. Over http:// the signed token, the sign-in codes and the saved provider session cross the network unencrypted, so it belongs on a trusted private network (see the claims connector docs).",
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "plaintext-possible"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/claims.py",
+          "contains": "must be an http:// or https:// address",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "notify-transport",
+      "name": "Notification (ntfy) client transport",
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "use": "in-transit",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "purpose": "The notification server's address is the installer's: http:// or https://, with an optional token or login sent in a header.",
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "plaintext-possible"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/notify.py",
+          "contains": "urllib.request.Request(",
+          "covers": [
+            "urllib.request",
+            "http.client"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "database-transport",
+      "name": "PostgreSQL client transport (libpq)",
+      "assetType": "protocol",
+      "protocol": "other",
+      "use": "in-transit",
+      "purpose": "The app connects with libpq's default sslmode (prefer): TLS if the server offers it, plain otherwise, and without checking the server's certificate. The installer's DATABASE_URL can set sslmode=verify-full. Intended for the private network the database shares with the app.",
+      "properties": {
+        "sslmode-default": "prefer",
+        "tls-verify": "false",
+        "transport": "plaintext-possible"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/db.py",
+          "contains": "psycopg.connect(dsn()",
+          "covers": [
+            "psycopg.connect"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "python-tls-defaults",
+      "name": "Python default TLS client context",
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "use": "in-transit",
+      "purpose": "Every outbound https call uses the interpreter's default context: certificate and host name checked, TLS 1.2 or later, the system CA store, the interpreter's OpenSSL cipher defaults. No code builds its own SSL context (the tripwire fails if one appears).",
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls",
+        "provided-by-image": "true"
+      },
+      "provided_by": "image",
+      "sources": [
+        {
+          "file": "Dockerfile",
+          "contains": "FROM python:"
+        }
+      ]
+    },
+    {
+      "id": "proxy-tls-termination",
+      "name": "TLS to browsers, terminated by the reverse proxy",
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "use": "in-transit",
+      "purpose": "The app speaks plain HTTP on port 8080 and relies on the reverse proxy in front of it for TLS and for sign-in (it has no login of its own). The proxy's TLS versions, ciphers and certificate are the operator's; they are outside this repository.",
+      "properties": {
+        "transport": "plaintext-possible",
+        "terminated-by": "reverse-proxy"
+      },
+      "provided_by": "platform",
+      "sources": [
+        {
+          "file": "Dockerfile",
+          "contains": "EXPOSE 8080"
+        },
+        {
+          "file": "docker-compose.traefik.yml",
+          "contains": "tls=true"
+        }
+      ]
+    },
+    {
+      "id": "pdfjs-rc4",
+      "name": "RC4",
+      "primitive": "stream-cipher",
+      "bits": 128,
+      "mode": null,
+      "functions": [
+        "decrypt"
+      ],
+      "purpose": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it.",
+      "use": "at-rest",
+      "provided_by": "dependency",
+      "properties": {
+        "role": "decrypt-legacy-pdf-only"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+          "contains": "class ARCFourCipher"
+        }
+      ]
+    },
+    {
+      "id": "pdfjs-md5",
+      "name": "MD5",
+      "primitive": "hash",
+      "bits": null,
+      "mode": null,
+      "functions": [
+        "digest"
+      ],
+      "purpose": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it.",
+      "use": "at-rest",
+      "provided_by": "dependency",
+      "properties": {
+        "role": "decrypt-legacy-pdf-only"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+          "contains": "calculateMD5"
+        }
+      ]
+    },
+    {
+      "id": "pdfjs-aes128",
+      "name": "AES-128-CBC",
+      "primitive": "block-cipher",
+      "bits": 128,
+      "mode": "cbc",
+      "functions": [
+        "decrypt"
+      ],
+      "purpose": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it.",
+      "use": "at-rest",
+      "provided_by": "dependency",
+      "properties": {
+        "role": "decrypt-legacy-pdf-only"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+          "contains": "class AES128Cipher"
+        }
+      ]
+    },
+    {
+      "id": "pdfjs-aes256",
+      "name": "AES-256-CBC",
+      "primitive": "block-cipher",
+      "bits": 256,
+      "mode": "cbc",
+      "functions": [
+        "decrypt"
+      ],
+      "purpose": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it.",
+      "use": "at-rest",
+      "provided_by": "dependency",
+      "properties": {
+        "role": "decrypt-legacy-pdf-only"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+          "contains": "class AES256Cipher"
+        }
+      ]
+    },
+    {
+      "id": "pdfjs-sha2",
+      "name": "SHA-256",
+      "primitive": "hash",
+      "bits": null,
+      "mode": null,
+      "functions": [
+        "digest"
+      ],
+      "purpose": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it.",
+      "use": "at-rest",
+      "provided_by": "dependency",
+      "properties": {
+        "role": "decrypt-legacy-pdf-only"
+      },
+      "sources": [
+        {
+          "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+          "contains": "calculateSHA256"
+        }
+      ]
+    }
+  ],
+  "annotations": [
+    {
+      "file": "garagebooks/claims.py",
+      "name": "SHA-384",
+      "contains": "hashlib.sha384(",
+      "purpose": "RFC 7638 JWK thumbprint of a P-384 key: the kid of connector tokens"
+    },
+    {
+      "file": "garagebooks/claims.py",
+      "name": "SHA-256",
+      "contains": "hashlib.sha256(",
+      "purpose": "RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
+    },
+    {
+      "file": "garagebooks/docinfo.py",
+      "name": "SHA-384",
+      "contains": "hashlib.sha384(data)",
+      "purpose": "Short identity of a PDF's bytes (not a security control)"
+    },
+    {
+      "file": "garagebooks/db.py",
+      "name": "SHA-384",
+      "contains": "hashlib.sha384(pdf)",
+      "purpose": "The hash a PDF is known by, to recognise the same file again (not a security control)"
+    },
+    {
+      "file": "garagebooks/wiring.py",
+      "name": "SHA-384",
+      "contains": "hashlib.sha384(path.read_bytes())",
+      "purpose": "Cache-busting version of a static file (not a security control)"
+    },
+    {
+      "file": "garagebooks/llm.py",
+      "name": "SHA-256",
+      "contains": "hashlib.sha256(jpeg)",
+      "purpose": "Key of the in-memory cache of answers about one photo (not a security control)"
+    },
+    {
+      "file": "garagebooks/onedrive.py",
+      "name": "SHA-256",
+      "contains": "hashlib.sha256(verifier",
+      "purpose": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
+    },
+    {
+      "file": "garagebooks/secretbox.py",
+      "name": "SHA-384",
+      "contains": "hashes.SHA384()",
+      "purpose": "The hash inside HKDF-SHA-384 that derives the AES key"
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "cryptography",
+      "crypto": "AES-GCM, HKDF, ECDSA P-384, Ed25519 and Fernet for the app; bundles its own OpenSSL",
+      "provides": [
+        "stored-secret-aead",
+        "stored-secret-kdf",
+        "legacy-fernet",
+        "connector-token-es384",
+        "connector-token-eddsa"
+      ]
+    },
+    {
+      "name": "PyJWT",
+      "crypto": "Builds and signs the connector's ES384 / EdDSA tokens (signing only; the app verifies none)",
+      "provides": [
+        "connector-token-es384",
+        "connector-token-eddsa"
+      ]
+    },
+    {
+      "name": "psycopg",
+      "crypto": "PostgreSQL client; its binary wheel bundles libpq and OpenSSL for database TLS",
+      "provides": [
+        "database-transport"
+      ]
+    },
+    {
+      "name": "Flask",
+      "reason": "no cryptography used: the app sets no secret key and uses no Flask session; itsdangerous (its dependency) is never imported"
+    },
+    {
+      "name": "gunicorn",
+      "reason": "serves plain HTTP; no TLS options are set"
+    },
+    {
+      "name": "tzdata",
+      "reason": "time-zone data"
+    },
+    {
+      "name": "Pillow",
+      "reason": "image decoding and encoding"
+    },
+    {
+      "name": "pillow-heif",
+      "reason": "HEIF image decoding"
+    },
+    {
+      "name": "img2pdf",
+      "reason": "builds PDFs from images, without encrypting them (it brings pikepdf, which can encrypt; the app never asks it to)"
+    }
+  ]
+}

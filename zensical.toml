@@ -27,6 +27,7 @@ nav = [
   { "Development and release workflow" = "workflow.md" },
   { "Roadmap" = "roadmap.md" },
   { "Leases" = "leases.md" },
+  { "Cryptographic bill of materials (CBOM)" = "cbom.md" },
   { "Claims connector" = "claims-connector.md" },
   { "Novated lease calculations" = "lease-calculations.md" },
 ]

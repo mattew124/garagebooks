@@ -1,0 +1,1750 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:fc18f1e9-ee27-5c1f-b18b-47d9c263dd9c",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "application",
+      "name": "garagebooks"
+    },
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "cbom.py",
+          "version": "1"
+        },
+        {
+          "type": "application",
+          "name": "codeql",
+          "version": "2.27.7"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "cbom:kind",
+        "value": "capability"
+      },
+      {
+        "name": "cbom:scope",
+        "value": "What this software and its dependencies can do cryptographically, from source analysis and reviewed declarations. It is not a record of what a running system negotiates."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:legacy-fernet",
+      "name": "AES-128-CBC",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128",
+          "mode": "cbc",
+          "padding": "pkcs7",
+          "cryptoFunctions": [
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 52
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared+detected"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Fernet (AES-128-CBC with HMAC-SHA-256): read only, to open values saved before 0.8. On start every such value is saved again as AES-256-GCM, so none remains."
+        },
+        {
+          "name": "cbom:status",
+          "value": "legacy-read-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:pdfjs-aes128",
+      "name": "AES-128-CBC",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "128",
+          "mode": "cbc",
+          "cryptoFunctions": [
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+            "line": 28
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "dependency"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it."
+        },
+        {
+          "name": "cbom:role",
+          "value": "decrypt-legacy-pdf-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:pdfjs-aes256",
+      "name": "AES-256-CBC",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256",
+          "mode": "cbc",
+          "cryptoFunctions": [
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+            "line": 28
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "dependency"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it."
+        },
+        {
+          "name": "cbom:role",
+          "value": "decrypt-legacy-pdf-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:stored-secret-aead",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256",
+          "mode": "gcm",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 20
+          },
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 51
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared+detected"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Encrypts the sign-ins and keys the app saves in its database (OneDrive, mailbox, Tesla, AI key, ntfy token, claims session). Random 96-bit nonce per value, 128-bit tag, fixed associated data."
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:connector-transport",
+      "name": "Claims connector client transport",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 326
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "The connector's address is the installer's: http:// or https://. Over http:// the signed token, the sign-in codes and the saved provider session cross the network unencrypted, so it belongs on a trusted private network (see the claims connector docs)."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "plaintext-possible"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:connector-shared-token",
+      "name": "Claims connector shared token",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 179
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Deprecated bearer token sent in place of a signed one when no key file is set; the app logs a warning."
+        },
+        {
+          "name": "cbom:status",
+          "value": "deprecated"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:connector-signing-key",
+      "name": "Claims connector signing key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "size": 384
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 197
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "An unencrypted P-384 (or Ed25519) private key in a PEM file the installer mounts; the app refuses any other kind."
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:constant-time-compare",
+      "name": "Constant-time comparison",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "cryptoFunctions": [
+            "verify"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/noticeaccept.py",
+            "line": 43
+          },
+          {
+            "location": "garagebooks/routes/new_invoices.py",
+            "line": 40
+          },
+          {
+            "location": "garagebooks/routes/onedrive_routes.py",
+            "line": 151
+          },
+          {
+            "location": "garagebooks/routes/tesla_routes.py",
+            "line": 180
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "hmac.compare_digest for the OAuth state (against the cookie and the saved value) and for the accept-link token."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:connector-token-es384",
+      "name": "ECDSA-P-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "384",
+          "curve": "secp384r1",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 201
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Signs a one-minute JSON Web Token (ES384, ECDSA with SHA-384) on every request to the claims connector. The key is read from a PEM file at each request."
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:connector-token-eddsa",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "255",
+          "curve": "ed25519",
+          "cryptoFunctions": [
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 203
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Accepted only while an installation rotates keys: the app logs a warning to replace it with a P-384 key."
+        },
+        {
+          "name": "cbom:status",
+          "value": "legacy-accepted"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:stored-secret-key",
+      "name": "GARAGEBOOKS_ENCRYPTION_KEY",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "secret-key",
+          "size": 256
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 48
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "The operator's key for saved secrets: 32 random bytes, URL-safe base64, supplied in the environment. The app refuses any other length. Rotating it makes saved values unreadable."
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:stored-secret-kdf",
+      "name": "HKDF",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": [
+            "keyderive"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 51
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared+detected"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Derives the AES key from the operator's 256-bit GARAGEBOOKS_ENCRYPTION_KEY with HKDF-SHA-384 (fixed salt and context string), so the supplied key is never used directly."
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:legacy-fernet-mac",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": [
+            "verify"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 60
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Fernet's authentication of its ciphertext, checked before the legacy value is decrypted."
+        },
+        {
+          "name": "cbom:status",
+          "value": "legacy-read-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:pdfjs-md5",
+      "name": "MD5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+            "line": 28
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "dependency"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it."
+        },
+        {
+          "name": "cbom:role",
+          "value": "decrypt-legacy-pdf-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:notify-transport",
+      "name": "Notification (ntfy) client transport",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/notify.py",
+            "line": 65
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "The notification server's address is the installer's: http:// or https://, with an optional token or login sent in a header."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "plaintext-possible"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:oauth-state-cookie",
+      "name": "OAuth state cookie",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "size": 256
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/routes/onedrive_routes.py",
+            "line": 134
+          },
+          {
+            "location": "garagebooks/routes/tesla_routes.py",
+            "line": 168
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:cookie-flags",
+          "value": "HttpOnly; SameSite=Lax; Secure on HTTPS"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Binds a sign-in to the browser that started it: 256 random bits, HttpOnly, SameSite=Lax, Secure when the request arrived over HTTPS, lives minutes. The app has no session cookie and no login of its own."
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:random-source",
+      "name": "Operating-system CSPRNG",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 213
+          },
+          {
+            "location": "garagebooks/drivestore.py",
+            "line": 121
+          },
+          {
+            "location": "garagebooks/invoicewatch.py",
+            "line": 44
+          },
+          {
+            "location": "garagebooks/onedrive.py",
+            "line": 136
+          },
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 55
+          },
+          {
+            "location": "garagebooks/storage.py",
+            "line": 320
+          },
+          {
+            "location": "garagebooks/tesla.py",
+            "line": 131
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "os.urandom and the secrets module: AES-GCM nonces, OAuth state and PKCE verifiers, token ids (jti), the accept-link token, temporary file names. No use of the random module (the tripwire fails if one appears)."
+        },
+        {
+          "name": "cbom:rng",
+          "value": "csprng"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:database-transport",
+      "name": "PostgreSQL client transport (libpq)",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "other"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/db.py",
+            "line": 96
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "The app connects with libpq's default sslmode (prefer): TLS if the server offers it, plain otherwise, and without checking the server's certificate. The installer's DATABASE_URL can set sslmode=verify-full. Intended for the private network the database shares with the app."
+        },
+        {
+          "name": "cbom:sslmode-default",
+          "value": "prefer"
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "false"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "plaintext-possible"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:python-tls-defaults",
+      "name": "Python default TLS client context",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Dockerfile",
+            "line": 1
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "image"
+        },
+        {
+          "name": "cbom:provided-by-image",
+          "value": "true"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Every outbound https call uses the interpreter's default context: certificate and host name checked, TLS 1.2 or later, the system CA store, the interpreter's OpenSSL cipher defaults. No code builds its own SSL context (the tripwire fails if one appears)."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:pdfjs-rc4",
+      "name": "RC4",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "stream-cipher",
+          "parameterSetIdentifier": "128",
+          "cryptoFunctions": [
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+            "line": 28
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "dependency"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it."
+        },
+        {
+          "name": "cbom:role",
+          "value": "decrypt-legacy-pdf-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:pdfjs-sha2",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
+            "line": 28
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "dependency"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Bundled PDF viewer: the PDF standard security handler, used only to open a password-protected PDF in the browser. The app never encrypts with it."
+        },
+        {
+          "name": "cbom:role",
+          "value": "decrypt-legacy-pdf-only"
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "det:116778b24f15",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 152,
+            "additionalContext": "RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
+          },
+          {
+            "location": "garagebooks/llm.py",
+            "line": 162,
+            "additionalContext": "Key of the in-memory cache of answers about one photo (not a security control)"
+          },
+          {
+            "location": "garagebooks/onedrive.py",
+            "line": 137,
+            "additionalContext": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "det:7fd62a2405c1",
+      "name": "SHA-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/claims.py",
+            "line": 150,
+            "additionalContext": "RFC 7638 JWK thumbprint of a P-384 key: the kid of connector tokens"
+          },
+          {
+            "location": "garagebooks/db.py",
+            "line": 1171,
+            "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
+          },
+          {
+            "location": "garagebooks/docinfo.py",
+            "line": 13,
+            "additionalContext": "Short identity of a PDF's bytes (not a security control)"
+          },
+          {
+            "location": "garagebooks/secretbox.py",
+            "line": 51,
+            "additionalContext": "The hash inside HKDF-SHA-384 that derives the AES key"
+          },
+          {
+            "location": "garagebooks/wiring.py",
+            "line": 327,
+            "additionalContext": "Cache-busting version of a static file (not a security control)"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-ato",
+      "name": "TLS client: Australian Taxation Office",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/ato.py",
+            "line": 5
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Reads published rates; refuses any other host."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-map-portal",
+      "name": "TLS client: car map-update portal",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/mapdownload.py",
+            "line": 26
+          },
+          {
+            "location": "garagebooks/mapupdates.py",
+            "line": 17
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Looks up and downloads map updates; an https address of the vendor's hosts only."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-gemini",
+      "name": "TLS client: Gemini API",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/llm.py",
+            "line": 24
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Reading an invoice with the owner's AI key (sent as a header)."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-github",
+      "name": "TLS client: GitHub releases",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/updates.py",
+            "line": 24
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Checks for a newer release."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-icon-cdn",
+      "name": "TLS client: icon CDN",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/icons.py",
+            "line": 32
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Downloads icons; https only."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-microsoft",
+      "name": "TLS client: Microsoft sign-in and Graph",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/onedrive.py",
+            "line": 38
+          },
+          {
+            "location": "garagebooks/onedrive.py",
+            "line": 39
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "OneDrive and Outlook: OAuth with PKCE (S256), then Graph API calls."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-nominatim",
+      "name": "TLS client: OpenStreetMap Nominatim",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/geocode.py",
+            "line": 25
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Place lookups."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-tesla",
+      "name": "TLS client: Tesla Fleet API",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/tesla.py",
+            "line": 40
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Charging history and invoices (OAuth)."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:proxy-tls-termination",
+      "name": "TLS to browsers, terminated by the reverse proxy",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "Dockerfile",
+            "line": 45
+          },
+          {
+            "location": "docker-compose.traefik.yml",
+            "line": 19
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "platform"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "The app speaks plain HTTP on port 8080 and relies on the reverse proxy in front of it for TLS and for sign-in (it has no login of its own). The proxy's TLS versions, ciphers and certificate are the operator's; they are outside this repository."
+        },
+        {
+          "name": "cbom:terminated-by",
+          "value": "reverse-proxy"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "plaintext-possible"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/cryptography@51.0.1",
+      "name": "cryptography",
+      "version": "51.0.1",
+      "purl": "pkg:pypi/cryptography@51.0.1",
+      "properties": [
+        {
+          "name": "cbom:crypto",
+          "value": "AES-GCM, HKDF, ECDSA P-384, Ed25519 and Fernet for the app; bundles its own OpenSSL"
+        },
+        {
+          "name": "cbom:reviewed-in",
+          "value": "requirements"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/psycopg@3.3.10",
+      "name": "psycopg",
+      "version": "3.3.10",
+      "purl": "pkg:pypi/psycopg@3.3.10",
+      "properties": [
+        {
+          "name": "cbom:crypto",
+          "value": "PostgreSQL client; its binary wheel bundles libpq and OpenSSL for database TLS"
+        },
+        {
+          "name": "cbom:reviewed-in",
+          "value": "requirements"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyjwt@2.15.1",
+      "name": "PyJWT",
+      "version": "2.15.1",
+      "purl": "pkg:pypi/pyjwt@2.15.1",
+      "properties": [
+        {
+          "name": "cbom:crypto",
+          "value": "Builds and signs the connector's ES384 / EdDSA tokens (signing only; the app verifies none)"
+        },
+        {
+          "name": "cbom:reviewed-in",
+          "value": "requirements"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "application",
+      "dependsOn": [
+        "decl:connector-shared-token",
+        "decl:connector-signing-key",
+        "decl:connector-token-eddsa",
+        "decl:connector-token-es384",
+        "decl:connector-transport",
+        "decl:constant-time-compare",
+        "decl:database-transport",
+        "decl:legacy-fernet",
+        "decl:legacy-fernet-mac",
+        "decl:notify-transport",
+        "decl:oauth-state-cookie",
+        "decl:pdfjs-aes128",
+        "decl:pdfjs-aes256",
+        "decl:pdfjs-md5",
+        "decl:pdfjs-rc4",
+        "decl:pdfjs-sha2",
+        "decl:proxy-tls-termination",
+        "decl:python-tls-defaults",
+        "decl:random-source",
+        "decl:stored-secret-aead",
+        "decl:stored-secret-kdf",
+        "decl:stored-secret-key",
+        "decl:tls-ato",
+        "decl:tls-gemini",
+        "decl:tls-github",
+        "decl:tls-icon-cdn",
+        "decl:tls-map-portal",
+        "decl:tls-microsoft",
+        "decl:tls-nominatim",
+        "decl:tls-tesla",
+        "det:116778b24f15",
+        "det:7fd62a2405c1"
+      ]
+    },
+    {
+      "ref": "decl:connector-token-es384",
+      "dependsOn": [
+        "decl:random-source"
+      ]
+    },
+    {
+      "ref": "decl:connector-transport",
+      "dependsOn": [
+        "decl:connector-token-es384",
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:legacy-fernet",
+      "dependsOn": [
+        "decl:legacy-fernet-mac"
+      ]
+    },
+    {
+      "ref": "decl:notify-transport",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:stored-secret-aead",
+      "dependsOn": [
+        "decl:random-source",
+        "decl:stored-secret-kdf"
+      ]
+    },
+    {
+      "ref": "decl:stored-secret-kdf",
+      "dependsOn": [
+        "decl:stored-secret-key"
+      ]
+    },
+    {
+      "ref": "decl:tls-ato",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-gemini",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-github",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-icon-cdn",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-map-portal",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-microsoft",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-nominatim",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-tesla",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/cryptography@51.0.1",
+      "dependsOn": [
+        "decl:connector-token-eddsa",
+        "decl:connector-token-es384",
+        "decl:legacy-fernet",
+        "decl:stored-secret-aead",
+        "decl:stored-secret-kdf"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/psycopg@3.3.10",
+      "dependsOn": [
+        "decl:database-transport"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyjwt@2.15.1",
+      "dependsOn": [
+        "decl:connector-token-eddsa",
+        "decl:connector-token-es384"
+      ]
+    }
+  ]
+}

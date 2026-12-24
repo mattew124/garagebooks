@@ -1,0 +1,1 @@
+Added a cryptographic bill of materials (CBOM): `make cbom` lists the cryptography the code, its libraries and the image use as CycloneDX 1.7, and CI fails on new weak or disallowed cryptography that `cbom/baseline.json` does not accept with a reason (docs/cbom.md).
