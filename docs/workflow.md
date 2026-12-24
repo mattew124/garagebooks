@@ -19,7 +19,7 @@ exactly what they say. This page explains them, and a test fails when its table 
 
  make release-prep VERSION=x  ---->  Docs screenshots
  release pull request, merged
- git tag vX.Y.Z-rcN  ------------->  Release: tests, image (amd64, arm64), GitHub release, SBOM
+ git tag vX.Y.Z-rcN  ------------->  Release: tests, image (amd64, arm64), GitHub release, SBOM, CBOM
  test that digest, then tag vX.Y.Z
 ```
 
@@ -45,13 +45,14 @@ exactly what they say. This page explains them, and a test fails when its table 
 |---|---|---|---|---|---|---|---|
 | CI, `ci.yml` | Lint, and the test suite four ways (below) | yes | | | | | yes |
 | Edge image, `edge.yml` | Calls CI on the merged code, then builds, scans and publishes the dev image | | yes | | | | |
+| CBOM, `cbom.yml` | Lists the cryptography the code and the image use, and fails on new weak or disallowed crypto that [`cbom/baseline.json`](cbom.md) does not accept. Attaches it to the release. On a pull request only if the code, `cbom/`, `tools/cbom/` or this file change | yes | | | | yes | yes |
 | CodeQL, `codeql.yml` | Security analysis of the code. A merge updates the baseline pull requests are compared with | yes | yes | | yes | | |
 | Security, `security.yml` | Trivy: known vulnerabilities, secrets and misconfiguration | yes | | | yes | yes | |
 | ZAP baseline, `zap.yml` | Passive web scan of the running app | yes | | | yes | yes | |
 | Docs, `docs.yml` | Builds this site, and publishes it from `main`. Only when the docs change | yes | yes | | | yes | |
 | Docs sync, `docs-sync.yml` | Claude compares the docs with the code and opens a pull request | | | | | yes | |
 | Docs screenshots, `docs-screenshots.yml` | Takes the pictures for `make release-prep` | | | | | yes | |
-| Release, `release.yml` | Calls CI, publishes the image and the GitHub release, then calls SBOM | | | yes | | yes | |
+| Release, `release.yml` | Calls CI, publishes the image and the GitHub release, then calls SBOM and CBOM | | | yes | | yes | |
 | SBOM, `sbom.yml` | Lists every component of the image and source, reports which flagged packages the app loads and the VEX statements against the findings, and attaches the lists and the VEX file to the release. On a pull request only if this file, the VEX file or the scripts it runs change | yes | | | | yes | yes |
 | Scorecard, `scorecard.yml` | OpenSSF's rating of the repository's security practices | | | | yes | yes | |
 | TeslaMate compatibility, `teslamate-compat.yml` | Tests the newest TeslaMate release, and tags a candidate if it passes | | | | yes | yes | |

@@ -146,3 +146,16 @@ jobs:
       packages: read
       id-token: write
       attestations: write
+
+  # The cryptographic bill of materials (source and image), attested and attached to the release made above.
+  cbom:
+    needs: [image, notes]
+    uses: ./.github/workflows/cbom.yml
+    with:
+      tag: ${{ github.ref_name }}
+      digest: ${{ needs.image.outputs.digest }}
+    permissions:
+      contents: write
+      packages: read
+      id-token: write
+      attestations: write

@@ -1,0 +1,62 @@
+{
+  "comment": "Findings the gate accepts, each with a reason. A new finding fails the build until it is fixed or listed here with a justification. See tools/cbom/README.md.",
+  "accepted": [
+    {
+      "rule": "plaintext",
+      "asset": "Claims connector client transport",
+      "files": [
+        "garagebooks/claims.py"
+      ],
+      "justification": "The connector's address is the installer's choice (http:// or https://). The connector is a companion service meant for a trusted private network, and the docs say to use https:// when it is not. The app cannot know which applies."
+    },
+    {
+      "rule": "plaintext",
+      "asset": "Notification (ntfy) client transport",
+      "files": [
+        "garagebooks/notify.py"
+      ],
+      "justification": "The notification server's address is the installer's choice (http:// or https://); a self-hosted server on the same private network is a normal setup. The docs recommend https://."
+    },
+    {
+      "rule": "plaintext",
+      "asset": "PostgreSQL client transport (libpq)",
+      "files": [
+        "garagebooks/db.py"
+      ],
+      "justification": "The app uses the database client's default (TLS if offered), because the database it shares is normally on the same private container network. DATABASE_URL can set sslmode for a database elsewhere."
+    },
+    {
+      "rule": "plaintext",
+      "asset": "TLS to browsers, terminated by the reverse proxy",
+      "files": [
+        "Dockerfile",
+        "docker-compose.traefik.yml"
+      ],
+      "justification": "By design: the app has no login and speaks plain HTTP behind a reverse proxy that provides TLS and forward-auth. It must never be published directly (CLAUDE.md, docs/setup.md). The proxy's TLS settings are the operator's."
+    },
+    {
+      "rule": "unverified-tls",
+      "asset": "PostgreSQL client transport (libpq)",
+      "files": [
+        "garagebooks/db.py"
+      ],
+      "justification": "Same default: the server certificate is not checked unless the installer sets sslmode=verify-full in DATABASE_URL."
+    },
+    {
+      "rule": "weak-cipher",
+      "asset": "RC4",
+      "files": [
+        "garagebooks/static/pdfjs/pdf.worker.min.mjs"
+      ],
+      "justification": "Part of the bundled PDF viewer (pdf.js): it can open an old password-protected PDF whose standard security handler uses RC4. The app never encrypts with it."
+    },
+    {
+      "rule": "weak-hash",
+      "asset": "MD5",
+      "files": [
+        "garagebooks/static/pdfjs/pdf.worker.min.mjs"
+      ],
+      "justification": "Part of the bundled PDF viewer (pdf.js): the key derivation of the PDF standard security handler for opening password-protected PDFs. The app never hashes anything with MD5."
+    }
+  ]
+}

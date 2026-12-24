@@ -1,0 +1,107 @@
+{
+  "name": "garagebooks",
+  "root": "..",
+  "source": {
+    "include": [
+      "garagebooks/*.py"
+    ],
+    "exclude": [
+      "tests/*",
+      "scripts/*",
+      "tools/*",
+      ".venv/*",
+      ".dev/*",
+      ".claude/*"
+    ]
+  },
+  "requirements": [
+    "requirements.txt"
+  ],
+  "declared": "cbom/declared.json",
+  "baseline": "cbom/baseline.json",
+  "output": "cbom/cbom.cdx.json",
+  "codeql": {
+    "language": "python",
+    "bundle": "codeql-bundle-v2.27.7",
+    "queries": [
+      "codeql/python-queries:experimental/cryptography/inventory/new_models",
+      "codeql/python-queries:Security/CWE-327",
+      "codeql/python-queries:Security/CWE-326"
+    ]
+  },
+  "tools": {
+    "codeql": "2.27.7"
+  },
+  "tripwire": {
+    "modules": [
+      "hashlib",
+      "hmac",
+      "secrets",
+      "ssl",
+      "jwt",
+      "cryptography",
+      "OpenSSL",
+      "Crypto",
+      "nacl",
+      "bcrypt",
+      "argon2",
+      "passlib",
+      "paramiko",
+      "itsdangerous",
+      "random",
+      "uuid",
+      "http.client",
+      "urllib.request",
+      "smtplib",
+      "imaplib",
+      "requests",
+      "httpx",
+      "aiohttp"
+    ],
+    "calls": [
+      {
+        "name": "os.urandom",
+        "matches": "os\\.urandom\\("
+      },
+      {
+        "name": "psycopg.connect",
+        "matches": "psycopg\\.connect\\("
+      }
+    ],
+    "detected_covers": [
+      "hashlib",
+      "cryptography"
+    ],
+    "reviewed": [
+      {
+        "file": "garagebooks/tesla.py",
+        "module": "cryptography",
+        "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
+      },
+      {
+        "file": "garagebooks/notify.py",
+        "module": "cryptography",
+        "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
+      },
+      {
+        "file": "garagebooks/claims_session.py",
+        "module": "cryptography",
+        "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
+      },
+      {
+        "file": "garagebooks/llm.py",
+        "module": "cryptography",
+        "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
+      },
+      {
+        "file": "garagebooks/onedrive.py",
+        "module": "cryptography",
+        "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
+      }
+    ]
+  },
+  "image": {
+    "theia": "ghcr.io/cbomkit/cbomkit-theia@sha256:97ccaa5c0dea08a324b873b9a1bbbe3e639e3fa47e8c163e9292b70faed54314",
+    "probe": "cbom/probe.py"
+  }
+}
