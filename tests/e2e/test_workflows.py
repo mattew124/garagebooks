@@ -41,6 +41,22 @@ def test_the_list_filters_by_category_and_changes_layout(page, demo, live_server
     page.evaluate("localStorage.clear()")
 
 
+def test_add_a_fill_up_found_on_a_bank_statement(page, demo, live_server, admin):
+    page.goto(live_server + "/import/statement")
+    page.set_input_files("input[name=file]", files=[{"name": "statement.csv", "mimeType": "text/csv",
+                                                    "buffer": b"30/10/2025,-92.40,Sample Fuel Stop\n"
+                                                              b"20/11/2025,-55.00,Shell (Exampleton)\n"}])
+    page.click("button:has-text('Read the file')")
+    expect(page.locator("#matched tr", has_text="Sample Fuel Stop")).to_have_count(1)
+    row = page.locator("#missing tr", has_text="Shell (Exampleton)")
+    row.locator("input[type=checkbox]").check()
+    row.locator("select").select_option(label="Demo Hatchback")
+    page.click("button:has-text('Add ticked')")
+    expect(page.locator("main")).to_contain_text("Added 1 fill-up from the bank statement.")
+    saved = admin.execute("SELECT vendor, place, litres FROM garagebooks.expense WHERE amount = 55.00").fetchone()
+    assert (saved["vendor"], saved["place"], saved["litres"]) == ("Shell", "Exampleton", None)
+
+
 def test_edit_an_expense(page, demo, live_server, admin):
     expense = admin.execute("SELECT id FROM garagebooks.expense WHERE vendor = 'Sample Fuel Stop'").fetchone()["id"]
     page.goto(f"{live_server}/{expense}/edit")
@@ -219,3 +235,17 @@ def test_the_jobs_page_moves_fill_ups_to_their_station_and_says_what_it_did(page
     with page.expect_navigation():
         page.get_by_role("button", name="Move fill-ups to their station").click()
     expect(page.locator(".settings-body > .notice")).to_contain_text("moved to their petrol station")
+
+
+def test_the_odometer_is_estimated_from_recent_readings_for_a_car_teslamate_does_not_track(page, demo, live_server):
+    page.goto(live_server + "/new")
+    page.select_option("select[name=car_id]", label="Demo Hatchback")
+    page.fill("input[name=date]", "2025-11-10")
+    page.fill("input[name=time]", "09:00")
+    page.click("#estimate-odometer")
+    expect(page.locator("#odometer-hint")).to_contain_text("Estimated from this car's recent readings")
+    estimate = float(page.input_value("input[name=odometer_km]"))
+    assert 81020 < estimate < 83000            # carried on past the last reading at the pace of the earlier ones
+    page.fill("input[name=date]", "2015-01-01")                                 # no reading within 90 days of it
+    page.click("#estimate-odometer")
+    expect(page.locator("#odometer-hint")).to_contain_text("Not enough readings")

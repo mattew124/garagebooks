@@ -91,6 +91,11 @@ background. To run them in a container of their own instead, see [Scheduled jobs
 
 ## The database
 
+It runs on PostgreSQL 16 to 19, the versions TeslaMate supports (16.7 or later), so it works with
+whichever version your TeslaMate database uses. The tests run on 19, and again on 16. When TeslaMate
+supports a new major version, a GarageBooks release follows; until then, leave TeslaMate's database
+on a version in this range.
+
 There is nothing to run. On start the app creates its own `garagebooks` schema in the TeslaMate
 database (idempotent, so upgrades apply themselves), and only ever writes inside it. It reads
 `cars`, `positions` and `charging_processes`, and the version table `schema_migrations`, and holds

@@ -94,6 +94,24 @@ steps; don't use `backup.sh restore` for it.
    marker file, since the app treats a folder without it as an unmounted share.
 5. Start the app. Open it and check an expense's invoice link.
 
+## Upgrading TeslaMate's PostgreSQL
+
+TeslaMate moves to a new PostgreSQL major version by dump and restore: back up, delete the database volume,
+start the new version empty, restore the backup (its
+[Upgrading PostgreSQL](https://docs.teslamate.org/docs/maintenance/upgrading_postgres) page). The
+`garagebooks` schema is in that backup, so it comes across with TeslaMate's tables and nothing extra is needed,
+with one exception:
+
+- **Start only the database until the restore has finished** (`docker compose up -d database`, as TeslaMate's
+  steps say, not a plain `docker compose up -d`). GarageBooks creates its schema when it starts, and TeslaMate's
+  restore clears only its own `public` and `private` schemas. If the app starts on the empty database first,
+  its new, empty tables collide with the ones in the backup. If that happens, stop the app, drop the schema it
+  made on the new database (`DROP SCHEMA garagebooks CASCADE;`; the backup still holds yours), and repeat
+  TeslaMate's restore from the start.
+- Check the backup holds the schema before you delete anything: `scripts/backup.sh check <file>` (above).
+- GarageBooks supports the same PostgreSQL versions as TeslaMate (see [Setup](setup.md#the-database)), so
+  upgrade to a version in that range.
+
 ## Try a restore before you need one
 
 A backup you have never restored is a guess. Restore into a throwaway database now and then, never the

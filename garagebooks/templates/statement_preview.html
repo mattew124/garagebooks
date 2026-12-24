@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Bank statement check{% endblock %}
+{% block html_attrs %} data-cards-on-phones{% endblock %}
+{% macro spend(line) %}<td data-label="Paid">{{ line.date.strftime('%d %b %Y') }}</td>
+      <td data-label="Statement"><div class="file">{{ line.description }}</div></td>
+      <td class="num" data-label="Amount">{{ line.spent|money }}</td>{% endmacro %}
+{% block content %}
+<h1>Bank statement check</h1>
+<p>{{ matched|length }} already recorded, {{ missing|length }} fuel payment{{ '' if missing|length == 1 else 's' }} not
+  recorded, {{ other|length }} other line{{ '' if other|length == 1 else 's' }}.
+  {% if unreadable %}{{ unreadable }} row{{ '' if unreadable == 1 else 's' }} couldn't be read.{% endif %}
+  <a href="{{ url_for('statement_page') }}">Check another file</a></p>
+
+{% if missing %}
+<h2>Fuel payments not recorded</h2>
+<p>Tick the ones to add. Each becomes a fill-up of that amount on the day the bank shows, with no litres or odometer:
+  edit it to add them. The next fill-up with litres is marked as following a missed one, so fuel economy isn't worked
+  out across the gap. A row with a close match is left unticked: check that expense first.</p>
+{% if errors %}<p class="notice bad" role="alert">Put the marked rows right. Nothing was saved.</p>{% endif %}
+<form method="post" action="{{ url_for('statement_confirm') }}" class="import">
+  <input type="hidden" name="csv_text" value="{{ csv_text }}">
+  <label class="field">Category
+    <select name="category_id">
+      {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id|string == category_id or (not category_id and loop.first) }}>{{ c.name }}</option>{% endfor %}
+    </select></label>
+  <div class="table-wrap">
+  <table class="import-table" id="missing">
+    <thead><tr><th>Add</th><th>Paid</th><th>Statement</th><th class="num">Amount</th><th>Car</th><th>Vendor</th><th>Close match</th></tr></thead>
+    <tbody>
+    {% for r in missing %}{% set n = r.n %}
+    <tr{% if errors.get(n) %} class="has-error"{% endif %}>
+      <td data-label="Add"><input type="checkbox" name="include_{{ n }}" aria-label="Add {{ r.line.description }}" {{ 'checked' if r.include }}></td>
+      {{ spend(r.line) }}
+      <td data-label="Car">
+        <select name="car_id_{{ n }}" aria-label="Car">
+          <option value="">Choose a car…</option>
+          {% for c in cars %}<option value="{{ c.id }}" {{ 'selected' if c.id|string == r.car_id }}>{{ c.name }}</option>{% endfor %}
+        </select>{% if errors.get(n) %}<br><span class="error">{{ errors[n] }}</span>{% endif %}</td>
+      <td data-label="Vendor"><input name="vendor_{{ n }}" maxlength="500" aria-label="Vendor" value="{{ r.vendor }}">{% if r.place %}
+        <small>Location: {{ r.place }}</small>{% endif %}</td>
+      <td data-label="Close match">{% if r.near %}<a href="{{ url_for('view_expense', expense_id=r.near.id) }}" target="_blank" rel="noopener noreferrer">{{ r.near.day.strftime('%d %b %Y') }} · {{ r.near.car_name }} · {{ r.near.amount|money }}</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="row"><button type="submit" class="button">Add ticked</button></div>
+</form>
+{% endif %}
+
+{% if matched %}
+<h2>Already recorded</h2>
+<div class="table-wrap">
+<table class="import-table" id="matched">
+  <thead><tr><th>Paid</th><th>Statement</th><th class="num">Amount</th><th>Car</th><th>Expense</th></tr></thead>
+  <tbody>
+  {% for line, e in matched %}
+  <tr>
+    {{ spend(line) }}
+    <td data-label="Car">{{ e.car_name }}</td>
+    <td data-label="Expense"><a href="{{ url_for('view_expense', expense_id=e.id) }}">{{ e.day.strftime('%d %b %Y') }} · {{ e.category }}{% if e.vendor %} · {{ e.vendor }}{% endif %}</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if other %}
+<details id="other">
+  <summary>{{ other|length }} other line{{ '' if other|length == 1 else 's' }}</summary>
+  <div class="table-wrap">
+  <table class="import-table">
+    <thead><tr><th>Paid</th><th>Statement</th><th class="num">Amount</th><th>Why it isn't offered</th></tr></thead>
+    <tbody>
+    {% for line, why in other %}<tr>{{ spend(line) }}<td data-label="Why">{{ why }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% endif %}
+{% endblock %}

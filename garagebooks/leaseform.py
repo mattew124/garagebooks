@@ -19,6 +19,7 @@ END = re.compile(r"lease\s+end\s+date\s*:?\s*" + _DATE, re.I)
 YEARLY = re.compile(r"annual\s+lease\s+payment\s*:?\s*" + _MONEY, re.I)
 INSTALMENT = re.compile(r"instal?ment\s+amount(?:\s*\([^)\n]*\))?\s*:?\s*" + _MONEY, re.I)
 FBT_BASE = re.compile(r"fbt\s+base\s+(?:cost|value)\s*:?\s*" + _MONEY, re.I)
+SETUP_FEE = re.compile(r"(?:lease\s+)?(?:set-?\s?up|establishment|documentation)\s+fee(?:\s*\([^)\n]*\))?\s*:?\s*" + _MONEY, re.I)
 ELIGIBLE_EV = re.compile(r"eligible\s+ev\b", re.I)
 KM = re.compile(r"(?:nominated|estimated)\s+annual(?:[^\n]*\n)?[^\n]*?kilomet(?:re|er)s\s*:?\s*([\d,]+)", re.I)
 PROVIDER = re.compile(r"mail\s+to\s*:\s*(\S.*?)\s*$", re.I | re.M)
@@ -124,6 +125,9 @@ def read(text):
     km = _first(KM, text, lambda s: s.replace(",", ""))
     if km:
         found["estimated_km_per_year"] = km
+    fee = _first(SETUP_FEE, text, _money)
+    if fee:
+        found["setup_fee"] = f"{fee:.2f}"
     if yearly:
         found["budget_lease"] = f"{yearly:.2f}"
     return {**found, **_budgets(text)}

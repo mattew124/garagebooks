@@ -3,7 +3,9 @@
 {% from "_error_summary.html" import row_links %}
 <tr id="row-{{ n }}" class="{{ 'lease-row' if r.lease }}{{ ' has-error' if errors.get(n) }}">
       <td data-label="Import">{% if r.lease %}{% if r.lease.lease_id %}<input type="checkbox" name="lease_{{ n }}" checked title="Keep with the lease">
-        <input type="hidden" name="lease_id_{{ n }}" value="{{ r.lease.lease_id }}"><input type="hidden" name="lease_doc_{{ n }}" value="{{ r.lease.doc }}">{% endif %}
+        <input type="hidden" name="lease_id_{{ n }}" value="{{ r.lease.lease_id }}"><input type="hidden" name="lease_doc_{{ n }}" value="{{ r.lease.doc }}">
+        {% elif r.lease.create %}<input type="checkbox" name="lease_new_{{ n }}" checked title="Make the lease from this form">
+        <input type="hidden" name="lease_fields_{{ n }}" value="{{ r.lease.create }}">{% endif %}
         {% else %}<input type="checkbox" name="include_{{ n }}" {{ 'checked' if r.include and not r.skip }}>{% endif %}</td>
       <td data-label="Skip"><input type="checkbox" name="skip_{{ n }}" {{ 'checked' if r.skip }} title="Never offer this file for import"></td>
       <td data-label="File"><div class="file">
@@ -33,6 +35,7 @@
       {% if r.lease %}
       <td colspan="6" data-label="Lease document"><strong>{{ r.lease.label }}</strong>
         {% if r.lease.lease_id %}<small>for the lease from {{ r.lease.lease_start }}</small>
+        {% elif r.lease.create %}<small>makes the lease from {{ r.lease.lease_start }} to {{ r.lease.lease_end }}</small>
         {% elif not r.lease.kept %}<a href="{{ r.lease.add_url }}" target="_blank" rel="noopener noreferrer">Add a lease from this</a> <small>(choose this file there; then open this page again)</small>{% endif %}</td>
     </tr>
       {% else %}

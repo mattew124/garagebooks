@@ -1,9 +1,7 @@
 # Vulnerability scans that need no code change to start failing: new CVEs appear against a
-# dependency or the base image, so this also runs weekly, not only on pushes.
+# dependency or the base image, so this also runs weekly, not only on pull requests.
 name: Security
 on:
-  push:
-    branches: [main]
   pull_request:
   schedule:
     - cron: "17 21 * * 0"   # weekly, Sunday evening UTC
@@ -11,6 +9,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels the run on the commit it replaces. Any other run is a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-security-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2
@@ -22,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The weekly run scans what is released (main), which is also the default branch. Pushes and pull
+          # The weekly run scans what is released (main), which is also the default branch. Pull
           # requests scan their own commit.
           ref: ${{ github.event_name == 'schedule' && 'main' || '' }}
           persist-credentials: false
@@ -36,5 +39,6 @@ jobs:
         run: docker build -t garagebooks:scan .
       - name: Image (OS packages and Python packages)
         run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image
-          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --quiet garagebooks:scan
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/vex":/vex:ro "$TRIVY_IMAGE" image
+          --severity HIGH,CRITICAL --ignore-unfixed --vex /vex/garagebooks.openvex.json --exit-code 1 --quiet
+          garagebooks:scan

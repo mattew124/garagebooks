@@ -213,7 +213,7 @@
   {% endif %}
   <p><small>An expense paid from the package has its GST claimed back (1/11 of an invoice, or the GST entered on it where a category's GST only partly applies) and the rest comes from pre-tax salary, so it costs less than
     its invoice; one paid personally costs what the invoice says. These are deliberate simplifications of the published rules, worked out from the tax bracket and Medicare levy status for each income year in
-    <a href="{{ url_for('settings_tax') }}">Settings</a> and the lease's pre-tax and post-tax payments: see the documentation. Not tax advice.</small></p>
+    <a href="{{ url_for('settings_tax') }}">Settings</a>: see the documentation. Not tax advice.</small></p>
   {% endif %}
 </section>
 
@@ -225,17 +225,30 @@
     ownership</strong> row.</small></p>
   <div class="table-wrap"><table class="compact">
     <thead><tr><th>Income year</th><th class="num">Payments received</th><th class="num">Depreciation</th><th class="num">Associate's extra tax</th>
-      <th class="num">Your tax saved</th><th class="num">Household</th></tr></thead>
+      <th class="num">Provider's fee and GST on the contribution</th><th class="num">Setup fee</th><th class="num">Your tax saved</th><th class="num">Household</th></tr></thead>
     <tbody>
     {% for r in associate %}
     <tr data-income-year="{{ r.income_year }}"><td>{{ tax_label(r.income_year) }}</td><td class="num">{{ r.payments|money }}</td>
-      <td class="num">{{ amount(r.depreciation, "Enter the car's cost or value for depreciation on the lease.") }}</td>
+      <td class="num">{{ amount(r.depreciation, "Tick 'First lease of this car' on the lease, or enter the depreciation from your tax return below.") }}
+        {%- if r.depreciation_source == 'mytax' %}<br><small>tax return; calculated {{ r.depreciation_calculated|money if r.depreciation_calculated is not none else '–' }}</small>{% endif %}</td>
       <td class="num">{{ amount(r.associate_cost, "Choose the associate's tax bracket in Settings.") }}</td>
+      <td class="num">{{ (r.admin_fees + r.contribution_gst)|money }}</td><td class="num">{{ r.setup_fee|money }}</td>
       <td class="num">{{ amount(r.employee_saving, "Choose your tax bracket in Settings.") }}</td>
       <td class="num"><strong>{% if r.household_cost is none %}{{ amount(none) }}{% elif r.household_cost < 0 %}{{ (-r.household_cost)|money }} saved{% else %}{{ r.household_cost|money }} cost{% endif %}</strong></td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+  <details><summary>Depreciation from your tax return</summary>
+    <p><small>If your tax return (MyTax) shows a different depreciation for an income year, enter it: it replaces the calculated figure for that year and the next year starts from the value less it. Leave the amount blank to go back to the calculation.</small></p>
+    {% for r in associate %}
+    <form method="post" class="row" action="{{ url_for('car_lease_depreciation', car_id=car.id, lease_id=r.lease_id) }}" data-depreciation-year="{{ r.income_year }}">
+      <input type="hidden" name="income_year" value="{{ r.income_year }}"><input type="hidden" name="fbt_year" value="{{ report.year }}">
+      <label>{{ tax_label(r.income_year) }} depreciation <input name="amount" inputmode="decimal" value="{{ r.depreciation if r.depreciation_source == 'mytax' else '' }}" placeholder="{{ r.depreciation_calculated if r.depreciation_calculated is not none else '' }}"></label>
+      <label>Note <input name="note" maxlength="200"></label>
+      <button>Save</button>
+    </form>
+    {% endfor %}
+  </details>
   <p><small>The associate's extra tax is the tax and Medicare levy on the payments less depreciation (diminishing value, 25% a year, on the car's value up to the
     ATO's car limit), less the small business income tax offset. Their bracket stands for their income without the lease. See the documentation. Not tax advice.</small></p>
 </section>

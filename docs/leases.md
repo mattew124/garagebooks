@@ -43,7 +43,7 @@ the lease form can still be read to fill in the boxes.
 
 | Group | What you enter |
 |---|---|
-| Finance | Whether it is an associate lease, the salary packaging provider, the financier, start and end dates, the refinance date if there was one, the term in months, the car's cost (or financed amount), and the residual (balloon) as an amount or a percentage of the cost. For an associate lease, the car's value for depreciation at the lease start (blank uses its cost). |
+| Finance | Whether it is an associate lease, the salary packaging provider, the financier, start and end dates, the refinance date if there was one, the term in months, the car's cost (or financed amount), and the residual (balloon) as an amount or a percentage of the cost. For an associate lease, tick **First lease of this car** and depreciation starts from the FBT base value (up to the ATO's car limit); a renewal leaves it unticked and carries on from where the car's last lease ended. A value for depreciation overrides the starting value. The car's cost is never used. The depreciation from your tax return (the FBT year report) checks each year and replaces the calculated figure. The one-off setup fee and the day it was paid (blank: the lease start), if the lease had one: it is read from the lease form when the form states it, so check it. It is not paid through the provider, so no tax is saved on it, but an associate deducts it, and it is a cost in the yearly savings. |
 | Payments | How often it is paid (weekly, fortnightly or monthly), the pre-tax and post-tax parts of each payment, and the provider's admin fee for each pay. |
 | Fringe benefits tax | The FBT base value, the valuation method (statutory formula or operating cost), the statutory percentage (20 unless your statement says otherwise), whether the car is exempt as an eligible electric car, the tax treatment (for example the employee contribution method) and the provider's estimated km per year. |
 | Yearly budgets | Only when [budgets are turned on](#lease-budgets). The yearly budget for each running cost: lease payments, fuel or charging, insurance, registration and CTP, maintenance, tyres and other running costs. They take effect from the lease's start date. |
@@ -125,6 +125,19 @@ FBT year, with links to the previous and next years that have a lease or an expe
   It needs the associate's tax bracket under Settings → Tax and the car's value (the lease form's **Value for
   depreciation**, or its cost). The arithmetic is on
   [Novated lease calculations](lease-calculations.md#in-garagebooks-an-associate-lease-after-tax).
+  The table also shows the provider's fee and the GST on the post-tax contribution (taken from pre-tax salary) and
+  the lease's setup fee. Under **Depreciation from your tax return** enter the figure your tax return (MyTax)
+  shows for an income year: it replaces the calculated one and the next year starts from the value less it
+  (blank goes back to the calculation).
+
+With a claims connector set up, the lease page also links to **Check against the provider's deductions**. It asks the
+provider for the salary it really took and shows the latest pay beside the lease form (the post-tax contribution,
+the GST on it, the pre-tax lease payment and the admin fee, with any difference), the totals by income year, and
+**lease form and real figures**: each income year's figures from the lease form alone beside those using what was taken.
+
+What was taken is kept (by each claims sync and by this page), and the yearly figures on the FBT year report and the
+dashboard use it for the pays it covers, with the lease form for the pays before and after. The lease form itself is
+never changed: if a per-pay figure differs, correct the form so that the pays still to come are right.
 
 These are the statement's figures worked through the published formula. They are not tax advice, and no
 personal details are stored.
@@ -152,9 +165,10 @@ never asks for a salary.
 
 Then, for a car with a lease:
 
-- On the **Add expense** form, **Paid from** (shown only for a car with a lease) is *Automatic* by default: an
-  expense in a category with a budget pool, dated within a lease, is treated as paid from the package, and a
-  purchase never is. Choose *The package (pre-tax salary)* or *Personally* when that is wrong.
+- Every expense dated within a lease is treated as paid from the package (the GST claimed back, the rest from
+  pre-tax salary), whatever its category, except a purchase. There is no choice to make on the form. An expense
+  that was given *Paid from* a choice before keeps showing it on its Edit page, so it can be set back to *Automatic*.
+  The lease's budgets are only a record: they don't change what an expense costs after tax.
 - The expense list shows a packaged expense's cost after tax in small type beside its amount, and an
   after-tax total beside the invoice total. A car with no lease, or no tax bracket chosen, shows nothing extra.
 - The FBT year report has an **After tax** part, and the dashboard has two panels below the others (see
@@ -172,7 +186,6 @@ The formulas, their simplifications and a worked example are on
 [Novated lease calculations](lease-calculations.md#cost-after-tax-l5).
 
 <!-- screenshot: settings-after-tax - The Settings page: the tax bracket and Medicare levy for each income year, and the ATO's cents-per-km rates by FBT year -->
-<!-- screenshot: expense-paid-from - The Add expense form for a car with a lease, with the Paid from choice -->
 <!-- screenshot: list-after-tax - The expense list, with a packaged expense's cost after tax beside its amount and the after-tax total -->
 <!-- screenshot: fbt-after-tax - The After tax part of the FBT year report, with the home charging reimbursement -->
 

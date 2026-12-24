@@ -1,6 +1,6 @@
 """scripts/dev.sh setup: creates the venv in a new checkout, and installs the requirements again when they have
 changed since (a merge of main can add a dependency, and a venv from before it fails with ModuleNotFoundError).
-python3 is a stand-in that makes a venv whose pip only records what it was asked to install."""
+python3 is a stand-in that makes a venv whose pip and playwright only record what they were asked to do."""
 import os
 import shutil
 import stat
@@ -24,7 +24,8 @@ def make_checkout(tmp_path):
     # `python3 -m venv .venv`: a venv whose python exists and whose pip appends its arguments to $STUB_LOG.
     python3.write_text('#!/bin/sh\nmkdir -p "$3/bin"\nprintf "#!/bin/sh\\n" > "$3/bin/python"\n'
                        'printf "#!/bin/sh\\necho \\"pip \\$*\\" >> \\"$STUB_LOG\\"\\n" > "$3/bin/pip"\n'
-                       'chmod +x "$3/bin/python" "$3/bin/pip"\n')
+                       'printf "#!/bin/sh\\necho \\"playwright \\$*\\" >> \\"$STUB_LOG\\"\\n" > "$3/bin/playwright"\n'
+                       'chmod +x "$3/bin/python" "$3/bin/pip" "$3/bin/playwright"\n')
     python3.chmod(python3.stat().st_mode | stat.S_IEXEC)
     return tree, stubs
 
@@ -81,3 +82,11 @@ def test_a_venv_made_under_another_path_is_made_again(tmp_path):
     assert setup(tree, stubs, log).count("pip install") == 2
     assert not (tree / ".venv" / "stale").exists(), "the venv is made afresh, not patched"
     assert setup(tree, stubs, log).count("pip install") == 2            # and then it is left alone
+
+
+def test_every_setup_makes_sure_the_browser_matches_the_installed_playwright(tmp_path):
+    """playwright is unpinned, so a venv can be newer than the Chromium on disk: setup asks for the build each time."""
+    tree, stubs = make_checkout(tmp_path)
+    log = tmp_path / "log"
+    setup(tree, stubs, log)
+    assert setup(tree, stubs, log).count("playwright install chromium") == 2

@@ -13,8 +13,8 @@ from tests.test_sources import category, queries, runnable, start
 
 D = Decimal
 TCO_PANELS = ("After-tax cost by income year", "Household cost after tax", "Lease after tax by income year",
-              "After tax by category and FBT year")
-TCO_IDS = {30, 31, 32, 33}
+              "After tax by category and FBT year", "Savings and costs by income year")
+TCO_IDS = {30, 31, 32, 33, 34}
 
 
 def shipped():
@@ -101,6 +101,25 @@ def test_the_bar_chart_counts_teslamates_charging_as_paid_personally(admin):
         admin.execute("TRUNCATE garagebooks.tax_choice")
 
 
+def test_the_savings_and_costs_chart_shows_the_contribution_fee_and_setup_fee_as_costs_and_the_credits_below_zero(admin):
+    try:
+        associate_lease(admin, posttax_payment="120", admin_fee="2.60", setup_fee="500")
+        choose(admin)
+        dash = dashboard.render("UTC", "", teslamate=sources.TeslaMate(sources.ABSENT))
+        panel = next(p for p in dash["panels"] if p["title"] == "Savings and costs by income year")
+        row = admin.execute(runnable(panel["targets"][0]["rawSql"]).replace("'UTC'", "'Australia/Brisbane'")).fetchone()
+        assert (row["Income year"], row["Pre-tax payments"], row["Post-tax contribution"], row["Provider's fee"],
+                row["GST on the contribution"], row["Setup fee"], row["Payments received"]) == (
+            "2026–27", D("12000.00"), D("1440.00"), D("31.20"), D("130.91"), D("500.00"), D("-13440.00"))
+        costs = sum(v for k, v in row.items() if k in ("Pre-tax payments", "Post-tax contribution", "Provider's fee",
+                    "GST on the contribution", "Setup fee", "Associate's extra tax", "Payments received", "Tax saved"))
+        household = admin.execute("SELECT household_cost FROM garagebooks.lease_income_year() WHERE income_year = 2026").fetchone()
+        assert costs == household["household_cost"]
+    finally:
+        admin.execute("DELETE FROM garagebooks.lease")
+        admin.execute("TRUNCATE garagebooks.tax_choice")
+
+
 def test_the_fbt_report_leaves_the_breakdown_to_the_dashboard(empty_db, monkeypatch):
     from tests.test_after_tax import fill_year, set_rate
     from tests.test_fbt import add_lease, text_of
@@ -115,4 +134,4 @@ def test_the_fbt_report_leaves_the_breakdown_to_the_dashboard(empty_db, monkeypa
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
     assert 'id="fbt-after-tax-lines"' not in body                          # the per-category table moved to Grafana
     shown = text_of(body)
-    assert "$2,300.00" in shown and "$1,600.00" in shown and "dashboard" in shown.lower()
+    assert "$2,300.00" in shown and "$1,560.00" in shown and "dashboard" in shown.lower()

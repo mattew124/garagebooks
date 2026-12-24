@@ -2,7 +2,7 @@
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q     # starts a throwaway postgres:18 container
+.venv/bin/python -m pytest -q     # starts a throwaway postgres:19 container
 .venv/bin/python -m pytest -q -n auto   # the same, in parallel: about three times faster on four cores
 ```
 
@@ -53,7 +53,7 @@ forward-auth proxy does) so the change history's "who" is tested, and fails a te
 error, uncaught page exception, HTTP 5xx or failed request, and when a page lacks the core layout.
 
 ```bash
-.venv/bin/playwright install chromium    # once
+.venv/bin/playwright install chromium    # make setup does this; run it after upgrading playwright
 ```
 
 ```bash
@@ -91,10 +91,18 @@ CI fails a pull request that does not clear these, and you can run each of them 
   per property; CI sets `HYPOTHESIS_PROFILE=ci` for 200 (the route tests use 15 locally and 40 in CI, as each is a real
   request on a real database). The `.hypothesis/` folder is a cache of what it has found: leave it out of commits.
 - **Vulnerability scans.** Ruff and Bandit lint the code, CodeQL analyses it, and Trivy scans the
-  dependencies and the image (`.github/workflows/security.yml`, weekly as well as on each change).
+  dependencies and the image (`.github/workflows/security.yml`, on each pull request and weekly).
 - **A software bill of materials.** The release workflow lists what is in each published image (every
   operating system and Python package, with its version) as SPDX JSON, one file per platform, and attaches
-  both to the GitHub release as `garagebooks-<tag>-<platform>.spdx.json`.
+  both to the GitHub release as `garagebooks-<tag>-<platform>.spdx.json`. It then attaches CycloneDX ones for the
+  image and the source (`.github/workflows/sbom.yml`), with the vulnerabilities known at the time embedded, less
+  those the VEX file rules out. Its run summary splits the image's high and critical
+  findings, fixed or not, by whether the app loads the package (`scripts/linked-packages.sh`: Python, its compiled
+  packages, poppler, tesseract and every library they link), and `usage.json` in the run's `sbom` artefact holds
+  the same table. Loaded is not reachable, so it narrows a review rather than replacing one.
+- **Vulnerability statements.** `vex/garagebooks.openvex.json` says what each high and critical finding means for
+  GarageBooks; scans honour it and each release publishes and attests it. See
+  [Vulnerability statements (VEX)](vulnerabilities.md).
 
 ## Testing against a TeslaMate release
 
@@ -179,7 +187,8 @@ It needs the `gh` CLI and `zstd`. Databases and SARIF results go to `.dev/codeql
 `main` is the default branch. Pull requests go into it, from a branch made from `origin/main`. The
 main checkout runs `main` on its dev stack, `/garagebooks-dev/`, and that is where the combined work is tried.
 Releases are tagged on `main`
-([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)).
+([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)). The whole path, and what runs at each
+stage, is in [Development and release workflow](workflow.md).
 
 ## Dev stack
 
@@ -187,6 +196,13 @@ The dev stack runs the UI and Grafana on their own test database, not on the Tes
 network, so it can't touch live data. It listens on localhost unless `dev.env` says otherwise
 (see `dev.env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
+
+The test database runs the newest PostgreSQL TeslaMate supports (`POSTGRES_NEWEST` in `garagebooks/compat.py`), and
+copies TeslaMate's rows with `COPY`, which works from any supported version. When that version is raised, the next
+`make up` upgrades the test database first (`scripts/upgrade-dev-db.sh`): the postgres image won't start on an older
+major's data, so the script runs `pg_upgrade` (which needs network access once, to fetch the old version's binaries
+from PostgreSQL's own package source) and keeps the old cluster in the volume (as `<major>/pre-upgrade`) until
+`make reset`.
 
 Only one `make test-browser` runs at a time on a host (others wait up to an hour for the lock), and its container is
 capped at 2 CPUs and 3 GB (`BROWSER_CPUS`, `BROWSER_MEMORY`).
@@ -239,6 +255,15 @@ of an older commit, and only the newest is deployed. Its progress is in `~/.cach
 `SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
 finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 
+`make ship PRS="12 15 14"` merges several in that order and deploys once. Nothing merges unless all of them are ready
+(not a draft, required checks passed) and they merge together without a conflict. When two change the same file, or one
+changes `schema.sql`, the test suite runs on the combination first. If GitHub refuses one part way, the batch stops there
+and says which merged.
+
+A deploy first moves the main checkout forward to the same commit, because the stack runs the image with that checkout's
+compose files and scripts. If it can't (another branch is checked out, or edits are in the way), it says so and
+deploys nothing.
+
 Several merges at once are safe. Each starts a waiter of its own, and the deploys take turns on a lock, so two
 `make up` never run together; a commit whose image finishes after a newer one was deployed is skipped. A waiter retries
 a GitHub error (an HTTP 503, say) and watches a run again if the watch is cut off, and one that has to give up (GitHub
@@ -255,8 +280,8 @@ make auto-prune-on     # run prune every hour from cron; `make auto-prune-off` s
 ```
 
 `prune` looks at every dev stack on the machine, not only this checkout's. A worktree's stack (and its
-demo stack) goes once the worktree's last commit has been merged into `origin/main` (fetched first) with a
-merge commit, as pull requests are here; a squash or rebase merge isn't recognised, and that stack is kept.
+demo stack) goes once the worktree's last commit is in a merged pull request. Pull requests are squash-merged, which
+leaves the branch's own commits out of `main`, so `prune` asks GitHub (through `gh`); if it can't, the stack is kept.
 A branch just made from `main`, with nothing on it yet, is not merged. A merged worktree that still has
 uncommitted changes is kept and named in the output. A stack whose checkout has gone (removed with
 `git worktree remove` before `destroy`) is taken down by name, with its test database and its image. The
@@ -342,9 +367,9 @@ real cars and charging costs. They come from invented data only, in two ways:
 
 - **The app's own pages** (the expense list, the Add form, Settings, Invoice storage, Cars, Categories,
   Reminders, History) are taken by the browser suite, `tests/e2e/test_screenshots.py`, from the fixed-date data in
-  `tests/e2e/seed.py`. The same bytes come out every run, so an unchanged page gives an unchanged file. When
-  `main` changes, the *Docs screenshots* workflow retakes them into `docs/images/` and commits any that
-  differ (`[skip ci]`). Don't edit those files by hand; to see them locally run
+  `tests/e2e/seed.py`. The same bytes come out every run, so an unchanged page gives an unchanged file. They are retaken for
+  each release: `make release-prep` fetches them from the *Docs screenshots* workflow into the release's pull request, so
+  between releases a picture can be older than the text beside it. Don't edit those files by hand; to see them locally run
   `TEST_TESLAMATE=0 .venv/bin/python -m pytest -m e2e tests/e2e/test_screenshots.py` (files land in
   `.dev/e2e-screenshots`; `TEST_TESLAMATE=0` matches CI, and a run with TeslaMate draws a few pages differently).
   A new page is a new row in `SHOTS` there plus a reference in the docs.
@@ -391,5 +416,10 @@ Version numbering and the candidate-to-stable steps are in
 Three things check this, from cheapest to most thorough:
 
 - `tests/test_docs_drift.py` fails when the app reads a setting, or the Makefile has a target, that no page mentions.
-- The *Docs sync* workflow runs weekly on `main` (and by hand), reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/weekly`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
+- The *Docs sync* workflow is run by hand before a release. It reads the code changes since the last release and, if a page has fallen behind, opens one Markdown-only pull request from `docs-sync/release`. It never commits to a feature branch, so each pull request still updates its own docs. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 - `/docs-sync` in Claude Code sweeps the whole repo for drift on demand.
+- Claude Code sessions in this repository load `.claude/settings.json`: a Stop hook (`.claude/hooks/on-stop.sh`) that
+  won't let a session finish while ruff or vulture finds something (it gives up after three tries), and deny rules
+  for what no session should do: skip a hook with `--no-verify`, push to `main`, merge with `--admin`, discard work
+  (`git reset --hard`, `git clean`, dropping a stash), edit `docs/images/` or change its own hooks and settings.
+  The `verify` skill says which checks a change needs, and `REVIEW.md` how to review one.

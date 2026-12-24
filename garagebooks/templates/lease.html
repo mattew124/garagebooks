@@ -112,7 +112,7 @@
 {% endmacro %}
 {% block content %}
 <h1>Lease: {{ car.name }}</h1>
-<p><a href="{{ url_for('cars_page') }}">← Cars</a> · <a id="fbt-link" href="{{ url_for('car_fbt', car_id=car.id) }}">Costs, taxable value and contributions by FBT year</a></p>
+<p><a href="{{ url_for('cars_page') }}">← Cars</a> · <a id="fbt-link" href="{{ url_for('car_fbt', car_id=car.id) }}">Costs, taxable value and contributions by FBT year</a>{% if claims_enabled %} · <a id="provider-check-link" href="{{ url_for('provider_check', car_id=car.id) }}">Check against the provider's deductions</a>{% endif %}</p>
 <p class="row lease-add"><a class="button" id="add-lease-top" href="{{ url_for('car_lease_new', car_id=car.id) }}">Add a lease period</a>
   <small>A car can have several lease periods, one after another. Each keeps its own lease form and lease agreement.</small></p>
 {% if shown %}

@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation
+from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation, vendors
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_offer, claim_summary, local_day, offer_args, or_404, today_here
@@ -38,9 +38,9 @@ def after_tax_view(rows, rate_set):
     `rate_set` is whether any bracket is chosen at all."""
     costs, packaged, total, needs_gst = {}, 0, Decimal(0), set()
     for row in rows:
-        paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["budget_pool"], row["kind"])
-        cost = lease.effective_cost(row["amount"], paid_from_package, row["gst_free"], row["pretax_payment"],
-                                    row["posttax_payment"], row["marginal_rate"], gst_amount=row["gst_amount"])
+        paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"])
+        cost = lease.effective_cost(row["amount"], paid_from_package, row["gst_free"], row["marginal_rate"],
+                                    gst_amount=row["gst_amount"])
         if paid_from_package:
             packaged += 1
             costs[row["id"]] = cost
@@ -55,7 +55,6 @@ def form_context(ctx, values=None, errors=None, expense_id=None):
         account = db.onedrive_account(conn) if ctx.drive else None
         folders = db.car_folders(conn)
         return {
-            "leased_cars": db.lease_car_ids(conn),
             # Which storage each car's invoices go to, for the file picker: only where it can be used.
             "car_storage": {car_id: f["backend"] for car_id, f in folders.items() if store_for(ctx, f["backend"])},
             "default_storage": "onedrive" if ctx.drive else "local",
@@ -360,10 +359,20 @@ def linkt_message(n):
     return text
 
 
+def statement_message(n):
+    skipped = request.args.get("skipped", 0, type=int)
+    text = f"Added {n} fill-up{'' if n == 1 else 's'} from the bank statement."
+    if skipped:
+        text += f" Left {skipped} that {'was' if skipped == 1 else 'were'} already saved."
+    return text
+
+
 def import_message():
     n, renamed, failed = (request.args.get(k, 0, type=int) for k in ("n", "renamed", "rename_failed"))
     if request.args.get("from") == "linkt":
         return linkt_message(n)
+    if request.args.get("from") == "statement":
+        return statement_message(n)
     if request.args.get("from") == "acar":
         merged, sale = request.args.get("merged", 0, type=int), request.args.get("sale", 0, type=int)
         text = (f"Created the car {request.args.get('new_car', '')[:100]}. " if request.args.get("new_car") else "") \
@@ -391,6 +400,9 @@ def import_message():
     kept = request.args.get("leases", 0, type=int)
     if kept:
         text += f" Kept {kept} lease document{'' if kept == 1 else 's'} with {'its' if kept == 1 else 'their'} lease."
+    made = request.args.get("leases_made", 0, type=int)
+    if made:
+        text += f" Made {made} lease{'' if made == 1 else 's'} from {'its' if made == 1 else 'their'} form{'' if made == 1 else 's'}."
     copied, not_copied = (request.args.get(k, 0, type=int) for k in ("copied", "copy_failed"))
     if copied:
         text += f" Saved {copied} attached PDF{'' if copied == 1 else 's'} in the car's invoice storage."
@@ -409,7 +421,11 @@ def locate(ctx, values, current=None):
     if current and current["place"] == place and current["latitude"] is not None:
         values["latitude"], values["longitude"] = current["latitude"], current["longitude"]
         return
-    found = ctx.stations.find_place(place, station=values.get("vendor") if values.get("litres") is not None else None)
+    station = None
+    if values.get("litres") is not None:
+        with ctx.connect() as conn:
+            station = vendors.station_names(values.get("vendor"), vendors.alias_map(conn))
+    found = ctx.stations.find_place(place, station=station)
     values["latitude"], values["longitude"] = found if found else (None, None)
 
 

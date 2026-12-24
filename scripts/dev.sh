@@ -337,6 +337,13 @@ migrate_with_teslamate_image() {
 # loaded here: the app creates it when it starts, exactly as it does in production.
 # Sets FIRST_RUN for seed_data.
 prepare_database() {
+    local vol="${PROJECT}_dev-db" newest
+    # A test database left on an older PostgreSQL major (POSTGRES_NEWEST was raised) won't start on the new image.
+    newest="$(.venv/bin/python -c 'from garagebooks import compat; print(compat.POSTGRES_NEWEST)')"
+    if scripts/upgrade-dev-db.sh --needed "$vol" "$newest"; then
+        compose rm -sf dev-db >/dev/null 2>&1 || true
+        scripts/upgrade-dev-db.sh "$vol" "$newest"
+    fi
     compose up -d --wait dev-db
     FIRST_RUN=no
     if [ "$(dev_psql -At -c "SELECT to_regclass('public.cars') IS NULL")" = t ]; then
@@ -432,6 +439,9 @@ setup() {
         .venv/bin/pip install -q -r requirements-dev.txt
         touch "$stamp"
     fi
+    # pytest-playwright doesn't pin playwright, and each playwright release wants its own Chromium build, so a
+    # venv can be newer than the browsers on disk. This is a no-op when the right build is already there.
+    .venv/bin/playwright install chromium >/dev/null
     echo "dev: .venv ready"
     [ -f dev.env ] || echo "dev: no dev.env, so this stack is on localhost with defaults (see dev.env.example)"
     [ -e CLAUDE.local.md ] || [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] \
@@ -641,14 +651,17 @@ base_ref() {
     printf '%s' "${PRUNE_BASE[$common]}"
 }
 
-# Merged: the checkout's last commit is in the base (main), and isn't one of its own (first-parent)
-# commits. A branch just made from it, with nothing on it yet, is not merged. Pull requests here are
-# merged with a merge commit; a squash or rebase merge isn't recognised, so that stack is kept.
+# Merged: a squash-merged pull request holds the checkout's last commit (scripts/merged.sh asks GitHub), or the
+# base (main) does and it isn't one of its own (first-parent) commits. A branch just made from main, with nothing
+# on it yet, is not merged.
 branch_merged() {
     local dir="$1" base tip
     base="$(base_ref "$dir")"
     tip="$(git -C "$dir" rev-parse HEAD)" || return 1
-    git -C "$dir" merge-base --is-ancestor "$tip" "$base" 2>/dev/null || return 1
+    if ! git -C "$dir" merge-base --is-ancestor "$tip" "$base" 2>/dev/null; then
+        in_merged_pr "$dir" "$tip"
+        return
+    fi
     ! git -C "$dir" rev-list --first-parent "$base" | grep -qx "$tip"
 }
 
@@ -673,6 +686,8 @@ remove_stack_by_name() {
 prune() {
     local dry=0 project dir action reason
     [ "${1:-}" != --dry-run ] || dry=1
+    # shellcheck source=scripts/merged.sh
+    . "$ROOT/scripts/merged.sh"
     while IFS=$'\t' read -r project dir; do
         action=""
         if ! is_checkout "$dir"; then

@@ -1,0 +1,1 @@
+The import offers to make the lease from a lease form that has none yet (ticked by default, from the dates, payment and budgets the form states), and keeps the form with it. Tick all and Untick all buttons sit above the Import and Skip columns.

@@ -1,8 +1,8 @@
 """Screenshots of the app's own pages for the documentation, from the invented data in tests/e2e/seed.py.
 
 Always runs (so the pages are proven to draw), writing to .dev/e2e-screenshots. With E2E_SCREENSHOTS_DIR set
-(CI on `main` sets it to docs/images) the same files are written there instead, and the workflow commits any that
-changed. Same viewport, same data, fixed dates: an unchanged page gives the same bytes.
+(the *Docs screenshots* workflow does, for `make release-prep`) the same files are written there instead. Same viewport,
+same data, fixed dates and times: an unchanged page gives the same bytes.
 
 Not here: the Grafana dashboard, the OneDrive picker and the import preview, which need a whole stack
 (`scripts/dev.sh demo screenshots`). The OneDrive card is removed before the Invoice storage shot: it carries
@@ -38,13 +38,21 @@ def out_dir():
     OUT.mkdir(parents=True, exist_ok=True)
 
 
+@pytest.fixture()
+def fixed_history(admin, demo):
+    """The change history at a fixed time. Its rows are stamped as the data loads, and the table is append-only."""
+    admin.execute("ALTER TABLE garagebooks.change_log DISABLE TRIGGER append_only")
+    admin.execute("UPDATE garagebooks.change_log SET changed_at = '2026-03-02 09:30+10'")
+    admin.execute("ALTER TABLE garagebooks.change_log ENABLE TRIGGER append_only")
+
+
 def settle(page):
     page.wait_for_load_state("networkidle")
     page.evaluate("document.fonts.ready")
 
 
 @pytest.mark.parametrize(("name", "path", "full"), SHOTS, ids=[s[0] for s in SHOTS])
-def test_screenshot(page, demo, live_server, name, path, full):
+def test_screenshot(page, fixed_history, live_server, name, path, full):
     page.goto(live_server + path)
     expect_layout(page)
     if name == "storage-page":
@@ -54,6 +62,10 @@ def test_screenshot(page, demo, live_server, name, path, full):
                              ("app_url", "https://teslamate.example.com/garagebooks/")):
             if page.locator(f"[name={field}]").count():
                 page.fill(f"[name={field}]", value)
+    if name == "expense-form":      # it opens at the current date and time
+        page.fill("form [name=date]", "2026-03-02")
+        page.fill("form [name=time]", "09:30")
+        page.evaluate("document.activeElement.blur()")
     settle(page)
     page.screenshot(path=str(OUT / f"{name}.png"), full_page=full, animations="disabled", caret="hide")
 

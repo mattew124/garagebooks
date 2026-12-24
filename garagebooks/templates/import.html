@@ -32,6 +32,12 @@
 <form method="post" action="{{ url_for(kind ~ '_import_confirm', car_id=car.id, **link_args) }}" class="import" id="import-form"
       {% if scanning %}data-scan-url="{{ url_for(kind ~ '_import_scan', car_id=car.id, **link_args) }}" data-row-url="{{ url_for(kind ~ '_import_read', car_id=car.id, **link_args) }}" data-setup-label="Invoice storage page" hidden{% endif %}>
   <input type="hidden" name="count" value="{{ rows|length }}">
+  <div class="import-bulk" role="group" aria-label="Tick or untick every row">
+    <span>Import <button type="button" class="secondary" data-bulk="include" data-to="1">Tick all</button>
+      <button type="button" class="secondary" data-bulk="include" data-to="0">Untick all</button></span>
+    <span>Skip <button type="button" class="secondary" data-bulk="skip" data-to="1">Tick all</button>
+      <button type="button" class="secondary" data-bulk="skip" data-to="0">Untick all</button></span>
+  </div>
   <div class="table-wrap">
   <table class="import-table">
     <thead><tr><th>Import</th><th>Skip</th><th>{{ 'Email' if kind == 'mail' else 'File' }}</th><th>Date</th><th>Category</th><th>Vendor</th>

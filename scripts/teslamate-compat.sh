@@ -48,7 +48,7 @@ pass="$(openssl rand -hex 16)"
 # The postgres image's data dir is a VOLUME: every `docker rm` of this container needs -v, or its
 # anonymous volume is left behind.
 docker run -d --rm --name "$name" -e POSTGRES_USER=teslamate -e POSTGRES_DB=teslamate \
-    -e "POSTGRES_PASSWORD=$pass" postgres:18-trixie >/dev/null
+    -e "POSTGRES_PASSWORD=$pass" postgres:19-trixie >/dev/null
 until docker exec "$name" pg_isready -q -U teslamate -d teslamate; do sleep 1; done
 sleep 2   # initdb restarts the server once
 

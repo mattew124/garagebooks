@@ -273,6 +273,13 @@ class Connector:
         body = {"cars": list(cars), **({"since": since.isoformat()} if since else {})}
         return self.call("POST", "transactions", body, timeout=SYNC_TIMEOUT_SECONDS)
 
+    def deductions(self, cars, since=None):
+        """The salary the provider took for the package from `since` (a date; the connector chooses when None): a row
+        for each benefit, car and pay date (docs/claims-connector.md, POST /v1/deductions). Read only. A connector
+        that only knows claims answers 404."""
+        body = {"cars": list(cars), **({"since": since.isoformat()} if since else {})}
+        return self.call("POST", "deductions", body, timeout=SYNC_TIMEOUT_SECONDS)
+
     def preview(self, expense, invoice):
         return self.call("POST", "preview", {"expense": expense, "invoice": invoice})
 
@@ -484,6 +491,42 @@ def clean_transaction(item, car_ids):
             "kind": item.get("kind") if item.get("kind") in TRANSACTION_KINDS else "other",
             "car_id": car_id if isinstance(car_id, int) and not isinstance(car_id, bool) and car_id in car_ids else None,
             "claim_provider_id": text(item.get("claim_provider_id"), 200), "reference": text(item.get("reference"), 200)}
+
+
+def clean_deduction(item, car_ids):
+    """One row of the connector's deductions as the provider check reads it, or None if it is unusable:
+    {day, amount, code (the benefit code, upper case), tax ('pre', 'post' or None), car_id}. A car the app doesn't know is None."""
+    if not isinstance(item, dict):
+        return None
+    amount = number(item.get("amount"))
+    try:
+        day = date.fromisoformat(str(item.get("date"))[:10])
+    except ValueError:
+        return None
+    if amount is None:
+        return None
+    word = (text(item.get("tax_type"), 50) or "").lower().replace("-", "").replace(" ", "")
+    car_id = item.get("car_id")
+    return {"day": day, "amount": amount, "code": (text(item.get("benefit_code"), 50) or "").upper(),
+            "tax": {"pretax": "pre", "posttax": "post"}.get(word),
+            "car_id": car_id if isinstance(car_id, int) and not isinstance(car_id, bool) and car_id in car_ids else None}
+
+
+def provider_pay(rows, car_id, day):
+    """What the provider took on one pay date for a car: {posttax, gst, pretax, fee}, from clean_deduction rows. The
+    post-tax and pre-tax parts are the car's LEASE lines, the GST its CONTRIBGST line and the fee the package's
+    ADMIN FEE line (it belongs to no car). A line whose tax type the provider doesn't give is left out of both parts."""
+    out = {"posttax": Decimal("0.00"), "gst": Decimal("0.00"), "pretax": Decimal("0.00"), "fee": Decimal("0.00")}
+    for r in rows:
+        if r["day"] != day:
+            continue
+        if r["code"] == "ADMIN FEE" and r["car_id"] is None:
+            out["fee"] += r["amount"]
+        elif r["car_id"] == car_id and r["code"] == "CONTRIBGST":
+            out["gst"] += r["amount"]
+        elif r["car_id"] == car_id and r["code"] == "LEASE" and r["tax"]:
+            out[r["tax"] + "tax"] += r["amount"]
+    return out
 
 
 def match_by_figures(lines, expenses, days=0, tolerance=Decimal(0)):
