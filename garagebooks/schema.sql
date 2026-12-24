@@ -2109,3 +2109,18 @@ AS $fn$
            y.employee_saving, y.household_cost
     FROM garagebooks.lease_income_year() y
 $fn$;
+
+-- When the work was actually done, if that isn't the invoice's moment (occurred_at, which claims and financing go by).
+-- NULL: when it was invoiced. Reminders and the odometer estimate go by it.
+ALTER TABLE garagebooks.expense ADD COLUMN IF NOT EXISTS service_at timestamptz;
+
+-- Further times the same expense's work was done: four tyres bought, two fitted now (the expense's own service_at and
+-- wheels) and two later (a visit). Each says when, which wheels, and optionally the odometer then.
+CREATE TABLE IF NOT EXISTS garagebooks.expense_service_visit (
+    id          bigserial PRIMARY KEY,
+    expense_id  bigint NOT NULL REFERENCES garagebooks.expense (id) ON DELETE CASCADE,
+    service_at  timestamptz NOT NULL,
+    wheels      text[] CHECK (wheels <@ ARRAY['FL', 'FR', 'RL', 'RR']),
+    odometer_km numeric(9, 1) CHECK (odometer_km IS NULL OR odometer_km >= 0)
+);
+CREATE INDEX IF NOT EXISTS expense_service_visit_expense_idx ON garagebooks.expense_service_visit (expense_id);

@@ -279,8 +279,8 @@ def parse_for(ctx, conn, car, grouped):
     if grouped and not (form.get("last_date") or form.get("last_km")):
         last = db.last_done(conn, car["id"], category_id, item_id)
         if last:
-            form["last_date"] = last["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat()
-            form["last_km"] = "" if last["odometer_km"] is None else str(last["odometer_km"])
+            form["last_date"] = last["resolved_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat()
+            form["last_km"] = "" if last["resolved_km"] is None else str(last["resolved_km"])
     reading = sources.odometer_at(conn, ctx.teslamate(conn), car["id"], now)
     return validation.parse_reminder_form(form, {car["id"]}, {c["id"] for c in db.categories(conn)}, car["id"],
                                           {i["id"] for i in db.service_items(conn)},

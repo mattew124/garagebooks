@@ -986,7 +986,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function fill(manual, estimate = false) {
     if (tracked() === estimate) return;
-    const { car_id, date, time } = form.elements;
+    // The reading is for when the work was done, which is the service date and time if given.
+    const { car_id, service_date, service_time } = form.elements;
+    const date = service_date.value ? service_date : form.elements.date;
+    const time = service_date.value ? { value: service_time.value || "12:00" } : form.elements.time;
     if (!car_id.value || !date.value || !time.value) {
       if (manual) hint.textContent = "Pick the car, date and time first.";
       return;
@@ -1011,6 +1014,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (fillButton) fillButton.addEventListener("click", () => fill(true));
   if (estimateButton) estimateButton.addEventListener("click", () => fill(true, true));
+
+  // "Add another time": a further service visit's row, numbered after the ones there.
+  const addVisit = document.getElementById("add-visit");
+  if (addVisit) {
+    addVisit.addEventListener("click", () => {
+      const count = form.elements.visit_count;
+      const holder = document.getElementById("visit-rows");
+      holder.insertAdjacentHTML("beforeend", document.getElementById("visit-template").innerHTML.replaceAll("__N__", count.value));
+      count.value = String(Number(count.value) + 1);
+    });
+  }
 
   // Choosing the invoice PDF fills in what can be read from it, but never a field the person
   // has already typed in or changed.

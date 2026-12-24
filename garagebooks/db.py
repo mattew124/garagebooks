@@ -704,8 +704,8 @@ _SELECT = """
     SELECT e.id, e.car_id, c.name AS car_name, e.category_id, cat.name AS category,
            cat.kind, e.occurred_at, e.amount, e.odometer_km, e.vendor, e.notes,
            e.invoice_url, e.invoice_path, e.teslamate_charge_id, c.teslamate_car_id, e.packaged, e.period_start, e.period_end,
-           e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, cat.has_period, cat.has_litres,
-           CASE WHEN e.odometer_km IS NULL THEN garagebooks.odometer_estimate(e.car_id, e.occurred_at) END AS odometer_estimate,
+           e.gst_amount, e.card_payment_ref, e.bpay_biller_code, e.bpay_ref, e.wheels, e.service_at, cat.has_period, cat.has_litres,
+           CASE WHEN e.odometer_km IS NULL THEN garagebooks.odometer_estimate(e.car_id, COALESCE(e.service_at, e.occurred_at)) END AS odometer_estimate,
            e.litres, e.full_tank, e.missed_fill, e.unit_price, e.fuel_type_id, ft.name AS fuel_type, e.latitude, e.longitude, e.place, ff.distance_km AS fuel_distance_km, ff.tank_km AS fuel_tank_km,
            ff.tank_litres AS fuel_tank_litres, ff.l_per_100km AS fuel_l_per_100km, ff.price_per_litre,
            c.make AS car_make, c.model AS car_model, cat.budget_pool,
@@ -823,10 +823,10 @@ def get_expense(conn, expense_id):
 _FIELDS = ("car_id", "category_id", "occurred_at", "amount", "odometer_km",
            "vendor", "notes", "invoice_url", "invoice_path", "packaged", "period_start", "period_end",
            "gst_amount", "card_payment_ref", "bpay_biller_code", "bpay_ref", "litres", "full_tank", "missed_fill",
-           "unit_price", "latitude", "longitude", "place", "wheels", "fuel_type_id")
+           "unit_price", "latitude", "longitude", "place", "wheels", "fuel_type_id", "service_at")
 
 _DEFAULTS = {"fuel_type_id": None, "unit_price": None, "latitude": None, "longitude": None, "place": None, "litres": None, "full_tank": True, "missed_fill": False, "invoice_path": None, "packaged": None, "period_start": None, "period_end": None, "gst_amount": None,
-             "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None}
+             "card_payment_ref": None, "bpay_biller_code": None, "bpay_ref": None, "wheels": None, "service_at": None}
 
 
 def mark_missed_fill(conn, car_id, after):
@@ -1621,9 +1621,18 @@ def stored_open_reminders(conn, car_id):
                         (car_id,)).fetchall()
 
 
+# The latest time an expense's work was done, and the odometer then: the later of its own (the service time, else the
+# invoice's) and its further visits'.
+_LATEST_SERVICE = ("(SELECT at, km FROM (SELECT COALESCE(e.service_at, e.occurred_at) AS at, e.odometer_km AS km "
+                   "UNION ALL SELECT v.service_at, v.odometer_km FROM garagebooks.expense_service_visit v "
+                   "WHERE v.expense_id = e.id) x ORDER BY at DESC LIMIT 1)")
+
+
 def done_expenses(conn, car_id, category_id=None, service_item_id=None, limit=None):
     """A car's expenses for what a reminder is about, newest first: those with the service item ticked, else those in
-    the category, else none. With the columns a resolved reminder has, so the two can be listed together."""
+    the category, else none. With the columns a resolved reminder has, so the two can be listed together.
+    It was done when its work last was (`resolved_at`, with the odometer then): its service time or a later visit,
+    else when it was invoiced."""
     if service_item_id is not None:
         about, value = "EXISTS (SELECT 1 FROM garagebooks.expense_service_item s WHERE s.expense_id = e.id AND s.item_id = %s)", service_item_id
     elif category_id is not None:
@@ -1631,15 +1640,59 @@ def done_expenses(conn, car_id, category_id=None, service_item_id=None, limit=No
     else:
         return []
     return conn.execute(
-        "SELECT e.id, e.occurred_at, e.odometer_km, e.occurred_at AS resolved_at, e.odometer_km AS resolved_km, "
+        "SELECT e.id, e.occurred_at, d.km AS odometer_km, d.at AS resolved_at, d.km AS resolved_km, "
         "       e.id AS resolved_expense_id, e.occurred_at AS expense_at, e.vendor, e.amount, cat.name AS expense_category "
         "FROM garagebooks.expense e JOIN garagebooks.category cat ON cat.id = e.category_id "
-        f"WHERE e.car_id = %s AND {about} ORDER BY e.occurred_at DESC, e.id DESC LIMIT %s", (car_id, value, limit)).fetchall()
+        f"CROSS JOIN LATERAL {_LATEST_SERVICE} d "
+        f"WHERE e.car_id = %s AND {about} ORDER BY d.at DESC, e.id DESC LIMIT %s", (car_id, value, limit)).fetchall()
 
 
 def last_done(conn, car_id, category_id=None, service_item_id=None):
     """The latest of done_expenses, or None."""
     return next(iter(done_expenses(conn, car_id, category_id, service_item_id, limit=1)), None)
+
+
+def wheel_last_done(conn, car_id, category_id=None, service_item_id=None):
+    """-> {wheel: (when, odometer km)}: when each wheel (FL, FR, RL, RR) of a car was last done for a per-wheel item
+    (else category), by an expense's own wheels at its service time (else invoice time) or by a further visit's.
+    A wheel never done is left out; with neither item nor category, {}."""
+    if service_item_id is not None:
+        own = ("SELECT unnest(l.wheels) AS w, COALESCE(e.service_at, e.occurred_at) AS at, e.odometer_km AS km "
+               "FROM garagebooks.expense e JOIN garagebooks.expense_service_item l ON l.expense_id = e.id AND l.item_id = %(subject)s "
+               "WHERE e.car_id = %(car)s")
+        later = ("SELECT unnest(v.wheels), v.service_at, v.odometer_km FROM garagebooks.expense_service_visit v "
+                 "JOIN garagebooks.expense e ON e.id = v.expense_id "
+                 "JOIN garagebooks.expense_service_item l ON l.expense_id = e.id AND l.item_id = %(subject)s WHERE e.car_id = %(car)s")
+    elif category_id is not None:
+        own = ("SELECT unnest(e.wheels) AS w, COALESCE(e.service_at, e.occurred_at) AS at, e.odometer_km AS km "
+               "FROM garagebooks.expense e WHERE e.car_id = %(car)s AND e.category_id = %(subject)s")
+        later = ("SELECT unnest(v.wheels), v.service_at, v.odometer_km FROM garagebooks.expense_service_visit v "
+                 "JOIN garagebooks.expense e ON e.id = v.expense_id WHERE e.car_id = %(car)s AND e.category_id = %(subject)s")
+    else:
+        return {}
+    rows = conn.execute(f"SELECT DISTINCT ON (w) w, at, km FROM ({own} UNION ALL {later}) x ORDER BY w, at DESC",
+                        {"car": car_id, "subject": service_item_id if service_item_id is not None else category_id}).fetchall()
+    return {r["w"]: (r["at"], r["km"]) for r in rows}
+
+
+def latest_service(conn, expense_id):
+    """-> the row (`at`, `km`) of when an expense's work was last done and the odometer then (see _LATEST_SERVICE)."""
+    return conn.execute(f"SELECT d.at, d.km FROM garagebooks.expense e CROSS JOIN LATERAL {_LATEST_SERVICE} d "
+                        "WHERE e.id = %s", (expense_id,)).fetchone()
+
+
+def expense_visits(conn, expense_id):
+    """An expense's further service visits, earliest first."""
+    return conn.execute("SELECT id, service_at, wheels, odometer_km FROM garagebooks.expense_service_visit "
+                        "WHERE expense_id = %s ORDER BY service_at, id", (expense_id,)).fetchall()
+
+
+def set_expense_visits(conn, expense_id, visits):
+    """Replace an expense's further visits with `visits` (dicts of service_at, wheels, odometer_km)."""
+    conn.execute("DELETE FROM garagebooks.expense_service_visit WHERE expense_id = %s", (expense_id,))
+    for v in visits:
+        conn.execute("INSERT INTO garagebooks.expense_service_visit (expense_id, service_at, wheels, odometer_km) "
+                     "VALUES (%s, %s, %s, %s)", (expense_id, v["service_at"], v["wheels"], v["odometer_km"]))
 
 
 def recent_expenses(conn, car_id, limit=20):

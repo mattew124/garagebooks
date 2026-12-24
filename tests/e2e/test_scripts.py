@@ -52,6 +52,19 @@ def test_wheel_ticks(page, demo, live_server):
 
 
 @phone
+def test_further_service_times_can_be_added_to_the_form(page, demo, live_server):
+    """"Add another time" gives a numbered row of its own (the other two tyres, fitted later)."""
+    page.goto(live_server + "/new")
+    expect(page.locator("[data-visit]")).to_have_count(1)
+    page.click("#add-visit")
+    expect(page.locator("[data-visit]")).to_have_count(2)
+    page.fill("input[name=visit_date_1]", "2027-01-10")
+    page.locator("[data-visit]").nth(1).get_by_title("Rear left").click()
+    assert page.input_value("input[name=visit_count]") == "2"
+    assert fits_the_screen(page)
+
+
+@phone
 def test_amount_calculator(page, demo, live_server, marker):
     page.goto(live_server + "/new")
     amount = page.locator("input[name=amount]")

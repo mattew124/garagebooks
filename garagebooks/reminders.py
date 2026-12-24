@@ -198,8 +198,8 @@ def suggestions(conn, today, car_id=None, tz=None):
             last = db.last_done(conn, car["id"], category if not item else None, item)
             if last is None:
                 continue
-            when = last["occurred_at"].astimezone(tz).date() if tz else last["occurred_at"].date()
-            km = None if last["odometer_km"] is None else float(last["odometer_km"])
+            when = last["resolved_at"].astimezone(tz).date() if tz else last["resolved_at"].date()
+            km = None if last["resolved_km"] is None else float(last["resolved_km"])
             due_date, due_km = first_due(entry["months"], entry["km"], when, km, today, None)
             if due_date is None and due_km is None:
                 continue
@@ -313,10 +313,11 @@ def resolve(conn, teslamate, reminder_id, tz, expense=None, resolved_at=None, en
         return Resolution("missing")
     if expense is not None and expense["car_id"] != row["car_id"]:
         return Resolution("wrong_car")
-    when = expense["occurred_at"] if expense is not None else resolved_at
+    latest = db.latest_service(conn, expense["id"]) if expense is not None else None
+    when = latest["at"] if latest is not None else resolved_at
     km = None
-    if expense is not None and expense["odometer_km"] is not None:
-        km = float(expense["odometer_km"])
+    if latest is not None and latest["km"] is not None:
+        km = float(latest["km"])
     elif expense is None and entered_km is not None:
         km = float(entered_km)
     if km is None:

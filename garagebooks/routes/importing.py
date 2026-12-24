@@ -171,7 +171,7 @@ def import_row(n, **fields):
             "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
             "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
-            "car_body_type": "", "car_make": "", "car_model": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None,
+            "car_body_type": "", "car_make": "", "car_model": "", "service_date": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None,
             "candidates": [], **fields}
 
 
@@ -368,6 +368,8 @@ def read_file(ctx, store, car, imp, n, f):
         gst_amount=f"{guess['gst_amount']:.2f}" if guess["gst_amount"] is not None else "",
         card_payment_ref=guess["card_payment_ref"] or "", bpay_biller_code=guess["bpay_biller_code"] or "",
         bpay_ref=guess["bpay_ref"] or "",
+        service_date=(guess["service_date"].isoformat()
+                      if guess["service_date"] and guess["service_date"] != guess["date"] else ""),
         period_start=guess["period_start"].isoformat() if guess["period_start"] else "",
         period_end=guess["period_end"].isoformat() if guess["period_end"] else "",
         note=("Couldn't read the " + ", ".join(guess["missing"]) + ": fill in to import."
@@ -390,9 +392,10 @@ def read_file(ctx, store, car, imp, n, f):
         row.update(skip=True, include=False,
                    note="Doesn't look like an invoice (no amount, no invoice words): skipped. Untick Skip to import it.")
     if guess["date"] and not row["odometer_km"]:
+        done_on = guess["service_date"] or guess["date"]         # the odometer is for when the work was done
         with ctx.connect() as conn:
             reading = sources.odometer_at(conn, ctx.teslamate(), car["id"],
-                                          datetime.combine(guess["date"], dtime(12), ZoneInfo(ctx.tz)), manual=False)
+                                          datetime.combine(done_on, dtime(12), ZoneInfo(ctx.tz)), manual=False)
         if reading is not None:
             row["odometer_km"] = f"{reading.km:.1f}".rstrip("0").rstrip(".")
             row["odo_note"] = "from TeslaMate"

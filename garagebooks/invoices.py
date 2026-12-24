@@ -239,6 +239,21 @@ def _date_from_filename(name):
     return _valid(2000 + int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 
+# The day the work was done, when a garage's invoice says so apart from the invoice date.
+SERVICE_DATE = re.compile(
+    r"(?:date\s+of\s+(?:service|work)|service\s+date|date\s+serviced|date\s+completed|(?:work|job)\s+completed(?:\s+(?:on|date))?"
+    r"|completed\s+(?:on|date))\s*:?\s*" + _LABELLED_DATE, re.I)
+
+
+def _service_date(text):
+    m = SERVICE_DATE.search(text)
+    if not m:
+        return None
+    if m.group(1):
+        return _valid(_full_year(m.group(3)), int(m.group(2)), int(m.group(1)))
+    return _parse_date(f"{m.group(4)} {m.group(5)} {m.group(6)}")
+
+
 def _date_from_text(text):
     for m in TEXT_DATE.finditer(text):
         if m.group(1):
@@ -1050,6 +1065,7 @@ def propose(folder, name, text, categories, learned=None, multi_amount=None, fue
     out = {"time": at if when == stamp else None,
            "litres": figures[0] if figures else None, "unit_price": figures[1] if figures else None,
            "fuel_grade": fuel_grade(text + "\n" + fuel_text) if fuel_receipt else None,
+           "service_date": _service_date(text),
            "date": when, "category": category, "vendor": vendor, "amount": amount, "odometer_km": odometer,
            "car_details": _car_details(text),
            "gst_amount": gst, "card_payment_ref": card_ref, "bpay_biller_code": biller, "bpay_ref": bpay_ref,

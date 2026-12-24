@@ -9,6 +9,10 @@
     <dt>Car</dt><dd>{{ e.car_name }}</dd>
     <dt>Category</dt><dd><span class="chip hue-{{ e.category_id % 10 }}">{{ e.category }}</span>{% if services %} · {{ services|join(', ') }}{% endif %}{% if e.wheels %} · {{ wheels_text(e.wheels) }}{% endif %}</dd>
     <dt>When</dt><dd>{{ e.occurred_at|when }}</dd>
+    {% if e.service_at %}<dt>Done</dt><dd>{{ e.service_at|when }}{% if e.wheels %} <small>({{ wheels_text(e.wheels) }})</small>{% endif %}</dd>{% endif %}
+    {% for what, last in wheel_history %}<dt>Each wheel last done <small>({{ what }})</small></dt>
+    <dd>{% for code, label in wheel_names.items() if code in last %}{{ label }}: {{ last[code][0]|day }}{% if last[code][1] is not none %} at {{ last[code][1]|km }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</dd>{% endfor %}
+    {% for v in visits %}<dt>Also done</dt><dd>{{ v.service_at|when }}{% if v.wheels %} <small>({{ wheels_text(v.wheels) }})</small>{% endif %}{% if v.odometer_km is not none %} · {{ v.odometer_km|km }}{% endif %}</dd>{% endfor %}
     <dt>Amount</dt><dd>{{ e.amount|money }}{% if after_cost is not none %} <small>({{ after_cost|money }} after tax)</small>{% endif %}{% if e.gst_amount is not none %} <small>· GST {{ e.gst_amount|money }}</small>{% endif %}</dd>
     {% if e.vendor %}<dt>Vendor</dt><dd>{{ e.vendor }}</dd>{% endif %}
     {% if e.place %}<dt>Location</dt><dd>{{ e.place }}</dd>{% endif %}

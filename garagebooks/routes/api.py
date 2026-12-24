@@ -68,8 +68,8 @@ def api_reminder_last(ctx):
         row = db.last_done(conn, car_id, request.args.get("category_id", type=int), request.args.get("service_item_id", type=int))
     if row is None:
         return jsonify(date=None, km=None)
-    return jsonify(date=row["occurred_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat(),
-                   km=None if row["odometer_km"] is None else float(row["odometer_km"]))
+    return jsonify(date=row["resolved_at"].astimezone(ZoneInfo(ctx.tz)).date().isoformat(),
+                   km=None if row["resolved_km"] is None else float(row["resolved_km"]))
 
 
 def keep_photo_as_taken(ctx, data):
