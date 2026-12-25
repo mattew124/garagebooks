@@ -139,7 +139,8 @@
     <label>Time <input type="time" name="time" value="{{ values.time }}" required></label>
   </div>
   {% set visits = values.get('visits') or [] %}
-  <fieldset class="service-when" id="service-when">
+  {% set work_on = categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|list %}
+  <fieldset class="service-when" id="service-when" {{ '' if work_on and takes_work_date(work_on[0]) else 'hidden' }}>
     <legend><small>When the work was done <span class="muted">(optional: only if not the invoice's date and time. Reminders and the odometer go by it.)</span></small></legend>
     <div class="row">
       <label>Service date <input type="date" name="service_date" value="{{ values.service_date }}">{{ err('service_date') }}</label>

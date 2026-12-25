@@ -55,6 +55,7 @@ def test_wheel_ticks(page, demo, live_server):
 def test_further_service_times_can_be_added_to_the_form(page, demo, live_server):
     """"Add another time" gives a numbered row of its own (the other two tyres, fitted later)."""
     page.goto(live_server + "/new")
+    page.select_option("select[name=category_id]", label="Tyres")
     expect(page.locator("[data-visit]")).to_have_count(1)
     page.click("#add-visit")
     expect(page.locator("[data-visit]")).to_have_count(2)

@@ -683,6 +683,12 @@ def expense_services(conn, expense_ids=None):
     return got
 
 
+def takes_work_date(category):
+    """Whether a category is work on the car, which can be done on another day than it is invoiced, or in parts:
+    a service, or one that says which wheels (tyres). Only these have a service date and further times."""
+    return category["name"] == SERVICE_CATEGORY or bool(category.get("per_wheel"))
+
+
 def service_category_id(conn):
     row = conn.execute("SELECT id FROM garagebooks.category WHERE name = %s", (SERVICE_CATEGORY,)).fetchone()
     return row["id"] if row else None
