@@ -7,6 +7,7 @@ invented, on the worked example of tests/test_associate_tax.py: a car valued at 
 1 July 2026 for $1,000 a month; you at 39% (37% and not exempt), the associate at 30% + 2% (stands for $90,000.50).
 """
 
+import re
 from decimal import Decimal
 
 import psycopg
@@ -343,3 +344,31 @@ def test_the_first_lease_tick_is_kept_on_an_associate_lease_only(app):
         with connect(url) as conn:
             assert conn.execute("SELECT first_lease FROM garagebooks.lease ORDER BY id DESC LIMIT 1").fetchone()["first_lease"] is kept
             conn.execute("DELETE FROM garagebooks.lease")
+
+
+# ---- the admin fee is one fee for the package, shared by the leases active on a pay -----------------------------
+
+def test_the_providers_admin_fee_is_shared_by_the_leases_active_on_a_pay_not_charged_twice(admin):
+    try:
+        one = associate_lease(admin, package_name="Example package", admin_fee="2.00", start="2026-07-01", end="2026-12-31")
+        admin.execute("INSERT INTO garagebooks.car (id, name, kind) VALUES (2, 'Second car', 'ICE') ON CONFLICT DO NOTHING")
+        two = associate_lease(admin, car_id=2, package_name="Example package", admin_fee="2.00", start="2026-10-01", end="2027-06-30")
+        by = {}
+        for row in admin.execute("SELECT lease_id, sum(admin_fees) AS fees FROM garagebooks.lease_income_year() GROUP BY lease_id"):
+            by[row["lease_id"]] = row["fees"]
+        # monthly pays: Jul-Sep alone (3 x 2.00) + Oct-Dec shared (3 x 1.00) = 9.00; Oct-Dec shared (3 x 1.00) + Jan-Jun alone (6 x 2.00) = 15.00
+        assert (by[one], by[two]) == (D("9.00"), D("15.00"))
+    finally:
+        clean(admin)
+        admin.execute("DELETE FROM garagebooks.car WHERE id = 2")
+
+
+def test_an_associate_lease_keeps_no_car_cost_and_a_first_lease_no_opening_value(app):
+    client, url, car_id = app
+    form = good_form(associate_lease="on", car_cost="60,000", first_lease="on", depreciation_value="30,000", financier="")
+    assert client.post(f"/cars/{car_id}/lease/new", data=form, headers=ORIGIN).status_code == 303
+    with connect(url) as conn:
+        row = conn.execute("SELECT car_cost, depreciation_value, first_lease FROM garagebooks.lease").fetchone()
+    assert (row["car_cost"], row["depreciation_value"], row["first_lease"]) == (None, None, True)
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(f"/cars/{car_id}/lease").data.decode()))
+    assert "Depreciation starts from the FBT base value" in page and "Car's cost" not in page

@@ -34,7 +34,10 @@
     <div><dt>End</dt><dd>{{ l.end_date.strftime('%d %b %Y') }}</dd></div>
     {% if l.refinance_date %}<div><dt>Refinanced</dt><dd>{{ l.refinance_date.strftime('%d %b %Y') }}</dd></div>{% endif %}
     <div><dt>Term</dt><dd>{{ l.term_months }} months</dd></div>
-    <div><dt>Car's cost</dt><dd>{{ money_or_dash(l.car_cost) }}</dd></div>
+    {% if l.associate_lease %}<div><dt>Depreciation starts from</dt><dd>{% if l.first_lease %}the FBT base value ({{ money_or_dash(l.fbt_base_value) }}), as the car's first lease
+      {% elif l.depreciation_value is not none %}{{ l.depreciation_value|money }}, entered for this lease
+      {% else %}where the car's previous lease ended{% endif %}</dd></div>
+    {% else %}<div><dt>Car's cost</dt><dd>{{ money_or_dash(l.car_cost) }}</dd></div>{% endif %}
     {% if not l.associate_lease %}<div><dt>Residual</dt><dd class="residual">{{ money_or_dash(f.residual_amount) }} <small>({{ pct(f.residual_percent) }} of cost)</small></dd></div>{% endif %}
   </dl>
   {% if f.minimum_residual_percent is not none and not l.associate_lease %}
@@ -50,7 +53,7 @@
     <div><dt>Paid</dt><dd>{{ frequencies[l.pay_frequency] }}</dd></div>
     <div><dt>Pre-tax</dt><dd>{{ l.pretax_payment|money }}</dd></div>
     <div><dt>Post-tax</dt><dd>{{ l.posttax_payment|money }}</dd></div>
-    <div><dt>Provider's admin fee</dt><dd>{{ l.admin_fee|money }}</dd></div>
+    <div><dt>Provider's admin fee</dt><dd>{{ l.admin_fee|money }} <small>(one fee for the package, shared by the leases active on a pay)</small></dd></div>
     <div><dt>Total per pay</dt><dd class="derived">{{ f.total_per_pay|money }}</dd></div>
     <div><dt>Pays per year</dt><dd class="derived">{{ f.pays_per_year }}</dd></div>
     <div><dt>Yearly payments</dt><dd class="derived">{{ f.yearly_payments|money }}</dd></div>
@@ -62,6 +65,11 @@
     <div><dt>Valuation method</dt><dd>{{ fbt_methods[l.fbt_method] }}</dd></div>
     <div><dt>Statutory percentage</dt><dd>{{ pct(l.statutory_percent) }}</dd></div>
     <div><dt>Exempt electric car</dt><dd>{{ 'Yes' if l.ev_exempt else 'No' }}</dd></div>
+    {% if f.fbt_required_per_pay is not none %}<div id="fbt-required-{{ l.id }}"><dt>Post-tax payment that cancels FBT</dt><dd class="derived">{{ f.fbt_required_per_pay|money }} a pay
+      <small>({{ f.fbt_required_year|money }} a year){% if not l.ev_exempt %}: this lease pays {{ l.posttax_payment|money }} a pay,
+      {% if f.fbt_required_difference == 0 %}exactly that{% elif f.fbt_required_difference > 0 %}{{ f.fbt_required_difference|money }} more{% else %}{{ (f.fbt_required_difference|abs)|money }} less{% endif %}{% endif %}</small></dd></div>
+    {% else %}<div id="fbt-required-{{ l.id }}"><dt>Post-tax payment that cancels FBT</dt><dd>—
+      <small>(not worked out: {{ 'the operating cost method is used' if l.fbt_method != 'statutory' else 'no FBT base value is entered' }})</small></dd></div>{% endif %}
     {% if l.charging_reimbursed %}<div><dt>Home charging reimbursed</dt><dd>Yes, at the ATO's cents-per-km rate</dd></div>{% endif %}
     <div><dt>Tax treatment</dt><dd>{% if l.tax_treatment == 'other' %}{{ l.tax_treatment_note or 'Other' }}{% elif l.tax_treatment %}{{ tax_treatments[l.tax_treatment] }}{% else %}—{% endif %}</dd></div>
     <div><dt>Estimated km per year</dt><dd>{{ (l.estimated_km_per_year|km) if l.estimated_km_per_year is not none else '—' }}</dd></div>
@@ -76,9 +84,6 @@
     {% endif %}{% endfor %}
     <div><dt>Total of budgets</dt><dd class="derived">{{ f.budget_total|money }}</dd></div>
   </dl>
-  <p class="budget-check" id="budget-check-{{ l.id }}"><small>The pre-tax and post-tax payments come to {{ f.yearly_before_admin|money }} a year, before the admin fee.
-    {% if f.budget_gap == 0 %}The budgets add up to exactly that.
-    {% else %}The budgets differ from that by {{ (f.budget_gap|abs)|money }} ({{ 'more' if f.budget_gap > 0 else 'less' }}): check them against the statement.{% endif %}</small></p>
   {% else %}<p class="empty">No budgets entered.</p>{% endif %}
   {% if l.later_budgets %}<p><small>Later budget changes: {{ l.later_budgets|length }}.</small></p>{% endif %}
   {% endif %}

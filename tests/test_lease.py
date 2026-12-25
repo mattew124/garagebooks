@@ -65,7 +65,7 @@ def good_form(**over):
             "tax_treatment": "employee_contribution", "tax_treatment_note": "",
             "estimated_km_per_year": "15,000", "rego_expiry": (today + timedelta(days=200)).isoformat(),
             "rego_renewed_by_provider": "on",
-            "budget_lease": "8450", "budget_fuel_charging": "1200", "budget_insurance": "1500",
+            "budget_fuel_charging": "1200", "budget_insurance": "1500",
             "budget_registration": "900", "budget_maintenance": "600", "budget_tyres": "400", "budget_other": ""}
     data.update(over)
     return data
@@ -88,7 +88,7 @@ def test_the_schema_can_be_applied_twice_and_keeps_a_lease(empty_db, monkeypatch
     start(empty_db, monkeypatch)
     with connect(empty_db) as conn:
         assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease").fetchone()["n"] == 1
-        assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease_budget").fetchone()["n"] == 6
+        assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease_budget").fetchone()["n"] == 5
 
 
 def pools(conn):
@@ -256,15 +256,30 @@ def test_payment_figures():
     assert lease.yearly_payments(sample(pay_frequency="monthly")) == Decimal("3900.00")
 
 
-def test_budgets_are_totalled_against_the_payments():
-    budgets = [{"pool": "lease", "yearly_amount": Decimal("8450"), "effective_from": date(2026, 1, 1)},
-               {"pool": "tyres", "yearly_amount": Decimal("400"), "effective_from": date(2026, 1, 1)},
+def test_budgets_are_totalled_from_the_first_set():
+    budgets = [{"pool": "tyres", "yearly_amount": Decimal("400"), "effective_from": date(2026, 1, 1)},
                {"pool": "tyres", "yearly_amount": Decimal("600"), "effective_from": date(2027, 1, 1)}]
     figures = lease.derived(sample(), budgets, date(2026, 6, 1))
-    assert figures["budget_total"] == Decimal("8850") and figures["budget_gap"] == Decimal("530.00")   # the first set only
+    assert figures["budget_total"] == Decimal("400")                  # the first set only
     assert lease.budget_on(budgets, "tyres", date(2026, 12, 31)) == Decimal("400")
     assert lease.budget_on(budgets, "tyres", date(2027, 1, 1)) == Decimal("600")
     assert lease.budget_on(budgets, "tyres", date(2025, 12, 31)) is None and lease.budget_on(budgets, "other", date(2027, 1, 1)) is None
+
+
+def test_the_post_tax_payment_that_cancels_fbt_is_worked_out_for_a_year_and_a_pay():
+    row = sample(fbt_base_value=Decimal("21000"), fbt_method="statutory", statutory_percent=Decimal("20"), ev_exempt=False)
+    figures = lease.derived(row, [], date(2026, 6, 1))
+    assert (figures["fbt_required_year"], figures["fbt_required_per_pay"]) == (Decimal("4200.00"), Decimal("161.54"))
+    assert figures["fbt_required_difference"] == Decimal("-141.54")             # this lease's 20 a pay, 141.54 short
+    exempt = lease.derived({**row, "ev_exempt": True}, [], date(2026, 6, 1))
+    assert (exempt["fbt_required_year"], exempt["fbt_required_per_pay"]) == (Decimal("0.00"), Decimal("0.00"))
+    for over in ({"fbt_base_value": None}, {"fbt_method": "operating_cost"}):
+        none = lease.derived({**row, **over}, [], date(2026, 6, 1))
+        assert none["fbt_required_year"] is None and none["fbt_required_per_pay"] is None
+
+
+def test_lease_payments_are_not_a_budget_pool():
+    assert "lease" not in lease.POOLS
 
 
 def test_residual_is_worked_out_either_way_and_held_against_the_minimum():
@@ -317,13 +332,15 @@ def test_add_shows_the_lease_with_its_figures(app):
     assert "$325.00" in page and "$8,450.00" in page and "$28,125.00" in page and "46.875%" in page
     assert "ATO minimum residual for 3 years: 46.875%" in re.sub(r"\s+", " ", page) and "meets it" in page
     assert "1,000 day" in page or "days remaining" in page
-    assert "$13,050.00" in page          # total of the budgets
-    assert "come to $8,320.00 a year" in page and "differ from that by $4,730.00 (more)" in page
+    assert "$4,600.00" in page          # total of the budgets
+    assert "budget-check" not in page and "Lease payments" not in page                  # the lease payment is no pool
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    assert "Post-tax payment that cancels FBT $476.92 a pay ($12,400.00 a year): this lease pays $20.00 a pay, $456.92 less" in text
     with connect(url) as conn:
         row = conn.execute("SELECT * FROM garagebooks.lease").fetchone()
         assert row["residual_amount"] is None and row["residual_percent"] == Decimal("46.875")
         budgets = conn.execute("SELECT pool, effective_from FROM garagebooks.lease_budget").fetchall()
-        assert len(budgets) == 6 and {b["effective_from"] for b in budgets} == {row["start_date"]}
+        assert len(budgets) == 5 and {b["effective_from"] for b in budgets} == {row["start_date"]}
 
 
 def test_a_mistake_keeps_what_was_typed_and_marks_the_field(app):
@@ -373,7 +390,7 @@ def test_edit_changes_the_lease_and_its_first_budgets_only(app):
     assert 'value="Example Finance"' in form and 'name="budget_tyres"' in form and 'value="400.00"' in form
     new_start = row["start_date"] + timedelta(days=10)
     resp = client.post(f"/cars/{car_id}/lease/{row['id']}/edit", headers=ORIGIN, data=good_form(
-        financier="Other Finance", start_date=new_start.isoformat(), budget_tyres="450", budget_lease=""))
+        financier="Other Finance", start_date=new_start.isoformat(), budget_tyres="450"))
     assert resp.status_code == 303 and "msg=lease_saved" in resp.headers["Location"]
     with connect(url) as conn:
         assert conn.execute("SELECT financier FROM garagebooks.lease").fetchone()["financier"] == "Other Finance"
@@ -429,7 +446,7 @@ def test_reading_functions(app):
         assert db.current_lease(conn, car_id, today + timedelta(days=5000)) is None
         row = db.car_leases(conn, car_id)[0]
         assert db.get_lease(conn, row["id"], car_id)["id"] == row["id"] and db.get_lease(conn, row["id"], car_id + 1) is None
-        assert len(db.lease_budgets(conn, row["id"])) == 6
+        assert len(db.lease_budgets(conn, row["id"])) == 5
 
 
 # ---- the category pool ------------------------------------------------------------------------
@@ -462,7 +479,7 @@ def test_the_restricted_role_can_use_leases_and_pools(pg, admin):
         lease_id = conn.execute(
             "INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, pay_frequency) "
             "VALUES (1, 'F', '2026-01-01', '2029-01-01', 36, 'weekly') RETURNING id").fetchone()["id"]
-        conn.execute("INSERT INTO garagebooks.lease_budget VALUES (%s, 'lease', 100, '2026-01-01')", (lease_id,))
+        conn.execute("INSERT INTO garagebooks.lease_budget VALUES (%s, 'tyres', 100, '2026-01-01')", (lease_id,))
         conn.execute("UPDATE garagebooks.lease SET financier = 'G' WHERE id = %s", (lease_id,))
         assert conn.execute("SELECT budget_pool FROM garagebooks.category WHERE name = 'Insurance'").fetchone()
         conn.execute("UPDATE garagebooks.category SET budget_pool = budget_pool WHERE name = 'Insurance'")
@@ -501,7 +518,7 @@ def test_with_budgets_off_the_lease_form_has_no_budget_boxes_and_what_is_posted_
     assert add(client, car_id).status_code == 303                 # good_form still carries budget_* values
     assert count(url, "lease") == 1 and count(url, "lease_budget") == 0
     page = client.get(f"/cars/{car_id}/lease").data.decode()
-    assert "Yearly budgets" not in page and "No budgets entered" not in page and "$13,050.00" not in page
+    assert "Yearly budgets" not in page and "No budgets entered" not in page and "$4,600.00" not in page
     with connect(url) as conn:
         lease_id = conn.execute("SELECT id FROM garagebooks.lease").fetchone()["id"]
     assert "budget_tyres" not in client.get(f"/cars/{car_id}/lease/{lease_id}/edit").data.decode()
@@ -513,7 +530,7 @@ def test_parsing_with_budgets_off_leaves_them_out_and_with_them_on_reads_them():
     assert off[1] == {} and off[0]["budgets"] is None                   # not even a mistake in them is reported
     on, errors = validation.parse_lease_form(good_form(), lease.POOLS, lease.FREQUENCIES, lease.FBT_METHODS,
                                              lease.TAX_TREATMENTS, budgets_on=True)
-    assert errors == {} and on["budgets"]["lease"] == Decimal("8450.00")
+    assert errors == {} and "lease" not in on["budgets"]
 
 
 def test_editing_with_budgets_off_keeps_the_saved_budgets_and_moves_them_with_the_start_date(app):
@@ -527,16 +544,16 @@ def test_editing_with_budgets_off_keeps_the_saved_budgets_and_moves_them_with_th
         conn.execute("INSERT INTO garagebooks.lease_budget VALUES (%s, 'tyres', 650, %s)", (row["id"], later))
     new_start = row["start_date"] + timedelta(days=10)
     resp = client.post(f"/cars/{car_id}/lease/{row['id']}/edit", headers=ORIGIN,
-                       data=good_form(start_date=new_start.isoformat(), budget_tyres="1", budget_lease=""))
+                       data=good_form(start_date=new_start.isoformat(), budget_tyres="1"))
     assert resp.status_code == 303
     with connect(url) as conn:
         budgets = {(b["pool"], b["effective_from"]): b["yearly_amount"] for b in conn.execute("SELECT * FROM garagebooks.lease_budget")}
-    assert len(budgets) == 7                                            # none dropped, none added
-    assert budgets[("tyres", new_start)] == 400 and budgets[("lease", new_start)] == Decimal("8450.00")   # as saved, now from the new start
+    assert len(budgets) == 6                                            # none dropped, none added
+    assert budgets[("tyres", new_start)] == 400 and ("lease", new_start) not in budgets   # as saved, now from the new start
     assert budgets[("tyres", later)] == 650
     assert all(start in (new_start, later) for _pool, start in budgets)
     budgets_on(url)                                                     # turned on again: they are all there
-    assert "$13,050.00" in client.get(f"/cars/{car_id}/lease").data.decode()
+    assert "$4,600.00" in client.get(f"/cars/{car_id}/lease").data.decode()
 
 
 def test_with_budgets_off_the_categories_page_has_no_pool_selectors(app):
@@ -743,7 +760,7 @@ def test_a_lease_form_is_read_into_the_forms_fields(app, monkeypatch):
     fields = resp.get_json()["fields"]
     assert fields["associate_lease"] is True and fields["start_date"] == "2026-07-01" and fields["end_date"] == "2028-06-30"
     assert fields["term_months"] == "24" and fields["pay_frequency"] == "fortnightly" and fields["pretax_payment"] == "500.00"
-    assert fields["budget_lease"] == "13000.00" and fields["budget_insurance"] == "1150.00"
+    assert "budget_lease" not in fields and fields["budget_insurance"] == "1150.00"
     for private in ("Alex", "Sample", "0400", "000AAA"):
         assert private not in resp.get_data(as_text=True)
 

@@ -1431,6 +1431,7 @@ DECLARE
     real record;
     gap integer;
     projected integer;
+    projected_fee numeric;
     carry numeric;
     prev_car smallint;
     car_max numeric;
@@ -1454,9 +1455,15 @@ BEGIN
             lease_id := l.id; car_id := l.car_id; associate := l.associate_lease; income_year := y;
             days_held := last_day - first_day + 1;
             days_in_year := make_date(y + 1, 7, 1) - make_date(y, 7, 1);
+            -- the provider's admin fee is one fee for the package: the leases active on a pay share it
             SELECT count(*), count(*) FILTER (WHERE seen.first_day IS NULL
-                                              OR p.d NOT BETWEEN seen.first_day - gap AND seen.last_day + gap)
-            INTO pays, projected FROM generate_series(0, 2000) n
+                                              OR p.d NOT BETWEEN seen.first_day - gap AND seen.last_day + gap),
+                   COALESCE(sum(l.admin_fee / GREATEST(1, (SELECT count(*) FROM garagebooks.lease o
+                                                           WHERE o.admin_fee > 0 AND p.d BETWEEN o.start_date AND o.end_date
+                                                             AND o.package_name IS NOT DISTINCT FROM l.package_name)))
+                            FILTER (WHERE seen.first_day IS NULL
+                                    OR p.d NOT BETWEEN seen.first_day - gap AND seen.last_day + gap), 0)
+            INTO pays, projected, projected_fee FROM generate_series(0, 2000) n
             CROSS JOIN LATERAL (SELECT CASE l.pay_frequency WHEN 'weekly' THEN l.start_date + 7 * n
                                                             WHEN 'fortnightly' THEN l.start_date + 14 * n
                                                             ELSE (l.start_date + make_interval(months => n))::date END AS d) p
@@ -1466,7 +1473,8 @@ BEGIN
                    COALESCE(sum(d.amount) FILTER (WHERE d.code = 'LEASE' AND d.tax = 'post'), 0) AS post,
                    COALESCE(sum(d.amount) FILTER (WHERE d.code = 'CONTRIBGST'), 0) AS gst,
                    COALESCE(round(sum(d.amount / (SELECT count(*) FROM garagebooks.lease o WHERE o.admin_fee > 0
-                                                  AND d.day BETWEEN o.start_date AND o.end_date))
+                                                  AND d.day BETWEEN o.start_date AND o.end_date
+                                                  AND o.package_name IS NOT DISTINCT FROM l.package_name))
                                   FILTER (WHERE d.code = 'ADMIN FEE' AND l.admin_fee > 0), 2), 0) AS fee,
                    count(DISTINCT d.day) FILTER (WHERE d.code = 'LEASE') AS days
             INTO real FROM garagebooks.provider_deduction d
@@ -1476,7 +1484,7 @@ BEGIN
             contribution := real.post + round(l.posttax_payment * projected, 2);
             payments := real.pre + real.post + round((l.pretax_payment + l.posttax_payment) * projected, 2);
             contribution_gst := real.gst + round(l.posttax_payment / 11 * projected, 2);
-            admin_fees := real.fee + round(l.admin_fee * projected, 2);
+            admin_fees := real.fee + round(projected_fee, 2);
             pretax := real.pre + round(l.pretax_payment * projected, 2) + admin_fees + contribution_gst;
             setup_fee := CASE WHEN garagebooks.income_year(COALESCE(l.setup_fee_date, l.start_date)) = y
                               THEN COALESCE(l.setup_fee, 0) ELSE 0 END;
@@ -2124,3 +2132,8 @@ CREATE TABLE IF NOT EXISTS garagebooks.expense_service_visit (
     odometer_km numeric(9, 1) CHECK (odometer_km IS NULL OR odometer_km >= 0)
 );
 CREATE INDEX IF NOT EXISTS expense_service_visit_expense_idx ON garagebooks.expense_service_visit (expense_id);
+
+-- The lease payment is not a budget pool: the lease sets it and it doesn't change, so it is not budgeted. Budgets
+-- once entered for it are dropped (the lease's own payments hold the figure), and no category keeps it.
+DELETE FROM garagebooks.lease_budget WHERE pool = 'lease';
+UPDATE garagebooks.category SET budget_pool = NULL WHERE budget_pool = 'lease';

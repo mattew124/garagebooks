@@ -43,8 +43,8 @@ the lease form can still be read to fill in the boxes.
 
 | Group | What you enter |
 |---|---|
-| Finance | Whether it is an associate lease, the salary packaging provider, the financier, start and end dates, the refinance date if there was one, the term in months, the car's cost (or financed amount), and the residual (balloon) as an amount or a percentage of the cost. For an associate lease, tick **First lease of this car** and depreciation starts from the FBT base value (up to the ATO's car limit); a renewal leaves it unticked and carries on from where the car's last lease ended. A value for depreciation overrides the starting value. The car's cost is never used. The depreciation from your tax return (the FBT year report) checks each year and replaces the calculated figure. The one-off setup fee and the day it was paid (blank: the lease start), if the lease had one: it is read from the lease form when the form states it, so check it. It is not paid through the provider, so no tax is saved on it, but an associate deducts it, and it is a cost in the yearly savings. |
-| Payments | How often it is paid (weekly, fortnightly or monthly), the pre-tax and post-tax parts of each payment, and the provider's admin fee for each pay. |
+| Finance | Whether it is an associate lease, the salary packaging provider, the financier, start and end dates, the refinance date if there was one, the term in months, the car's cost (or financed amount), and the residual (balloon) as an amount or a percentage of the cost. For an associate lease, tick **First lease of this car** and depreciation starts from the FBT base value (up to the ATO's car limit); a renewal leaves it unticked and carries on from where the car's last lease ended. If the earlier lease isn't entered here, a renewal can give the car's **opening value for depreciation** instead. The car's cost is never used, and an associate lease doesn't keep one: **Car's cost or financed amount** is for working out a residual, so it is asked for other leases only. The figures from your MyTax Depreciation table (entered on the FBT year report) check each year and replace the calculated figure. The one-off setup fee and the day it was paid (blank: the lease start), if the lease had one: it is read from the lease form when the form states it, so check it. It is not paid through the provider, so no tax is saved on it, but an associate deducts it, and it is a cost in the yearly savings. |
+| Payments | How often it is paid (weekly, fortnightly or monthly), the pre-tax and post-tax parts of each payment, and the provider's admin fee for each pay. The admin fee is one fee for the whole package: enter the full amount on each lease, and where two leases are active on the same pay it is counted once, shared between them. |
 | Fringe benefits tax | The FBT base value, the valuation method (statutory formula or operating cost), the statutory percentage (20 unless your statement says otherwise), whether the car is exempt as an eligible electric car, the tax treatment (for example the employee contribution method) and the provider's estimated km per year. |
 | Yearly budgets | Only when [budgets are turned on](#lease-budgets). The yearly budget for each running cost: lease payments, fuel or charging, insurance, registration and CTP, maintenance, tyres and other running costs. They take effect from the lease's start date. |
 | Registration | When registration expires, and whether the provider renews it. |
@@ -71,8 +71,11 @@ These are shown on the lease page, read-only, from what you entered:
 - **Total per pay**: the pre-tax part, the post-tax part and the admin fee together.
 - **Pays per year**: 52 for weekly, 26 for fortnightly and 12 for monthly, and **yearly payments**,
   the total per pay times that.
-- **Total of budgets** (when budgets are on), set beside what the pre-tax and post-tax payments come to in a year (before
-  the admin fee). The two normally match, so a difference is worth checking against the statement.
+- **Post-tax payment that cancels FBT** (under Fringe benefits tax): the statutory formula's taxable value (the FBT
+  base value times the statutory percentage) as a post-tax payment for a full year and for one pay, beside what this
+  lease pays. An eligible electric car shows nil. The operating cost method isn't worked out.
+- **Total of budgets** (when budgets are on): the running-cost pools' yearly budgets added together. The lease
+  payment isn't a pool: the lease sets it and it doesn't change.
 - **Residual** (not for an associate lease) as an amount and a percentage, held against the ATO's minimum for the term (65.625%,
   56.25%, 46.875%, 37.5% and 28.125% for 1 to 5 years, as on
   [Novated lease calculations](lease-calculations.md)). A residual below the minimum is flagged. The

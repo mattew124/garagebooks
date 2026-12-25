@@ -390,7 +390,7 @@ The household cost above also holds what the salary packaging provider and the l
 post-tax contribution = post-tax payment × pay dates   (set by the car's value, not by what you spend; it is no
                         expense and is never added to the expense list)
 contribution GST      = post-tax payment ÷ 11 × pay dates   (taken from pre-tax salary, so it saves tax and is a cost)
-provider fee          = admin fee × pay dates
+provider fee          = admin fee × pay dates, shared by the package's leases active on a pay (one fee in all)
 setup fee             = the lease's one-off fee, counted in the income year of its date (the lease's start if blank);
                         not paid through the provider, so no tax is saved on it, but the associate deducts it:
                         business income = payments − depreciation − setup fee

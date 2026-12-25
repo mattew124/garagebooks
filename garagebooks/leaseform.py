@@ -128,8 +128,6 @@ def read(text):
     fee = _first(SETUP_FEE, text, _money)
     if fee:
         found["setup_fee"] = f"{fee:.2f}"
-    if yearly:
-        found["budget_lease"] = f"{yearly:.2f}"
     return {**found, **_budgets(text)}
 
 

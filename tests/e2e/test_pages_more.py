@@ -272,7 +272,7 @@ def test_lease_page(phone, live_server, admin):
         page.get_by_label("Lease start").fill((today - timedelta(days=30)).isoformat())
         page.locator("#f-end_date").fill((today + timedelta(days=1065)).isoformat())
         page.get_by_label("Term (months)").fill("36")
-        page.get_by_label("Car's cost, value or financed amount").fill("60000")
+        page.get_by_label("Car's cost or financed amount").fill("60000")
         page.get_by_label("Residual percentage of cost").fill("46.875")
         page.get_by_label("Paid").select_option("fortnightly")
         page.get_by_label("Pre-tax part, per pay").fill("300")
@@ -284,7 +284,6 @@ def test_lease_page(phone, live_server, admin):
         assert page.locator("#f-financier").input_value() == "Example Finance"    # ...and nothing typed is lost
         page.get_by_label("Provider's admin fee, per pay").fill("5")
         page.get_by_label("Pre-tax part, per pay").fill("300")
-        page.get_by_label("Lease payments").fill("8450")
         page.get_by_label("Tyres").fill("400")
         page.get_by_role("button", name="Add lease").click()
         page.wait_for_url(re.compile(r"msg=lease_added"))

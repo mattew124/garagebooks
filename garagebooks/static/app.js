@@ -597,6 +597,11 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     el.associate_lease.addEventListener("change", showAssociate);
     showAssociate();
+    const showRenewal = () => {     // the opening value is for a renewal only
+      leaseForm.querySelectorAll("[data-renewal]").forEach((box) => { box.hidden = el.first_lease.checked; });
+    };
+    el.first_lease.addEventListener("change", showRenewal);
+    showRenewal();
 
     // The last day of a lease: the day before the same day of the month, that many months on.
     const endFor = (iso, months) => {
