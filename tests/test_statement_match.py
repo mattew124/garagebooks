@@ -20,11 +20,15 @@ def petrol_car(admin):
     admin.execute("UPDATE garagebooks.car SET kind = 'ICE' WHERE id = 1")
 
 
-def fill(admin, day, amount, litres=40, car=1, vendor="Shell"):
+def fill(admin, day, amount, litres=40, car=1, vendor="Shell", place=None):
     return admin.execute(
-        "INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, litres, vendor) "
-        "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-        (car, category_id(admin, "Fuel"), f"{day} 12:00+10", amount, litres, vendor)).fetchone()["id"]
+        "INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, litres, vendor, place) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        (car, category_id(admin, "Fuel"), f"{day} 12:00+10", amount, litres, vendor, place)).fetchone()["id"]
+
+
+def stored(admin, expense):
+    return admin.execute("SELECT vendor, place, amount FROM garagebooks.expense WHERE id = %s", (expense,)).fetchone()
 
 
 def upload(client, text):
@@ -100,12 +104,12 @@ def test_an_amount_that_is_nearly_right_is_shown_and_left_unticked(client, admin
 
 
 @pytest.mark.parametrize("paid, shown", [("2/3/2026", True), ("9/3/2026", False)], ids=["next-day", "a-week-later"])
-def test_a_payment_beside_an_unclaimed_fill_up_of_another_amount_is_left_unticked(client, admin, paid, shown):
+def test_a_payment_beside_an_unclaimed_fill_up_of_another_amount_shows_it(client, admin, paid, shown):
     """The rest of a fill-up part paid by gift card looks like a fill-up of its own."""
     expense = fill(admin, "2026-03-01", "80.00")
     html = upload(client, line(paid, "Shell", "-$6.00")).data.decode()
     missing = html.split('id="missing"')[1].split("</table>")[0]
-    assert (f'href="/{expense}"' in missing, "checked" not in missing) == (shown, shown)
+    assert (f'href="/{expense}"' in missing) is shown
 
 
 @pytest.mark.parametrize("description, amount, why", [
@@ -186,3 +190,50 @@ def test_a_bad_upload_says_why(client, data, message):
 def test_the_settings_sidebar_lists_it(client):
     menu = client.get("/settings").data.decode().split('class="settings-nav"')[1].split("</nav>")[0]
     assert 'href="/import/statement"' in menu
+
+
+# ---- filling in the vendor and location of the expenses a line matched ----------------------------------------------
+
+@pytest.mark.parametrize("description, vendor, place", [
+    ("BP (Exampleton)", "BP", "Exampleton"),
+    ("Caltex Woolworths (Sampleton)", "Ampol", "Sampleton"),
+    ("7-eleven 1234 Exampleton", "7-Eleven", "Exampleton"),
+    ("AMPOL EXAMPLETON 10000F 01JAN21 ATM000 07:00:00 0000 VISA AUD", "Ampol", "Exampleton"),
+    ("SHELL COLES EXPRESS 1234 AU", "Shell", ""),
+], ids=["brackets", "old-name", "store-number", "terminal-text", "brand-only"])
+def test_a_matched_fill_up_with_no_vendor_or_place_is_offered_both(client, admin, description, vendor, place):
+    fill(admin, "2026-03-01", "80.00", vendor=None)
+    fields = preview_fields(upload(client, line("2/3/2026", description, "-$80.00")).data.decode(), CONFIRM)
+    assert (fields["vendor_0"], fields["place_0"]) == (vendor, place)
+
+
+def test_ticked_matches_get_the_blanks_filled_and_nothing_else_changed(client, admin):
+    blank, named = fill(admin, "2026-03-01", "80.00", vendor=None), fill(admin, "2026-03-10", "60.00", vendor="Old Name", place="1 A Road, Elsewhere QLD")
+    html = upload(client, line("2/3/2026", "BP (Exampleton)", "-$80.00") + line("11/3/2026", "BP (Exampleton)", "-$60.00")).data.decode()
+    assert 'name="include_0"' in html and 'checked' in html.split('id="matched"')[1]
+    resp = add(client, html, 0, 1)
+    assert resp.status_code == 303
+    assert (stored(admin, blank)["vendor"], stored(admin, blank)["place"]) == ("BP", "Exampleton, QLD")     # the other place ends in QLD
+    assert (stored(admin, named)["vendor"], stored(admin, named)["place"]) == ("Old Name", "1 A Road, Elsewhere QLD")
+    assert "Filled in the vendor or location of 1 fill-up" in client.get(resp.headers["Location"]).data.decode()
+
+
+def test_the_suburb_takes_the_state_the_other_places_have(client, admin):
+    fill(admin, "2026-02-01", "50.00", place="12 Example Road, Exampleton QLD 4000")
+    fill(admin, "2026-03-01", "80.00", vendor=None)
+    fields = preview_fields(upload(client, line("2/3/2026", "BP (Exampleton)", "-$80.00")).data.decode(), CONFIRM)
+    assert fields["place_0"] == "Exampleton, QLD"
+
+
+def test_an_unticked_match_is_left_alone(client, admin):
+    expense = fill(admin, "2026-03-01", "80.00", vendor=None)
+    add(client, upload(client, line("2/3/2026", "BP (Exampleton)", "-$80.00")).data.decode())
+    assert stored(admin, expense)["vendor"] is None
+
+
+# ---- fill-ups of a car that isn't here ---------------------------------------------------------------------------------
+
+def test_no_missing_payment_is_ticked_to_start_with_and_there_are_buttons_for_all_of_them(client):
+    html = upload(client, line("9/3/2026", "Shell", "-$60.00")).data.decode()
+    assert "checked" not in html.split('id="missing"')[1].split("</table>")[0]
+    assert 'data-tick-all="#missing"' in html and 'data-untick-all="#missing"' in html
