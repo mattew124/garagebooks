@@ -45,7 +45,7 @@ exactly what they say. This page explains them, and a test fails when its table 
 |---|---|---|---|---|---|---|---|
 | CI, `ci.yml` | Lint, and the test suite four ways (below) | yes | | | | | yes |
 | Edge image, `edge.yml` | Calls CI on the merged code, then builds, scans and publishes the dev image | | yes | | | | |
-| CBOM, `cbom.yml` | Lists the cryptography the code and the image use, and fails on new weak or disallowed crypto that [`cbom/baseline.json`](cbom.md) does not accept. Attaches it to the release. On a pull request only if the code, `cbom/`, `tools/cbom/` or this file change | yes | | | | yes | yes |
+| CBOM, `cbom.yml` | Lists the cryptography the code and the image use, and fails on new weak or disallowed crypto that [`cbom/baseline.json`](cbom.md) does not accept. Attaches it to the release. On a pull request only if the code, `cbom/` or this file change | yes | | | | yes | yes |
 | CodeQL, `codeql.yml` | Security analysis of the code. A merge updates the baseline pull requests are compared with | yes | yes | | yes | | |
 | Security, `security.yml` | Trivy: known vulnerabilities, secrets and misconfiguration | yes | | | yes | yes | |
 | ZAP baseline, `zap.yml` | Passive web scan of the running app | yes | | | yes | yes | |

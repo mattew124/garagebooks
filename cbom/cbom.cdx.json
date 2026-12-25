@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:74678ada-5652-5941-8033-da11e38ef039",
+  "serialNumber": "urn:uuid:ab060486-1de8-8768-beab-c964fc3895e7",
   "version": 1,
   "metadata": {
     "component": {
@@ -14,8 +14,8 @@
       "components": [
         {
           "type": "application",
-          "name": "cbom.py",
-          "version": "1"
+          "name": "cbom-kit",
+          "version": "0.1.0"
         },
         {
           "type": "application",
