@@ -1,1 +1,0 @@
-The buttons at the top of the claims page now say what they do when you hover over them. Signing in to the claims provider by email now waits ten minutes for the code, as the connector does (it gave up after four), and the app's log says how many emails it found and how many were from the expected sender when no code was found.

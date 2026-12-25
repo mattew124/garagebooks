@@ -1,1 +1,0 @@
-With a claims connector, the lease page can check the lease form against the salary the provider really took (post-tax contribution, the GST on it, the pre-tax lease payment and the admin fee, for the latest pay and by income year). It reads from the connector's new optional `POST /v1/deductions` and stores nothing.
