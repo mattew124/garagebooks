@@ -106,7 +106,7 @@ auto-prune-off: ## Stop the hourly prune
 
 # ---- tests, analysis and docs -------------------------------------------------------------------
 
-.PHONY: test test-plain test-failed test-e2e codeql codeql-setup cbom cbom-check docs
+.PHONY: test test-plain test-failed test-e2e codeql codeql-setup cbom-kit cbom cbom-check docs
 test: ## pytest (needs docker); FILES='tests/test_x.py' limits it
 	$(PY) -m pytest -q $(FILES)
 test-plain: ## pytest with TeslaMate absent (TEST_TESLAMATE=0), as CI runs it
@@ -119,10 +119,15 @@ codeql: ## CodeQL as in CI (run codeql-setup once)
 	scripts/codeql.sh
 codeql-setup: ## Download the CodeQL bundle, once
 	scripts/codeql.sh setup
-cbom: ## Rewrite cbom/cbom.cdx.json; IMAGE=ref also scans an image. Fails on new weak crypto (docs/cbom.md)
-	tools/cbom/run.sh $(if $(IMAGE),--image $(IMAGE))
-cbom-check: ## Fail if the committed CBOM is out of date or the crypto gate fails (what CI runs)
-	tools/cbom/run.sh --check
+# The CBOM tool is cbom-kit, at the commit pinned in cbom/kit.ref (the same line CI reads). It is fetched into .dev/.
+cbom-kit:
+	@sha=$$(sed -n 's/^\([0-9a-f]\{40\}\).*/\1/p' cbom/kit.ref); \
+	[ -d .dev/cbom-kit/.git ] || git clone -q https://github.com/mattew124/cbom-kit .dev/cbom-kit; \
+	[ "$$(git -C .dev/cbom-kit rev-parse HEAD)" = "$$sha" ] || { git -C .dev/cbom-kit fetch -q origin && git -C .dev/cbom-kit checkout -q --detach "$$sha"; }
+cbom: cbom-kit ## Rewrite cbom/cbom.cdx.json; IMAGE=ref also scans an image. Fails on new weak crypto (docs/cbom.md)
+	.dev/cbom-kit/run.sh $(if $(IMAGE),--image $(IMAGE))
+cbom-check: cbom-kit ## Fail if the committed CBOM is out of date or the crypto gate fails (what CI runs)
+	.dev/cbom-kit/run.sh --check
 docs: ## Preview the documentation site (needs requirements-docs.txt)
 	.venv/bin/zensical serve
 

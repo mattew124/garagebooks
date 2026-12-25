@@ -56,7 +56,7 @@ Also scans a built image and writes `.dev/cbom/cbom-image.cdx.json` (not committ
 | `cbom/declared.json` | Reviewed entries for what no scanner sees. Each names the file and text that proves it, and a test fails if that code goes |
 | `cbom/baseline.json` | Findings accepted, each with a reason. Add one only with a real justification |
 | `cbom/config.json` | Which code is scanned, which CodeQL queries run, which modules the tripwire watches |
-| `tools/cbom/` | The generic tool, with no project names in it. See its README |
+| `cbom/kit.ref` | The one pinned version of [cbom-kit](https://github.com/mattew124/cbom-kit), the generic tool. `make cbom` fetches it into `.dev/`, and CI calls its reusable workflow at the same commit. To update it, change this line |
 
 If `make cbom-check` reports an unreviewed module, new cryptography has appeared: add a declaration (and, if the
 gate then flags it, either fix the code or accept it in the baseline with a reason).

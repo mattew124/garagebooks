@@ -1,5 +1,5 @@
 {
-  "comment": "Reviewed declarations of cryptography that no scanner sees. Every entry names the source it refers to: the check fails when that source changes. See tools/cbom/README.md.",
+  "comment": "Reviewed declarations of cryptography that no scanner sees. Every entry names the source it refers to: the check fails when that source changes. See https://github.com/mattew124/cbom-kit.",
   "assets": [
     {
       "id": "stored-secret-aead",

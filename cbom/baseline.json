@@ -1,5 +1,5 @@
 {
-  "comment": "Findings the gate accepts, each with a reason. A new finding fails the build until it is fixed or listed here with a justification. See tools/cbom/README.md.",
+  "comment": "Findings the gate accepts, each with a reason. A new finding fails the build until it is fixed or listed here with a justification. See https://github.com/mattew124/cbom-kit.",
   "accepted": [
     {
       "rule": "plaintext",
