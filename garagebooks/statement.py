@@ -180,6 +180,31 @@ def near(line, expenses, matched):
     return min(found, key=lambda f: f[:3])[3] if found else None
 
 
+SKIP_WORDS = {"aus", "au", "visa", "aud", "atm", "card", "pty", "ltd", "star", "mart", "service", "station", "servo"}
+SUBURB_WORDS = 3
+
+
+def place_from(description, rest):
+    """Where a payment was, as the suburb: in brackets ("BP (Exampleton)"), else the words that follow the retailer
+    ("7-eleven 1234 Exampleton"), whose `rest` is the description less the names the vendor list knows, up to the
+    first store number or terminal text. '' when none."""
+    _, bracketed = suburb(description)
+    if bracketed:
+        return bracketed
+    taken = []
+    for word in rest.split():
+        if any(c.isdigit() for c in word):
+            if taken:
+                break
+            continue                      # a store number before the suburb
+        if word in SKIP_WORDS:
+            if taken:
+                break
+            continue
+        taken.append(word)
+    return " ".join(taken[:SUBURB_WORDS]).title()
+
+
 def suburb(description):
     """The place a description ends with in brackets: "BP (Exampleton)" -> ("BP", "Exampleton")."""
     found = re.fullmatch(r"(.*?)\s*\(([^()]+)\)\s*", description)

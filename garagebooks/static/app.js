@@ -73,6 +73,14 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }));
 
+  // Tick all / Untick all: a button's `data-tick-all` or `data-untick-all` names the table whose boxes it sets.
+  document.querySelectorAll("[data-tick-all], [data-untick-all]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const on = button.hasAttribute("data-tick-all");
+      document.querySelectorAll(`${button.dataset.tickAll || button.dataset.untickAll} input[type=checkbox]`)
+        .forEach((box) => { box.checked = on; });
+    }));
+
   // Import page: it opens at once, then reads the folder's PDFs one at a time while saying what it is
   // doing, instead of the browser waiting on one slow request (scanned PDFs take several seconds each).
   const importForm = document.getElementById("import-form");

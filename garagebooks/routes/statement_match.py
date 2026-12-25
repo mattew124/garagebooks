@@ -4,6 +4,8 @@ the fill-ups that are missing. Only ticked rows are saved.
 The statement isn't kept: the preview sends its lines back with the form, and confirming matches them again, so a
 line that has become an expense since (a second press of the button) is left alone."""
 
+import re
+from collections import Counter
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -69,13 +71,29 @@ def guess_car(day, cars, owned, expenses):
     return str(car_id) if days is not None and days <= GUESS_DAYS else ""
 
 
+def state_of_places(expenses):
+    """The state most of the places already saved end with ("QLD"), or ''."""
+    states = Counter(m.group(1) for e in expenses if (m := re.search(r"\b(QLD|NSW|VIC|SA|WA|TAS|NT|ACT)(?: \d{4})?$", e["place"] or "")))
+    return states.most_common(1)[0][0] if states else ""
+
+
+def matched_row(n, line, expense, aliases, state):
+    """A line that is an expense already, with the vendor and place it could give the expense: only where it has none."""
+    brand = vendors.from_heading(line.description, aliases)
+    suburb = statement.place_from(line.description, vendors.without_names(line.description, aliases))
+    return {"n": n, "line": line, "expense": expense,
+            "vendor": brand if brand and not (expense["vendor"] or "").strip() else "",
+            "place": f"{suburb}, {state}" if suburb and state and not (expense["place"] or "").strip()
+            else suburb if not (expense["place"] or "").strip() else ""}
+
+
 def missing_row(ctx, n, line, cars, owned, expenses, matched, aliases):
     """A fuel line that is no expense yet, as the preview offers it."""
     name, place = statement.suburb(line.description)
     close = statement.near(line, expenses, matched)
     car_id = guess_car(line.date, cars, owned, expenses)
     return {"n": n, "line": line, "car_id": car_id, "vendor": vendors.canonical(name, aliases, fuel=True),
-            "place": place, "near": close, "include": bool(car_id) and close is None}
+            "place": place, "near": close, "include": False}
 
 
 def preview(ctx, lines, unreadable=0, posted=None, errors=None):
@@ -97,9 +115,16 @@ def preview(ctx, lines, unreadable=0, posted=None, errors=None):
             row.update(include=bool(posted.get(f"include_{n}")), car_id=posted.get(f"car_id_{n}", ""),
                        vendor=posted.get(f"vendor_{n}", ""))
         missing.append(row)
+    state = state_of_places(expenses)
+    matches = [matched_row(n, lines[n], matched[n], aliases, state) for n in sorted(matched)]
+    if posted is not None:
+        for row in matches:
+            row.update(vendor=posted.get(f"vendor_{row['n']}", ""), place=posted.get(f"place_{row['n']}", ""))
+    for row in matches:
+        row["include"] = bool(posted.get(f"include_{row['n']}")) if posted is not None else bool(row["vendor"] or row["place"])
     ctx.log.debug("statement lines=%d matched=%d missing=%d other=%d", len(lines), len(matched), len(missing), len(other))
     return import_page(ctx, "statement_preview.html", status=400 if errors else 200,
-                       matched=[(lines[n], matched[n]) for n in sorted(matched)], missing=missing, other=other,
+                       matched=matches, missing=missing, other=other,
                        categories=categories, category_id=(posted or {}).get("category_id", ""),
                        unreadable=unreadable, errors=errors or {}, csv_text=statement.carried(lines))
 
@@ -146,18 +171,24 @@ def statement_confirm(ctx):
         kinds, matched, _ = cross_reference(ctx, conn, lines)
         cars = {c["id"]: c for c in db.cars(conn)}
         cats = {c["id"]: c for c in fill_categories(db.categories(conn))}
-    new, errors, skipped = [], {}, 0
+    new, fills, errors, skipped = [], [], {}, 0
     for n, line in enumerate(lines):
         if not request.form.get(f"include_{n}") or kinds[n] != "fuel":
             continue
-        if n in matched:
+        if n in matched and f"car_id_{n}" in request.form:         # a row to add, saved since the preview
             skipped += 1
-            continue
-        values, wrong = check_row(ctx, n, line, cars, cats)
-        if wrong:
-            errors[n] = wrong
+        elif n in matched:
+            try:
+                place = validation.parse_place(request.form.get(f"place_{n}"))[0]
+                fills.append((matched[n]["id"], request.form.get(f"vendor_{n}", "")[:validation.MAX_TEXT_LEN], place))
+            except ValueError as exc:
+                errors[n] = str(exc)
         else:
-            new.append(values)
+            values, wrong = check_row(ctx, n, line, cars, cats)
+            if wrong:
+                errors[n] = wrong
+            else:
+                new.append(values)
     if errors:
         return preview(ctx, lines, posted=request.form, errors=errors)
     with ctx.connect() as conn:
@@ -165,4 +196,5 @@ def statement_confirm(ctx):
             db.insert_expense(conn, values)
         for values in new:
             db.mark_missed_fill(conn, values["car_id"], values["occurred_at"])
-    return redirect(url_for("index", msg="imported", n=len(new), skipped=skipped, **{"from": "statement"}), 303)
+        filled = sum(db.fill_vendor_and_place(conn, *fill) for fill in fills)
+    return redirect(url_for("index", msg="imported", n=len(new), filled=filled, skipped=skipped, **{"from": "statement"}), 303)
