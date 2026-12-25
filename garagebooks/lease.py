@@ -9,9 +9,9 @@ statement says and is not tax advice.
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 
-# The provider's budget pools, in the order a statement lists them: identifier -> label.
+# The provider's running-cost budget pools, in the order a statement lists them: identifier -> label. The lease
+# payment is not one: it is set by the lease and doesn't change, so it is not budgeted or tracked as a pool.
 POOLS = {
-    "lease": "Lease payments",
     "fuel_charging": "Fuel or charging",
     "insurance": "Insurance",
     "registration": "Registration and CTP",
@@ -55,9 +55,17 @@ def yearly_payments(lease):
     return (total_per_pay(lease) * pays_per_year(lease["pay_frequency"])).quantize(CENTS, ROUND_HALF_UP)
 
 
-def yearly_before_admin(lease):
-    """What comes out of pay in a year for the budgets: the pre-tax and post-tax parts, without the admin fee."""
-    return ((lease["pretax_payment"] + lease["posttax_payment"]) * pays_per_year(lease["pay_frequency"])).quantize(CENTS, ROUND_HALF_UP)
+def fbt_required(lease):
+    """The post-tax contribution that cancels the lease's FBT, for a full year and for one pay: the statutory
+    formula's taxable value (base value x statutory percentage), or nothing for an exempt car. (None, None) when
+    it can't be worked out here (the operating cost method, or no base value). -> (a year, a pay)"""
+    if lease.get("ev_exempt"):
+        return Decimal("0.00"), Decimal("0.00")
+    base = lease.get("fbt_base_value")
+    if lease.get("fbt_method") != "statutory" or base is None:
+        return None, None
+    year = (base * lease["statutory_percent"] / 100).quantize(CENTS, ROUND_HALF_UP)
+    return year, (year / pays_per_year(lease["pay_frequency"])).quantize(CENTS, ROUND_HALF_UP)
 
 
 def budget_total(budgets):
@@ -113,15 +121,16 @@ def derived(lease, budgets, today):
     minimum = minimum_residual_percent(lease["term_months"])
     first = initial_budgets(lease, budgets)
     yearly = yearly_payments(lease)
-    before_admin = yearly_before_admin(lease)
     total = budget_total(first)
+    required_year, required_pay = fbt_required(lease)
     return {
         "pays_per_year": pays_per_year(lease["pay_frequency"]),
         "total_per_pay": total_per_pay(lease),
         "yearly_payments": yearly,
         "budget_total": total,
-        "yearly_before_admin": before_admin,
-        "budget_gap": total - before_admin,
+        "fbt_required_year": required_year,
+        "fbt_required_per_pay": required_pay,
+        "fbt_required_difference": None if required_pay is None else lease["posttax_payment"] - required_pay,
         "has_budgets": bool(first),
         "residual_amount": amount,
         "residual_percent": percent,

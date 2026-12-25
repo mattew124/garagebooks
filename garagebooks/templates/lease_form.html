@@ -76,11 +76,13 @@
       {{ field('term_months', 'Term (months)', 'km', hint='Fills in the lease end.') }}</div>
     <div class="row">{{ field('end_date', 'Lease end', 'date') }}
       {{ field('refinance_date', 'Refinance date', 'date', hint='Only if the lease was refinanced.') }}</div>
-    {{ field('car_cost', 'Car\'s cost, value or financed amount', 'money') }}
+    <div data-not-associate{{ ' hidden' if values.get('associate_lease') in (True, 'on') }}>{{ field('car_cost', 'Car\'s cost or financed amount', 'money',
+      hint='What the residual (balloon) percentage is worked out from.') }}</div>
     <div data-associate{{ ' hidden' if values.get('associate_lease') not in (True, 'on') }}>
-      {{ tick('first_lease', 'First lease of this car', 'Depreciation starts from the base value for FBT (up to the ATO\'s car limit). A renewal leaves this off: it carries on from where the car\'s last lease ended, and the tax return\'s figures on the FBT year report check or replace each year.') }}
-      {{ field('depreciation_value', 'Value for depreciation', 'money',
-      hint='Optional. Only to start from a different value than the base value for FBT (diminishing value, 25% a year, up to the ATO\'s car limit). The car\'s cost is never used.') }}</div>
+      {{ tick('first_lease', 'First lease of this car', 'Depreciation starts from the base value for FBT, set below (up to the ATO\'s car limit). Leave it off for a renewal: depreciation carries on from where the car\'s last lease ended, and the figures from your MyTax Depreciation table check each year.') }}
+      <div data-renewal{{ ' hidden' if values.get('first_lease') in (True, 'on') }}>{{ field('depreciation_value', 'Opening value for depreciation', 'money',
+        hint='Only for a renewal whose earlier lease isn\'t entered here: the car\'s value for depreciation when this one begins, from your MyTax Depreciation table. Blank carries on from the earlier lease. The most that counts is the ATO\'s car limit.') }}</div>
+    </div>
     <div class="row">{{ field('setup_fee', 'Setup fee', 'money', hint='The one-off fee for setting the lease up, charged once for this lease and not through the provider. An associate deducts it from the lease income; it is a cost in the yearly savings.') }}
       {{ field('setup_fee_date', 'Setup fee date', 'date', hint='The day it was charged. Blank: the day the lease begins.') }}</div>
     <div class="row" data-not-associate{{ ' hidden' if values.get('associate_lease') in (True, 'on') }}>{{ field('residual_amount', 'Residual (balloon) amount', 'money') }}
@@ -91,14 +93,14 @@
     <h2 class="card-title">Payments</h2>
     {{ choose('pay_frequency', 'Paid', frequencies) }}
     <div class="row">{{ field('pretax_payment', 'Pre-tax part, per pay', 'money') }}{{ field('posttax_payment', 'Post-tax part, per pay', 'money') }}</div>
-    {{ field('admin_fee', 'Provider\'s admin fee, per pay', 'money') }}
+    {{ field('admin_fee', 'Provider\'s admin fee, per pay', 'money', hint='One fee for the whole package: enter the full amount on each lease. Where two leases are active on the same pay it is counted once, shared between them.') }}
     {% if car.kind == 'BEV' %}{{ tick('charging_reimbursed', 'Home charging is reimbursed at the ATO\'s cents-per-km rate',
         'Tick this if the provider reimburses charging at home at the ATO\'s rate for electric cars. The FBT year report then shows the reimbursement (the km driven times the rate, set in Settings) and the tax saved on it. It does not cover a plug-in hybrid.') }}{% endif %}
   </section>
 
   <section class="card stack">
     <h2 class="card-title">Fringe benefits tax</h2>
-    <div class="row">{{ field('fbt_base_value', 'FBT base value', 'money') }}{{ choose('fbt_method', 'Valuation method', fbt_methods) }}</div>
+    <div class="row">{{ field('fbt_base_value', 'FBT base value', 'money', hint='The car\'s cost for FBT. On an associate\'s first lease, depreciation starts from it too.') }}{{ choose('fbt_method', 'Valuation method', fbt_methods) }}</div>
     <div class="row">{{ field('statutory_percent', 'Statutory percentage', 'percent', hint='20 for the statutory formula.') }}
       {{ choose('tax_treatment', 'Tax treatment', tax_treatments) }}</div>
     {{ field('tax_treatment_note', 'If other, what the statement calls it') }}

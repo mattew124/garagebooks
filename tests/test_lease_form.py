@@ -18,7 +18,7 @@ def test_reads_the_lease_details_from_an_associate_lease_form():
         "pay_frequency": "fortnightly", "pretax_payment": "500.00",
         "fbt_base_value": "61000.00", "ev_exempt": True,
         "estimated_km_per_year": "15000",
-        "budget_lease": "13000.00", "budget_maintenance": "250.00", "budget_registration": "1850.00",
+        "budget_maintenance": "250.00", "budget_registration": "1850.00",
         "budget_insurance": "1150.00", "budget_fuel_charging": "600.00",
     }
 
