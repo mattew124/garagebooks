@@ -34,6 +34,15 @@ def from_heading(text, aliases):
     return None
 
 
+def without_names(text, aliases):
+    """`text` in lower case and plain words, less the brands and old names the list knows: what a bank's description
+    says besides who it was ("7-eleven 1234 Exampleton" -> "1234 exampleton")."""
+    plain = _plain(text)
+    for word in sorted(_known(aliases), key=len, reverse=True):
+        plain = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", " ", plain)
+    return " ".join(plain.split())
+
+
 def canonical(name, aliases, fuel=False):
     """The name `name` stands for, or `name` itself. With `fuel` (a fuel receipt) a brand or alias anywhere in the
     name counts, the longest first: "Liberty Exampleton" is "Liberty"."""

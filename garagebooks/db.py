@@ -838,6 +838,16 @@ def mark_missed_fill(conn, car_id, after):
         (car_id, after))
 
 
+def fill_vendor_and_place(conn, expense_id, vendor, place):
+    """Give an expense the vendor and place it has none of: what it has already is kept. Blank values change nothing."""
+    return conn.execute(
+        "UPDATE garagebooks.expense SET "
+        "vendor = CASE WHEN btrim(coalesce(vendor, '')) = '' THEN coalesce(%(vendor)s, vendor) ELSE vendor END, "
+        "place = CASE WHEN btrim(coalesce(place, '')) = '' THEN coalesce(%(place)s, place) ELSE place END "
+        "WHERE id = %(id)s AND ((btrim(coalesce(vendor, '')) = '' AND %(vendor)s::text IS NOT NULL) "
+        "OR (btrim(coalesce(place, '')) = '' AND %(place)s::text IS NOT NULL))", {"id": expense_id, "vendor": vendor or None, "place": place or None}).rowcount
+
+
 def insert_expense(conn, v):
     expense_id = conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "

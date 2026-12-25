@@ -377,10 +377,12 @@ def linkt_message(n):
 
 def statement_message(n):
     skipped = request.args.get("skipped", 0, type=int)
-    text = f"Added {n} fill-up{'' if n == 1 else 's'} from the bank statement."
+    filled = request.args.get("filled", 0, type=int)
+    text = f"Filled in the vendor or location of {filled} fill-up{'' if filled == 1 else 's'}. " if filled else ""
+    text += f"Added {n} fill-up{'' if n == 1 else 's'} from the bank statement." if n or not filled else ""
     if skipped:
         text += f" Left {skipped} that {'was' if skipped == 1 else 'were'} already saved."
-    return text
+    return text.strip()
 
 
 def import_message():
