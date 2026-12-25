@@ -25,11 +25,16 @@
 <p class="notice bad" role="alert">The last sync didn't finish: {{ sync.message }}</p>
 {% endif %}
 
+{% set plan = claims_schedule_view() %}
+{% if plan.balance is not none %}
+<p id="claim-balance" class="total"><small>Available to reimburse</small> <strong>{{ plan.balance|money }}</strong> <small>as at {{ plan.balance_at|when }}</small></p>
+{% endif %}
 <p id="provider-status" class="provider-status" data-state="{{ status.state }}">
   {% if status.state == 'signed_in' %}<strong>{{ status.provider or 'The provider' }}</strong>: Signed in{% if status.checked %} (checked {{ status.checked|when }}){% endif %}.{% if status.expires %} The saved sign-in lasts until {{ status.expires|when }}.{% endif %}
   {% elif status.state == 'signed_out' %}<strong>{{ status.provider or 'The provider' }}</strong>: Not signed in{% if status.refused %}: the provider no longer accepts the saved sign-in{% endif %}.
   {% else %}The claims connector can't be reached: {{ status.message }}{% endif %}
   {% if synced %}<small>History last synced {{ synced|when }}.</small>{% else %}<small>History not synced yet.</small>{% endif %}
+  <small><a href="#schedule">Automatic sync</a></small>
 </p>
 {% if signin %}{% set retry_url = url_for('claims_page') %}{% include "_claim_signin.html" %}{% endif %}
 
@@ -43,4 +48,23 @@
   {% endfor %}
 </p>
 {% include "_history_list.html" %}
+
+<section class="card stack" id="schedule">
+  <h2 class="card-title">Automatic sync</h2>
+  <p><small>The provider is signed in to only when there is something to ask it. With the code set to <strong>Email</strong>
+    on the sign-in card and your mailbox connected, that happens by itself; each sign-in sends you an email.</small></p>
+  <form method="post" action="{{ url_for('claims_schedule_save') }}" class="stack">
+    <div class="row">
+      <label class="check"><input type="checkbox" name="sync_on" value="1"{% if plan.sync_on %} checked{% endif %}> Sync payments and deductions</label>
+      <label>every <input type="number" name="sync_days" min="1" max="90" required value="{{ plan.sync_days }}"> days</label>
+      <label>next on <input type="date" name="sync_next" value="{{ plan.sync_next or '' }}"></label>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" name="status_on" value="1"{% if plan.status_on %} checked{% endif %}> Check claim statuses until finalised</label>
+      <label>every <input type="number" name="status_days" min="1" max="30" required value="{{ plan.status_days }}"> days</label>
+    </div>
+    <label class="check"><input type="checkbox" name="signin_on_new" value="1"{% if plan.signin_on_new %} checked{% endif %}> Sign in when I start a new expense, so it can be claimed straight away</label>
+    <div><button type="submit">Save</button></div>
+  </form>
+</section>
 {% endblock %}

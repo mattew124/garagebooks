@@ -468,7 +468,7 @@ def new(ctx):
     page = form_context(ctx, values)
     if len(page["cars"]) == 1:
         values["car_id"] = str(page["cars"][0]["id"])
-    return render_template("form.html", **page)
+    return render_template("form.html", **page, claim_check=ctx.connector is not None)
 
 
 @routes.post("/new")

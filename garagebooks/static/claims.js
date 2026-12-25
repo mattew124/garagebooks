@@ -21,6 +21,10 @@ document.addEventListener("DOMContentLoaded", () => {
     setTimeout(look, 4000);
   }
 
+  // A new expense: have the provider signed in by the time it is saved. The answer changes nothing on this page.
+  const check = document.querySelector("[data-claim-session]");
+  if (check) fetch(check.dataset.claimSession, { method: "POST" }).catch(() => {});
+
   const box = document.getElementById("claim-signin");
   if (!box) return;
   const message = box.querySelector("[data-signin-message]");

@@ -1,1 +1,1 @@
-A scheduled job signs the claims connector in again when the provider's sign-in is lost, with the emailed code read from the connected mailbox (when the sign-in card is set to Email).
+Automatic sync with the claims provider, set on the Claims page: payments and deductions every fortnight, claim statuses daily until finalised, and a sign-in check when you start a new expense. It signs in first, with the emailed code read from the connected mailbox, only when there is something to ask.

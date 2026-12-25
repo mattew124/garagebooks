@@ -340,6 +340,32 @@ all optional). 200:
 - The post-tax contribution is set by the car's value (the employee contribution method: the FBT taxable value), not by
   these rows: they record what was taken each pay. A connector that doesn't offer the call answers 404.
 
+### `GET /v1/balance` (optional)
+
+What the provider says can be reimbursed now, shown at the top of the Claims page:
+
+```json
+{"ok": true, "provider": "Example Salary Packaging", "available_reimbursement": 500.00}
+```
+
+It must ask the provider, not answer from a cache: GarageBooks also uses it to check that the session still works. A
+lapsed session answers 409 with `"needs": "signin"`. A connector that doesn't offer the call answers 404: no balance
+is shown, and `/v1/transactions` from today is the check of the session instead.
+
+### Automatic sync
+
+Set at the foot of the Claims page (the [Scheduled jobs](scheduled-jobs.md) page links there):
+
+| Setting | Default | What happens |
+| --- | --- | --- |
+| Sync payments and deductions | every 14 days | Fetches the provider's history and salary deductions, then the balance. Set **next on** to your pay day to keep to it. |
+| Check claim statuses | every day | Only while a claim isn't finalised (not paid, rejected or cancelled). |
+| Sign in when I start a new expense | on | Checks the session as the Add page opens, and signs in if it has lapsed, so the expense can be claimed once saved. |
+
+The provider is signed in to only when one of these has something to ask. With **Email** chosen on the sign-in card
+and the mailbox connected, that needs nobody: the code is read from the mailbox. Each sign-in sends one email, and a
+scheduled one that fails isn't tried again for a day. With **SMS**, these run only while you are already signed in.
+
 ### Signing in
 
 A provider that asks for a code (a text message, say) needs a person. The app drives it like this:
@@ -361,11 +387,6 @@ A provider that asks for a code (a text message, say) needs a person. The app dr
    mailbox is only read, only its Inbox, and only while a code is wanted; a failure reading it is logged and the
    box for the code stays.
 4. `signed_in` carries on to the claim. `failed` shows `signin.error`.
-
-With **Email** chosen and the mailbox connected, you needn't be there: the daily `claims_signin`
-[scheduled job](scheduled-jobs.md) does the same when `/v1/health` says no session is saved or `session_valid` is
-`false`. It puts a kept session back first (below), tries at most once a day and waits up to four minutes. Choose
-**SMS** to stop it.
 
 ### `GET /v1/session` and `PUT /v1/session` (optional)
 

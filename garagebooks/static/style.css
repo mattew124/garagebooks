@@ -656,3 +656,9 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 /* A further time asks which wheels only when there is a wheel to say: tyres, or a per-wheel service item ticked. */
 #expense-form:not(:has(select[name=category_id] option[data-wheels="1"]:checked,
                        #service-fields:not([hidden]) .service-item.per-wheel > label > input:checked)) .visit-row .wheels { display: none; }
+
+
+/* Claims page, automatic sync: "every [14] days" on one line */
+#schedule .row label:not(.check) { display: flex; align-items: center; gap: .4rem; }
+#schedule input[type="number"] { width: 5rem; }
+#schedule input[type="date"] { width: auto; }

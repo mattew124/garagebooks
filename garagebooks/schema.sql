@@ -2124,3 +2124,20 @@ CREATE TABLE IF NOT EXISTS garagebooks.expense_service_visit (
     odometer_km numeric(9, 1) CHECK (odometer_km IS NULL OR odometer_km >= 0)
 );
 CREATE INDEX IF NOT EXISTS expense_service_visit_expense_idx ON garagebooks.expense_service_visit (expense_id);
+
+-- When the claims provider is asked for news (claims_schedule.py, set on the Claims page), when it was last tried, and
+-- what it last said can be reimbursed.
+CREATE TABLE IF NOT EXISTS garagebooks.claims_schedule (
+    id              boolean PRIMARY KEY DEFAULT true CHECK (id),
+    sync_on         boolean NOT NULL DEFAULT true,
+    sync_days       integer NOT NULL DEFAULT 14 CHECK (sync_days BETWEEN 1 AND 90),
+    sync_next       date,
+    sync_tried_at   timestamptz,
+    status_on       boolean NOT NULL DEFAULT true,
+    status_days     integer NOT NULL DEFAULT 1 CHECK (status_days BETWEEN 1 AND 30),
+    status_tried_at timestamptz,
+    signin_on_new   boolean NOT NULL DEFAULT true,
+    signin_tried_at timestamptz,
+    balance         numeric(12, 2),
+    balance_at      timestamptz
+);

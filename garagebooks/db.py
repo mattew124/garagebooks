@@ -377,6 +377,26 @@ def save_notify_accept(conn, on):
     conn.execute("UPDATE garagebooks.setting SET notify_accept = %s WHERE id = 1", (bool(on),))
 
 
+CLAIMS_SCHEDULE = {"sync_on": True, "sync_days": 14, "sync_next": None, "sync_tried_at": None, "status_on": True,
+                   "status_days": 1, "status_tried_at": None, "signin_on_new": True, "signin_tried_at": None,
+                   "balance": None, "balance_at": None}
+
+
+def get_claims_schedule(conn):
+    """When the claims provider is asked for news (claims_schedule.py), and its last balance."""
+    row = conn.execute(f"SELECT {', '.join(CLAIMS_SCHEDULE)} FROM garagebooks.claims_schedule").fetchone()
+    return dict(row) if row else dict(CLAIMS_SCHEDULE)
+
+
+def save_claims_schedule(conn, **fields):
+    """Set these fields of the schedule, leaving the rest."""
+    if not fields or not set(fields) <= set(CLAIMS_SCHEDULE):
+        raise ValueError(f"not fields of the claims schedule: {sorted(fields)}")
+    names = ", ".join(fields)
+    conn.execute(f"INSERT INTO garagebooks.claims_schedule ({names}) VALUES ({', '.join(f'%({n})s' for n in fields)})"  # nosec B608 - names are CLAIMS_SCHEDULE's
+                 f" ON CONFLICT (id) DO UPDATE SET {', '.join(f'{n} = EXCLUDED.{n}' for n in fields)}", fields)
+
+
 def get_claims_session(conn):
     """The connector's saved provider session as stored (encrypted), or None."""
     row = conn.execute("SELECT session FROM garagebooks.claims_session").fetchone()

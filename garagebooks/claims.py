@@ -295,6 +295,11 @@ class Connector:
         return self.call("POST", "renewal/submit",
                          {"expense": expense, "invoice": invoice, "confirm": True, "accept_declaration": True})
 
+    def balance(self):
+        """What the provider says can be reimbursed now, read live: 409 needs signin when its session has lapsed. A
+        connector without the call answers 404."""
+        return self.call("GET", "balance", timeout=60)
+
     def status(self, provider_ids):
         return self.call("POST", "status", {"provider_ids": list(provider_ids)})
 

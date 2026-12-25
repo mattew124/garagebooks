@@ -299,6 +299,11 @@ def claims_page(ctx):
                            or (not sync["running"] and sync["outcome"] == "signin"))
 
 
+def connector_cars(conn):
+    """The cars as the connector is told of them, so it can say which each row is for."""
+    return [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+
+
 def do_sync(ctx, since, cars):
     """Fetch the provider's history from `since` through the connector, keep it, and line it up with the
     expenses. -> (outcome, message): 'synced', 'signin' or 'problem' with why."""
@@ -376,7 +381,7 @@ def watch_claims(ctx, conn):
         return "nothing new to look for"
     if provider_status(ctx)["state"] != "signed_in":
         return "the provider is not signed in: the history can't be looked at"
-    cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+    cars = connector_cars(conn)
     since = db.history_since(conn, ctx.tz, datetime.now(ZoneInfo(ctx.tz)).date())
     with ctx.connect() as own:         # its own transaction: the sync's state is seen by the Claims page while it runs
         if not db.begin_sync(own, since):
@@ -399,7 +404,7 @@ def provider_check(ctx, car_id):
     car = car_or_404(ctx, car_id)
     with ctx.connect() as conn:
         leases = db.car_leases(conn, car_id)
-        cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+        cars = connector_cars(conn)
     page = {"car": car, "leases": leases, "problem": None, "signin": False, "years": [], "pay": None, "checks": [], "compare": []}
     if not leases:
         return render_template("provider_check.html", **page)
@@ -446,7 +451,7 @@ def claims_sync(ctx):
     for everything (full=1)."""
     need_connector(ctx)
     with ctx.connect() as conn:
-        cars = [{"id": c["id"], "name": c["name"], "make": c["make"], "model": c["model"]} for c in db.cars(conn)]
+        cars = connector_cars(conn)
         since = db.history_since(conn, ctx.tz, datetime.now(ZoneInfo(ctx.tz)).date(), full=request.form.get("full") == "1")
         if not db.begin_sync(conn, since):
             return redirect(url_for("claims_page", msg="claims_sync_running"), 303)
@@ -477,15 +482,25 @@ def claims_refresh(ctx):
         waiting = [r["provider_id"] for r in db.claim_rows(conn) if r["paid_date"] is None]
     if not waiting:
         return redirect(url_for("claims_page", msg="claims_none"), 303)
+    outcome, message = check_statuses(ctx, waiting)
+    if outcome == "signin":
+        return redirect(url_for("claims_page", msg="claims_problem", problem="Sign in to the provider first: "
+                                "open a claim and use Sign in there, then refresh again."), 303)
+    if outcome == "problem":
+        return redirect(url_for("claims_page", msg="claims_problem", problem=message), 303)
+    return redirect(url_for("claims_page", msg="claims_refreshed"), 303)
+
+
+def check_statuses(ctx, waiting):
+    """Ask where these claims have got to and keep the answer. -> (outcome, words): 'checked', 'signin' or 'problem'."""
     try:
         reply = ctx.connector.status(waiting)
     except claim_lib.ConnectorError as exc:
-        return redirect(url_for("claims_page", msg="claims_problem", problem=exc.user_message), 303)
+        return "problem", exc.user_message
     if reply.needs_signin:
-        return redirect(url_for("claims_page", msg="claims_problem", problem="Sign in to the provider first: "
-                                "open a claim and use Sign in there, then refresh again."), 303)
+        return "signin", "The provider needs signing in again."
     if not reply.ok:
-        return redirect(url_for("claims_page", msg="claims_problem", problem=reply.error), 303)
+        return "problem", reply.error
     with ctx.connect() as conn:
         for item in reply.body.get("claims") or []:
             if not isinstance(item, dict) or not claim_lib.text(item.get("provider_id"), 200):
@@ -501,7 +516,7 @@ def claims_refresh(ctx):
                 paid = None
             db.save_claim_status(conn, provider_id, status, claim_lib.text(item.get("reference"), 200),
                                  claim_lib.number(item.get("approved_amount")), paid)
-    return redirect(url_for("claims_page", msg="claims_refreshed"), 303)
+    return "checked", f"{len(waiting)} claim status{'' if len(waiting) == 1 else 'es'} checked"
 
 
 def signin_view(body):
