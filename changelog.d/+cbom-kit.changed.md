@@ -1,1 +1,0 @@
-The CBOM tool is now the separate public project cbom-kit, pinned in `cbom/kit.ref` and used the same way by `make cbom` and by CI. The generated CBOM is unchanged apart from the tool name, version and serial number.

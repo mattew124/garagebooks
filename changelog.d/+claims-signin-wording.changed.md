@@ -1,1 +1,0 @@
-The claims sign-in card now says what is happening at each step: waiting for the provider's email, having found it and sent its code, and waiting for the provider to accept the code, instead of "Working on it".
