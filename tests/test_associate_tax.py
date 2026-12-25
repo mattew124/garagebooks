@@ -26,13 +26,20 @@ from tests.test_lease import ORIGIN, app, connect, good_form  # noqa: F401 - app
 D = Decimal
 
 
-def associate_lease(conn, car_id=1, value=None, cost="40000", start="2026-07-01", end="2028-06-30", **over):
+def associate_lease(conn, car_id=1, value=None, cost="40000", start="2026-07-01", end="2028-06-30", setup_fee=None,
+                    setup_fee_date=None, **over):
+    """A lease row; `setup_fee` (with its `setup_fee_date`, else the start) is a setup fee linked to it."""
     cols = {"car_id": car_id, "financier": "Associate", "start_date": start, "end_date": end, "term_months": 24,
             "pay_frequency": "monthly", "pretax_payment": "1000", "posttax_payment": "0", "car_cost": cost,
             "associate_lease": True, "depreciation_value": value if value is not None else cost, **over}
     names = ", ".join(cols)
-    return conn.execute(f"INSERT INTO garagebooks.lease ({names}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING id",
-                        list(cols.values())).fetchone()["id"]
+    lease_id = conn.execute(f"INSERT INTO garagebooks.lease ({names}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING id",
+                            list(cols.values())).fetchone()["id"]
+    if setup_fee:
+        fee_id = conn.execute("INSERT INTO garagebooks.setup_fee (fee_date, amount) VALUES (%s, %s) RETURNING id",
+                              (setup_fee_date or start, setup_fee)).fetchone()["id"]
+        conn.execute("INSERT INTO garagebooks.setup_fee_lease VALUES (%s, %s)", (fee_id, lease_id))
+    return lease_id
 
 
 def choose(conn):

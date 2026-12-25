@@ -9,7 +9,7 @@ GRANT SELECT, UPDATE ON garagebooks.setting TO :"app_role";
 GRANT SELECT, INSERT ON garagebooks.category TO :"app_role";
 GRANT UPDATE (upload_folder, budget_pool, gst_free, has_period, applies_to, has_litres) ON garagebooks.category TO :"app_role";
 -- Lease details and budgets per car.
-GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.lease, garagebooks.lease_budget, garagebooks.lease_depreciation, garagebooks.provider_deduction TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.lease, garagebooks.lease_budget, garagebooks.lease_depreciation, garagebooks.provider_deduction, garagebooks.setup_fee, garagebooks.setup_fee_lease TO :"app_role";
 GRANT EXECUTE ON FUNCTION garagebooks.fbt_year(date) TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_folder, garagebooks.onedrive_account TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit TO :"app_role";

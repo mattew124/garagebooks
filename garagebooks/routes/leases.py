@@ -23,11 +23,12 @@ def register(app, ctx):
 def lease_context(ctx, car, **extra):
     with ctx.connect() as conn:
         budgets_on = db.lease_budgets_on(conn)
+        any_associate = db.any_associate_lease(conn)
         folder = db.car_folders(conn).get(car["id"])
         kind = folder["backend"] if folder and store_for(ctx, folder["backend"]) and connected(conn, folder["backend"]) else None
     return dict(car=car, pools=lease.POOLS, frequencies={k: v[0] for k, v in lease.FREQUENCIES.items()},
                 fbt_methods=lease.FBT_METHODS, tax_treatments=lease.TAX_TREATMENTS, budgets_on=budgets_on,
-                documents=validation.LEASE_DOCUMENTS, storage_kind=kind, doc_link=functools.partial(lease_doc_link, ctx),
+                documents=validation.LEASE_DOCUMENTS, any_associate=any_associate, storage_kind=kind, doc_link=functools.partial(lease_doc_link, ctx),
                 message=MESSAGES.get(request.args.get("msg", "")), **extra)
 
 
@@ -192,16 +193,21 @@ def lease_from_form_fields(ctx, car, found, ref_field=None, ref=None):
 
 def upload_lease_document(ctx, car, values, doc, pdf):
     """Save a lease document in the "Lease" subfolder of the car's folder. -> (the storage, the file's reference)."""
+    return upload_lease_file(ctx, car, values["start_date"], validation.LEASE_DOCUMENTS[doc],
+                             values.get("package_name") or values.get("financier"), pdf)
+
+
+def upload_lease_file(ctx, car, day, label, supplier, pdf):
+    """Save a PDF named for `day`, `label` and `supplier` in the "Lease" subfolder of the car's folder.
+    -> (the storage, the file's reference). Raises storage.StorageError."""
     with ctx.connect() as conn:
         folder = db.car_folders(conn).get(car["id"])
         store = store_for(ctx, folder["backend"]) if folder else None
         settings_row = db.get_settings(conn)
     if store is None:
         raise storage.StorageError("Choose a folder for this car on the Invoice storage page first.")
-    start = values["start_date"]
     name = validation.invoice_filename(
-        datetime(start.year, start.month, start.day), validation.LEASE_DOCUMENTS[doc],
-        values.get("package_name") or values.get("financier"), settings_row["invoice_date_format"],
+        datetime(day.year, day.month, day.day), label, supplier, settings_row["invoice_date_format"],
         settings_row["invoice_name_format"], car=car["name"])
     return store, store.upload(store.ensure_subfolder(folder["folder_id"], LEASE_FOLDER), name, pdf)
 

@@ -1,11 +1,12 @@
 {% import "_category_choice.html" as choice with context %}
 {% from "_service_items_field.html" import field as service_field with context %}
 {% from "_error_summary.html" import row_links %}
-<tr id="row-{{ n }}" class="{{ 'lease-row' if r.lease }}{{ ' has-error' if errors.get(n) }}">
+<tr id="row-{{ n }}" class="{{ 'lease-row' if r.lease or r.setup_fee }}{{ ' has-error' if errors.get(n) }}">
       <td data-label="Import">{% if r.lease %}{% if r.lease.lease_id %}<input type="checkbox" name="lease_{{ n }}" checked title="Keep with the lease">
         <input type="hidden" name="lease_id_{{ n }}" value="{{ r.lease.lease_id }}"><input type="hidden" name="lease_doc_{{ n }}" value="{{ r.lease.doc }}">
         {% elif r.lease.create %}<input type="checkbox" name="lease_new_{{ n }}" checked title="Make the lease from this form">
         <input type="hidden" name="lease_fields_{{ n }}" value="{{ r.lease.create }}">{% endif %}
+        {% elif r.setup_fee %}<input type="checkbox" name="setup_fee_{{ n }}" checked title="Keep as a setup fee">
         {% else %}<input type="checkbox" name="include_{{ n }}" {{ 'checked' if r.include and not r.skip }}>{% endif %}</td>
       <td data-label="Skip"><input type="checkbox" name="skip_{{ n }}" {{ 'checked' if r.skip }} title="Never offer this file for import"></td>
       <td data-label="File"><div class="file">
@@ -15,10 +16,10 @@
         {% else %}<a href="{{ email }}" target="_blank" rel="noopener noreferrer">{{ r.name }} ↗</a>{% endif %}
         {% else %}<a href="{{ link(r.url) }}" target="_blank" rel="noopener noreferrer">{{ r.name }} ↗</a>{% endif %}
         {% if r.folder %}<br><small>{{ r.folder }}</small>{% endif %}
-{% if kind != 'mail' and not r.lease %}
+{% if kind != 'mail' and not r.lease and not r.setup_fee %}
 <br><label class="inline"><input type="checkbox" name="rename_{{ n }}" {{ 'checked' if r.rename }}>
           <small>Rename {{ 'in OneDrive' if kind == 'onedrive' else 'the file' }} to {% if r.new_name %}<em>{{ r.new_name }}</em> (from the values below){% else %}<em>yymmdd - category - vendor</em>{% endif %}</small></label>{% endif %}
-        {% if not r.lease %}<label class="attach"><small>Attach to</small>
+        {% if not r.lease and not r.setup_fee %}<label class="attach"><small>Attach to</small>
           <select name="attach_{{ n }}" data-attach data-selected="{{ r.attach }}"><option value="">Its own expense</option>
             {% for c in r.candidates %}<option value="e{{ c.id }}" {{ 'selected' if r.attach == 'e%d' % c.id }}>{{ c.text }}</option>{% endfor %}
           </select></label>{% endif %}
@@ -37,6 +38,17 @@
         {% if r.lease.lease_id %}<small>for the lease from {{ r.lease.lease_start }}</small>
         {% elif r.lease.create %}<small>makes the lease from {{ r.lease.lease_start }} to {{ r.lease.lease_end }}</small>
         {% elif not r.lease.kept %}<a href="{{ r.lease.add_url }}" target="_blank" rel="noopener noreferrer">Add a lease from this</a> <small>(choose this file there; then open this page again)</small>{% endif %}</td>
+    </tr>
+      {% elif r.setup_fee %}
+      <td colspan="6" data-label="Setup fee"><strong>Setup fee</strong>
+        <div class="row">
+          <label><small>Invoice date</small> <input type="date" name="fee_date_{{ n }}" value="{{ r.setup_fee.date }}"></label>
+          <label><small>Amount</small> <input name="fee_amount_{{ n }}" inputmode="decimal" value="{{ r.setup_fee.amount }}"></label>
+        </div>
+        <fieldset><legend><small>Covers these associate leases</small></legend>
+          {% for l in r.setup_fee.leases %}<label class="check"><input type="checkbox" name="fee_lease_{{ n }}" value="{{ l.id }}" {{ 'checked' if l.ticked }}>
+            <span>{{ l.car_name }}: {{ l.start_date.strftime('%d %b %Y') }} to {{ l.end_date.strftime('%d %b %Y') }}</span></label>{% endfor %}
+        </fieldset></td>
     </tr>
       {% else %}
       <td data-label="Date"><input type="date" name="date_{{ n }}" value="{{ r.date }}"></td>

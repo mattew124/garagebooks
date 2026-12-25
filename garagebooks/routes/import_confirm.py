@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from flask import redirect, request, url_for
+from werkzeug.datastructures import MultiDict
 
 from .. import chargelink, db, docinfo, storage, validation
 from ..constants import LEARN_FIELDS
@@ -107,6 +108,8 @@ def _sort_row(ctx, sub, row, car, car_id, look):
         sub.lease_picks.append((_field(n, "lease_id"), _field(n, "lease_doc"), row))
     elif _field(n, "lease_new"):      # a lease form with no lease yet: the lease is made from it
         _lease_from_row(ctx, sub, row, car)
+    elif _field(n, "setup_fee"):      # an invoice for a lease's setup fee, kept as that: no expense, no rename
+        _setup_fee_from_row(ctx, sub, row)
     elif row["include"] and saved:      # this file goes on an expense that is already saved
         try:
             sub.attaches.append(_attachment(row, look))
@@ -118,6 +121,26 @@ def _sort_row(ctx, sub, row, car, car_id, look):
             sub.errors[n] = problem
         else:
             sub.chosen.append((row, values))
+
+
+def _setup_fee_from_row(ctx, sub, row):
+    """A setup fee's invoice ticked to keep: its date, amount and leases (as edited on the row) are checked as the Setup fees
+    page checks them, and kept in `sub.fee_makes` when right, else the row says what is wrong."""
+    n = row["n"]
+    with ctx.connect() as conn:
+        leases = {r["id"]: r for r in db.associate_leases(conn)}
+    form = MultiDict([("fee_date", _field(n, "fee_date")), ("amount", _field(n, "fee_amount")),
+                      *(("lease_id", i) for i in request.form.getlist(f"fee_lease_{n}"))])
+    values, errors = validation.parse_setup_fee(form, leases)
+    if errors:
+        sub.errors[n] = "Couldn't keep this as a setup fee: " + " ".join(errors.values())
+        return
+    try:
+        values["ref"] = (validation.parse_invoice_path if sub.ref_field == "invoice_path" else validation.parse_invoice_url)(row["url"])
+    except ValueError:
+        sub.errors[n] = "Missing link to the invoice."
+        return
+    sub.fee_makes.append(values)
 
 
 def _lease_from_row(ctx, sub, row, car):
@@ -148,7 +171,7 @@ def read_form(ctx, car, car_id, ref_field, look):
     the `attaches` to saved expenses, the `skip_urls`, the `lease_picks`, and the `errors` by row number."""
     count = min(request.form.get("count", type=int) or 0, MAX_ROWS)
     sub = SimpleNamespace(ref_field=ref_field, count=count, rows=[], chosen=[], attaches=[], errors={}, skip_urls=[],
-                          lease_picks=[], lease_makes=[])
+                          lease_picks=[], lease_makes=[], fee_makes=[])
     for n in range(count):
         row = _form_row(n)
         sub.rows.append(row)
@@ -188,6 +211,18 @@ def make_leases(ctx, car_id, sub):
         ctx.log.info("import made %d lease(s) for car %s from their forms", made, car_id)
         ctx.refresh_dashboard()
     return made
+
+
+def make_setup_fees(ctx, sub):
+    """Save the invoices ticked as setup fees, with the leases they cover. -> how many were."""
+    for values in sub.fee_makes:
+        with ctx.connect() as conn:
+            fee_id = db.save_setup_fee(conn, None, values)
+            db.set_setup_fee_invoice(conn, fee_id, sub.ref_field, values["ref"])
+    if sub.fee_makes:
+        ctx.log.info("import kept %d invoice(s) as setup fees", len(sub.fee_makes))
+        ctx.refresh_dashboard()
+    return len(sub.fee_makes)
 
 
 def keep_lease_documents(ctx, car_id, sub):
@@ -361,12 +396,14 @@ def finish(ctx, kind, car_id, sub, saver, kept, made):
 
 # ---- the whole confirmation --------------------------------------------------------------------------------------
 
-def _nothing_to_import(ctx, kind, store, car, car_id, sub, kept, made):
-    """The response when no row was ticked to import or attach: lease documents kept, leases made or files skipped are
-    done, and anything else is a mistake."""
-    if (kept or made) and len(sub.lease_picks) + len(sub.lease_makes) == kept + made and not sub.skip_urls:
+def _nothing_to_import(ctx, kind, store, car, car_id, sub, kept, made, fees):
+    """The response when no row was ticked to import or attach: lease documents kept, leases made, setup fees kept or files
+    skipped are done, and anything else is a mistake."""
+    if fees and not (kept or made) and not sub.skip_urls:
+        return redirect(url_for("setup_fees_page", msg="setup_fee_saved"), 303)
+    if (kept or made) and len(sub.lease_picks) + len(sub.lease_makes) == kept + made and not sub.skip_urls and not fees:
         return redirect(url_for("car_lease", car_id=car_id, msg="lease_made" if made else "lease_document_kept"), 303)
-    if sub.skip_urls or kept or made:
+    if sub.skip_urls or kept or made or fees:
         return redirect(url_for(f"{kind}_import", car_id=car_id), 303)
     return render_import(ctx, store, car, sub.rows, status=400, notice="Tick at least one invoice to import.")
 
@@ -395,7 +432,8 @@ def confirm_import(ctx, kind, store, car, car_id):
             db.skip_imports(conn, car_id, sub.skip_urls)
     made = make_leases(ctx, car_id, sub)
     kept = keep_lease_documents(ctx, car_id, sub)
+    fees = make_setup_fees(ctx, sub)
     if not sub.chosen and not sub.attaches:
-        return _nothing_to_import(ctx, kind, store, car, car_id, sub, kept, made)
+        return _nothing_to_import(ctx, kind, store, car, car_id, sub, kept, made, fees)
     saver = save_import(ctx, kind, store, car, car_id, sub, look)
     return finish(ctx, kind, car_id, sub, saver, kept, made)

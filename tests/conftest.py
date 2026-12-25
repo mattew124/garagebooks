@@ -194,7 +194,7 @@ def admin(pg):
             "TRUNCATE garagebooks.expense, garagebooks.tesla_account, garagebooks.tesla_charge, garagebooks.tesla_service_visit, garagebooks.car_folder, garagebooks.car_mail_folder, garagebooks.onedrive_account,"
             " garagebooks.learned_label, garagebooks.learned_vendor, garagebooks.import_skip, garagebooks.import_read, garagebooks.file_hash, garagebooks.linkt_vehicle,"
             " garagebooks.odometer_reading, garagebooks.map_download, garagebooks.reminder, garagebooks.drive_item, garagebooks.drive_sync, garagebooks.mail_folder, garagebooks.mail_folder_sync,"
-            " garagebooks.invoice_watch, garagebooks.found_invoice, garagebooks.notification, garagebooks.claims_session, garagebooks.claims_schedule, garagebooks.provider_deduction RESTART IDENTITY CASCADE",
+            " garagebooks.invoice_watch, garagebooks.found_invoice, garagebooks.notification, garagebooks.claims_session, garagebooks.claims_schedule, garagebooks.provider_deduction, garagebooks.setup_fee RESTART IDENTITY CASCADE",
         ]
         if TESLAMATE:
             # CASCADE: real TeslaMate tables (drives...) reference them

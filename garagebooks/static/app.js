@@ -592,6 +592,22 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // Setup fees: choosing the invoice's date ticks the associate leases it most likely covers (those beginning within 60
+  // days of it, else those active on it) until the ticks are changed by hand.
+  document.querySelectorAll("form:has([data-setup-date])").forEach((form) => {
+    const date = form.querySelector("[data-setup-date]");
+    const boxes = [...form.querySelectorAll("[data-setup-leases] input[type=checkbox]")];
+    let touched = boxes.some((box) => box.checked);
+    boxes.forEach((box) => box.addEventListener("change", () => { touched = true; }));
+    date.addEventListener("change", () => {
+      if (touched || !date.value) return;
+      const day = Date.parse(date.value);
+      const near = boxes.filter((box) => Math.abs(Date.parse(box.dataset.start) - day) <= 60 * 864e5);
+      const chosen = near.length ? near : boxes.filter((box) => Date.parse(box.dataset.start) <= day && day <= Date.parse(box.dataset.end));
+      boxes.forEach((box) => { box.checked = chosen.includes(box); });
+    });
+  });
+
   // Add or edit a lease. The provider's lease form fills in the boxes (never one already typed in), the lease
   // end follows the start and the term, and an associate lease hides what it has none of.
   const leaseForm = document.getElementById("lease-form");

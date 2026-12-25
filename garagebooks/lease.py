@@ -55,6 +55,18 @@ def yearly_payments(lease):
     return (total_per_pay(lease) * pays_per_year(lease["pay_frequency"])).quantize(CENTS, ROUND_HALF_UP)
 
 
+# A setup fee is charged when a lease begins, and its invoice can be dated a little either side of that.
+SETUP_FEE_WINDOW_DAYS = 60
+
+
+def setup_fee_leases(leases, day):
+    """The ids of the associate leases a setup fee dated `day` most likely covers: the ones that begin within
+    SETUP_FEE_WINDOW_DAYS days of it either way; when none does, the ones active on that day. A guess to check, never a rule."""
+    mine = [row for row in leases if row["associate_lease"]]
+    near = [row["id"] for row in mine if abs((row["start_date"] - day).days) <= SETUP_FEE_WINDOW_DAYS]
+    return near or [row["id"] for row in mine if row["start_date"] <= day <= row["end_date"]]
+
+
 def fbt_required(lease):
     """The post-tax contribution that cancels the lease's FBT, for a full year and for one pay: the statutory
     formula's taxable value (base value x statutory percentage), or nothing for an exempt car. (None, None) when

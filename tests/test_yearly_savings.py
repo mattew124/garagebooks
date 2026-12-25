@@ -1,5 +1,5 @@
 """The yearly savings of a lease, per car and income year (1 July to 30 June): the one-off setup fee of a lease
-(a cost, deductible by the associate and not through the salary packaging provider), the depreciation the
+(your own cost and deduction, not the associate's, and not through the salary packaging provider; see test_setup_fees.py), the depreciation the
 owner's tax return (MyTax) shows in place of the calculated one, the GST on the post-tax contribution (paid
 from pre-tax salary), and the breakdown the charts draw (garagebooks.package_cost_year()). The post-tax
 contribution itself is set by the car's value and comes in as the lease's post-tax payment. All figures are
@@ -24,39 +24,13 @@ def clean(conn):
     conn.execute("TRUNCATE garagebooks.tax_choice")
 
 
-def test_a_setup_fee_is_deducted_by_the_associate_and_is_a_cost_of_the_household(admin):
-    try:
-        lease_id = associate_lease(admin, setup_fee="500")
-        choose(admin)
-        first, second = years(admin, lease_id)[2026], years(admin, lease_id)[2027]
-        # 12,000 payments - 10,000 depreciation - 500 setup fee = 1,500 of business income, taxed at 30% + 2%
-        assert first["setup_fee"] == D("500.00") and first["business_income"] == D("1500.00")
-        assert (first["associate_tax"], first["associate_medicare"], first["small_business_offset"]) == (
-            D("450.00"), D("30.00"), D("47.13"))
-        assert first["associate_cost"] == D("432.87")
-        assert first["household_cost"] == D("500.00") + D("432.87") - D("4680.00")     # the fee, their tax, your saving
-        assert second["setup_fee"] == D("0.00")                                         # one-off: the first year only
-    finally:
-        clean(admin)
-
-
 def test_a_setup_fee_is_in_the_income_year_of_its_date(admin):
     try:
         lease_id = associate_lease(admin, setup_fee="500", setup_fee_date="2027-08-15")
         choose(admin)
         got = years(admin, lease_id)
         assert (got[2026]["setup_fee"], got[2027]["setup_fee"]) == (D("0.00"), D("500.00"))
-        assert got[2027]["business_income"] == D("12000.00") - D("7500.00") - D("500.00")
-    finally:
-        clean(admin)
-
-
-def test_a_setup_fee_on_a_lease_that_is_not_an_associate_lease_is_a_plain_cost(admin):
-    try:
-        plain = associate_lease(admin, associate_lease=False, financier="Example Finance")
-        with_fee = associate_lease(admin, associate_lease=False, financier="Example Finance", setup_fee="500")
-        choose(admin)
-        assert years(admin, with_fee)[2026]["household_cost"] - years(admin, plain)[2026]["household_cost"] == D("500.00")
+        assert got[2027]["business_income"] == D("12000.00") - D("7500.00")        # the associate's income isn't reduced
     finally:
         clean(admin)
 
@@ -188,32 +162,10 @@ def test_the_restricted_role_can_read_the_new_things(pg, admin):
     with psycopg.connect(pg.app_url) as conn:                          # one transaction, rolled back
         conn.execute("SELECT * FROM garagebooks.package_cost_year()").fetchall()
         conn.execute("SELECT * FROM garagebooks.lease_depreciation").fetchall()
-        conn.execute("UPDATE garagebooks.lease SET setup_fee = 1")
+        conn.execute("UPDATE garagebooks.setup_fee SET note = 'x'")
+        conn.execute("INSERT INTO garagebooks.setup_fee_lease SELECT 1, 1 WHERE false")
         conn.rollback()
     assert pg.provision().returncode == 0
-
-
-# ---- the lease form ---------------------------------------------------------------------------------------------
-
-def test_the_lease_form_saves_the_setup_fee_and_its_date(app):
-    client, url, car_id = app
-    assert 'name="setup_fee"' in client.get(f"/cars/{car_id}/lease/new").data.decode()
-    form = good_form(setup_fee="500", setup_fee_date="2026-07-20")
-    assert client.post(f"/cars/{car_id}/lease/new", data=form, headers=ORIGIN).status_code == 303
-    with connect(url) as conn:
-        row = conn.execute("SELECT setup_fee, setup_fee_date FROM garagebooks.lease").fetchone()
-    assert (row["setup_fee"], str(row["setup_fee_date"])) == (D("500.00"), "2026-07-20")
-
-
-@pytest.mark.parametrize("over, field", [({"setup_fee": "-5"}, "setup_fee"), ({"setup_fee": "abc"}, "setup_fee"),
-                                         ({"setup_fee": "5", "setup_fee_date": "31/02"}, "setup_fee_date")],
-                         ids=["negative", "not a number", "bad date"])
-def test_the_lease_form_refuses_a_bad_setup_fee(app, over, field):
-    client, url, car_id = app
-    bad = client.post(f"/cars/{car_id}/lease/new", data=good_form(**over), headers=ORIGIN)
-    assert bad.status_code == 400
-    with connect(url) as conn:
-        assert conn.execute("SELECT count(*) AS n FROM garagebooks.lease").fetchone()["n"] == 0
 
 
 # ---- entering the tax return's depreciation -----------------------------------------------------------------------

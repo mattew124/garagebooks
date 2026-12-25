@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Setup fees{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{# One setup fee's boxes. `fee` is None for a new one; `v` what is shown in them. #}
+{% macro boxes(fee, v, e) %}
+  {% set chosen = v.getlist('lease_id') if v.getlist is defined and v.getlist('lease_id') else ((fee.lease_ids | map('string') | list) if fee else []) %}
+  <div class="row">
+    <label>Invoice date <input type="date" name="fee_date" required value="{{ v.get('fee_date', '') }}" data-setup-date
+      {% if e.get('fee_date') %}aria-invalid="true"{% endif %}>
+      {% if e.get('fee_date') %}<span class="error">{{ e['fee_date'] }}</span>{% endif %}</label>
+    <label>Amount <input type="text" inputmode="decimal" name="amount" required value="{{ v.get('amount', '') }}" autocomplete="off"
+      {% if e.get('amount') %}aria-invalid="true"{% endif %}>
+      {% if e.get('amount') %}<span class="error">{{ e['amount'] }}</span>{% endif %}</label>
+  </div>
+  <fieldset data-setup-leases>
+    <legend>Covers these associate leases</legend>
+    {% for l in leases %}
+    <label class="check"><input type="checkbox" name="lease_id" value="{{ l.id }}" {{ 'checked' if l.id|string in chosen }}
+      data-start="{{ l.start_date.isoformat() }}" data-end="{{ l.end_date.isoformat() }}">
+      <span>{{ l.car_name }}: {{ l.start_date.strftime('%d %b %Y') }} to {{ l.end_date.strftime('%d %b %Y') }}</span></label>
+    {% else %}<p class="empty">No associate lease is entered yet.</p>{% endfor %}
+    {% if e.get('lease_id') %}<span class="error">{{ e['lease_id'] }}</span>
+    {% else %}<small>Ticked from the invoice date: the leases that begin within {{ window }} days of it, or else the ones active on it. Change them if that is wrong. The fee is split equally between the leases ticked.</small>{% endif %}
+  </fieldset>
+  <label>Note <input type="text" name="note" maxlength="200" value="{{ v.get('note', '') }}" autocomplete="off"></label>
+  <label>Invoice PDF {% if fee and (fee.invoice_url or fee.invoice_path) %}<small>(choosing another keeps it with this fee in place of the one linked)</small>{% endif %}
+    <input type="file" name="invoice_file" accept="application/pdf,.pdf" {% if e.get('invoice_file') %}aria-invalid="true"{% endif %}>
+    {% if e.get('invoice_file') %}<span class="error">{{ e['invoice_file'] }}</span>
+    {% else %}<small>Saved to the “Lease” folder of the first of these cars with an invoice folder.</small>{% endif %}</label>
+{% endmacro %}
+{% block content %}
+<p><a href="{{ url_for('cars_page') }}">← Cars</a></p>
+<h1>Setup fees</h1>
+<p><small>The one-off fee for setting an associate lease up. It isn't paid through the salary packaging provider: it is your own
+cost and your own tax deduction, not the associate's. One invoice can cover the leases of several cars.</small></p>
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if errors %}<p class="notice bad" role="alert">Some details need another look: they are marked below.</p>{% endif %}
+
+<section class="card stack" id="setup-fee-list">
+  <h2 class="card-title">Fees</h2>
+  {% for fee in fees %}
+  <details data-setup-fee="{{ fee.id }}" {{ 'open' if open_id == fee.id }}>
+    <summary>{{ fee.fee_date.strftime('%d %b %Y') }}: {{ fee.amount|money }}
+      <small>{% for i in fee.lease_ids %}{{ by_id[i].car_name }}{{ ', ' if not loop.last }}{% else %}not linked to a lease{% endfor %}</small></summary>
+    {% set link = invoice_link(fee) %}
+    {% if link %}<p><a href="{{ link }}" target="_blank" rel="noopener noreferrer">Invoice</a>
+      {% if fee.invoice_path %}<small>{{ fee.invoice_path.rsplit('/', 1)[-1] }}</small>{% endif %}</p>
+    {% elif fee.invoice_path or fee.invoice_url %}<p><small>The invoice is kept, but can't be shown here.</small></p>
+    {% else %}<p><small>No invoice kept.</small></p>{% endif %}
+    <form method="post" action="{{ url_for('setup_fee_update', fee_id=fee.id) }}" enctype="multipart/form-data" class="stack">
+      {{ boxes(fee, values if open_id == fee.id else {'fee_date': fee.fee_date.isoformat(), 'amount': fee.amount, 'note': fee.note or ''},
+               errors if open_id == fee.id else {}) }}
+      <p><button type="submit">Save</button></p>
+    </form>
+    <form method="post" action="{{ url_for('setup_fee_delete', fee_id=fee.id) }}"
+          data-confirm="Delete this setup fee? The invoice file stays where it is.">
+      <button type="submit" class="secondary danger">Delete</button></form>
+  </details>
+  {% else %}<p class="empty">No setup fees yet.</p>{% endfor %}
+</section>
+
+<section class="card stack" id="setup-fee-new">
+  <h2 class="card-title">Add a setup fee</h2>
+  <form method="post" action="{{ url_for('setup_fee_create') }}" enctype="multipart/form-data" class="stack">
+    {{ boxes(None, values if open_id is none else {}, errors if open_id is none else {}) }}
+    <p><button type="submit">Add</button></p>
+  </form>
+</section>
+{% endblock %}
