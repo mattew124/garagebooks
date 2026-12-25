@@ -83,8 +83,6 @@
       <div data-renewal{{ ' hidden' if values.get('first_lease') in (True, 'on') }}>{{ field('depreciation_value', 'Opening value for depreciation', 'money',
         hint='Only for a renewal whose earlier lease isn\'t entered here: the car\'s value for depreciation when this one begins, from your MyTax Depreciation table. Blank carries on from the earlier lease. The most that counts is the ATO\'s car limit.') }}</div>
     </div>
-    <div class="row">{{ field('setup_fee', 'Setup fee', 'money', hint='The one-off fee for setting the lease up, charged once for this lease and not through the provider. An associate deducts it from the lease income; it is a cost in the yearly savings.') }}
-      {{ field('setup_fee_date', 'Setup fee date', 'date', hint='The day it was charged. Blank: the day the lease begins.') }}</div>
     <div class="row" data-not-associate{{ ' hidden' if values.get('associate_lease') in (True, 'on') }}>{{ field('residual_amount', 'Residual (balloon) amount', 'money') }}
       {{ field('residual_percent', 'Residual percentage of cost', 'percent', hint='Enter either; the other is worked out from the cost.') }}</div>
   </section>

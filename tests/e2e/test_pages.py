@@ -26,6 +26,7 @@ PAGES = [
     ("/settings/jobs", "Scheduled jobs"),
     ("/tesla", "Tesla"),
     ("/cars/1/lease", "Demo Model 3"),
+    ("/setup-fees", "Setup fees"),
 ]
 
 

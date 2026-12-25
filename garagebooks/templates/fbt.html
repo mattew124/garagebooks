@@ -225,7 +225,7 @@
     ownership</strong> row.</small></p>
   <div class="table-wrap"><table class="compact">
     <thead><tr><th>Income year</th><th class="num">Payments received</th><th class="num">Depreciation</th><th class="num">Associate's extra tax</th>
-      <th class="num">Provider's fee and GST on the contribution</th><th class="num">Setup fee</th><th class="num">Your tax saved</th><th class="num">Household</th></tr></thead>
+      <th class="num">Provider's fee and GST on the contribution</th><th class="num">Your setup fee</th><th class="num">Your tax saved</th><th class="num">Household</th></tr></thead>
     <tbody>
     {% for r in associate %}
     <tr data-income-year="{{ r.income_year }}"><td>{{ tax_label(r.income_year) }}</td><td class="num">{{ r.payments|money }}</td>

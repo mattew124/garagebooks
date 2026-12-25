@@ -391,10 +391,11 @@ post-tax contribution = post-tax payment × pay dates   (set by the car's value,
                         expense and is never added to the expense list)
 contribution GST      = post-tax payment ÷ 11 × pay dates   (taken from pre-tax salary, so it saves tax and is a cost)
 provider fee          = admin fee × pay dates, shared by the package's leases active on a pay (one fee in all)
-setup fee             = the lease's one-off fee, counted in the income year of its date (the lease's start if blank);
-                        not paid through the provider, so no tax is saved on it, but the associate deducts it:
-                        business income = payments − depreciation − setup fee
-household cost        = fee + contribution GST + setup fee − tax saved + associate's extra tax   (associate lease)
+setup fee             = your one-off fee, shared equally by the leases its invoice covers and counted in the income
+                        year of its date (of the lease's start if it falls outside the lease). It is your deduction,
+                        not the associate's, and not taken through the provider: tax saved on it = fee × your rate
+household cost        = fee + contribution GST + setup fee − tax saved − setup fee tax saved + associate's extra tax
+                        (associate lease)
 ```
 
 With a claims connector, the pays the provider has really taken replace the lease form's payment, contribution,
@@ -406,8 +407,7 @@ The calculated depreciation can be replaced for any income year by the figure in
 year's depreciation then starts from the value less the figure you entered. `garagebooks.package_cost_year()`
 splits each lease's year into the pre-tax payments, contribution, fee, contribution GST, setup fee and the associate's
 extra tax (costs), and the payments the associate receives and the tax you saved (credits), for the chart. They add up
-to the household cost. Invented example: a $500 setup fee in 2026–27 on the example above makes business income
-$1,500.00 and the associate's extra tax $432.87.
+to the household cost. The setup fee does not change the associate's business income: it is yours.
 
 The FBT year report shows these for the two income years the FBT year runs across. The one definition is `garagebooks.lease_income_year()` in the database.
 

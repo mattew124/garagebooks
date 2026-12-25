@@ -61,6 +61,6 @@ import pytest  # noqa: E402
     ("Lease setup fee: $350.00", "350.00"), ("Establishment fee  $1,200", "1200.00"),
     ("Set-up fee (one off) : 99.50", "99.50"), ("Documentation fee $0.00", None), ("Admin fee per pay $1.00", None),
 ], ids=["setup", "establishment with comma", "set-up", "zero", "not one-off"])
-def test_reads_a_one_off_setup_fee_when_the_form_states_it(line, fee):
-    found = leaseform.read(TEXT + "\n" + line + "\n")
-    assert found.get("setup_fee") == fee
+def test_reads_a_one_off_setup_fee_when_the_document_states_it(line, fee):
+    assert leaseform.setup_fee_amount(TEXT + "\n" + line + "\n") == fee
+    assert "setup_fee" not in leaseform.read(TEXT + "\n" + line + "\n")        # it has its own record, not the lease's

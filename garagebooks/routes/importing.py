@@ -10,7 +10,7 @@ import psycopg
 from flask import (abort, redirect, render_template, request,
                    url_for)
 
-from .. import db, docinfo, dupadvice, invoices, leaseform, onedrive, outlook, sources, storage, validation
+from .. import db, docinfo, dupadvice, invoices, lease, leaseform, onedrive, outlook, sources, storage, validation
 from ..constants import LEARN_FIELDS, SOURCES
 from .leases import lease_from_form_fields
 from .registry import Routes
@@ -171,7 +171,7 @@ def import_row(n, **fields):
             "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
             "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
-            "car_body_type": "", "car_make": "", "car_model": "", "service_date": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None,
+            "car_body_type": "", "car_make": "", "car_model": "", "service_date": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None, "setup_fee": None,
             "candidates": [], **fields}
 
 
@@ -329,6 +329,26 @@ def lease_document_row(ctx, car, text):
     return found
 
 
+def setup_fee_row(ctx, text, guess):
+    """What the import offers for an invoice that charges an associate lease's setup fee, or None for any other file:
+    {amount, date (the invoice's), leases (every associate lease, with `ticked` for those the date suggests), note}.
+    Nothing is offered when no associate lease is entered, since there is nothing to link it to."""
+    amount = leaseform.setup_fee_amount(text)
+    if amount is None or not leaseform.INVOICE_WORDS.search(text):
+        return None
+    with ctx.connect() as conn:
+        leases = db.associate_leases(conn)
+    if not leases:
+        return None
+    day = guess["date"]
+    guessed = set(lease.setup_fee_leases(leases, day)) if day else set()
+    return {"amount": amount, "date": day.isoformat() if day else "",
+            "leases": [{**row, "ticked": row["id"] in guessed} for row in leases],
+            "note": "This looks like the invoice for a lease's setup fee, so it isn't offered as an expense. Tick it to keep it "
+                    "as a setup fee for the leases ticked (guessed from its date: change them if that is wrong); the file isn't "
+                    "renamed or moved."}
+
+
 def read_file(ctx, store, car, imp, n, f):
     """Read one PDF (or email) and propose its expense: an import row. A file that can't be fetched
     becomes a row saying why, never an error for the whole page."""
@@ -350,6 +370,10 @@ def read_file(ctx, store, car, imp, n, f):
     except storage.StorageError as exc:
         ctx.log.warning("import file=%s folder=%s skipped: %s", docinfo.quote(f["name"]), docinfo.quote(f["folder"]), exc)
         row["note"] = exc.user_message
+        return row
+    fee = setup_fee_row(ctx, text, guess)
+    if fee:                  # a setup fee's invoice is kept as that, not imported as an expense, and never renamed
+        row.update(setup_fee=fee, note=fee["note"])
         return row
     have, missing = docinfo.found(guess)
     # The bytes actually read, not the size the page sent back: that is only what the listing said.

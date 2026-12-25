@@ -1340,15 +1340,42 @@ AS $$ SELECT COALESCE((SELECT b.base_tax + b.rate / 100 * (income - b.threshold)
                        ORDER BY b.lower_income DESC LIMIT 1), 0) $$;
 
 -- Yearly savings: what a lease costs once, and the depreciation the owner's tax return shows.
---   lease.setup_fee       the one-off fee for setting up the lease (an associate lease's setup), per lease period;
---                         NULL = none. Not paid through the salary packaging provider, so it is no expense and no
---                         deduction of the package: a cost of the household, deductible by the associate.
---   lease.setup_fee_date  the day it was paid; NULL = the lease's start. It falls in that day's income year.
+--   setup_fee, setup_fee_lease   a one-off fee for setting an associate lease up: your own cost and your own tax
+--                         deduction (not the associate's, and not paid through the salary packaging provider, so no
+--                         expense). One invoice can cover several leases (one per car): the fee is split between the
+--                         leases it is linked to, and counts in the income year of its date (the nearest year the lease
+--                         is held in, for a lease the invoice precedes or follows).
 --   lease_depreciation    depreciation per income year as the owner's tax return (MyTax) has it, replacing the
 --                         calculated figure for that year; the years after it start from the value less this.
-ALTER TABLE garagebooks.lease ADD COLUMN IF NOT EXISTS setup_fee numeric(12, 2)
-    CHECK (setup_fee IS NULL OR setup_fee >= 0);
-ALTER TABLE garagebooks.lease ADD COLUMN IF NOT EXISTS setup_fee_date date;
+CREATE TABLE IF NOT EXISTS garagebooks.setup_fee (
+    id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    fee_date     date NOT NULL,
+    amount       numeric(12, 2) NOT NULL CHECK (amount > 0),
+    note         text CHECK (note IS NULL OR length(note) <= 200),
+    invoice_url  text CHECK (invoice_url IS NULL OR invoice_url ~* '^https://[^[:space:]]+$'),
+    invoice_path text CHECK (invoice_path IS NULL OR (invoice_path LIKE '/_%' AND length(invoice_path) <= 1024)),
+    CHECK (invoice_url IS NULL OR invoice_path IS NULL)
+);
+CREATE TABLE IF NOT EXISTS garagebooks.setup_fee_lease (
+    setup_fee_id integer NOT NULL REFERENCES garagebooks.setup_fee (id) ON DELETE CASCADE,
+    lease_id     integer NOT NULL REFERENCES garagebooks.lease (id) ON DELETE CASCADE,
+    PRIMARY KEY (setup_fee_id, lease_id)
+);
+-- A setup fee once kept on the lease itself moves to its own record, linked to that lease.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'garagebooks' AND table_name = 'lease'
+                 AND column_name = 'setup_fee') THEN
+        WITH moved AS (
+            INSERT INTO garagebooks.setup_fee (fee_date, amount, note)
+            SELECT COALESCE(setup_fee_date, start_date), setup_fee, 'lease #' || id FROM garagebooks.lease
+            WHERE setup_fee > 0 RETURNING id, note)
+        INSERT INTO garagebooks.setup_fee_lease (setup_fee_id, lease_id)
+        SELECT m.id, substr(m.note, 8)::integer FROM moved m;
+        UPDATE garagebooks.setup_fee SET note = NULL WHERE note ~ '^lease #[0-9]+$';
+        ALTER TABLE garagebooks.lease DROP COLUMN setup_fee, DROP COLUMN setup_fee_date;
+    END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS garagebooks.lease_depreciation (
     lease_id    integer NOT NULL REFERENCES garagebooks.lease (id) ON DELETE CASCADE,
     income_year integer NOT NULL CHECK (income_year BETWEEN 1990 AND 2200),
@@ -1387,16 +1414,16 @@ CREATE TABLE IF NOT EXISTS garagebooks.provider_deduction (
 --   associate_medicare  their levy (2%, 1% or 0) x business_income
 --   small_business_offset  min(16% x their tax on the higher income x business_income / that income, $1,000); 0 for a loss
 --   associate_cost    associate_tax + associate_medicare - small_business_offset: their extra tax
---   household_cost    associate lease: admin fees + contribution_gst + setup_fee - employee_saving + associate_cost (the
---                     payments stay in the household); otherwise payments + admin fees + contribution_gst + setup_fee -
---                     employee_saving. Negative is a saving.
+--   household_cost    associate lease: admin fees + contribution_gst + setup_fee - setup_fee_saving - employee_saving +
+--                     associate_cost (the payments stay in the household); otherwise payments + admin fees +
+--                     contribution_gst + setup_fee - setup_fee_saving - employee_saving. Negative is a saving.
 --   depreciation_calculated / depreciation_source   the calculated figure, and whether `depreciation` is that
 --                     ('calculated') or the tax return's (lease_depreciation, 'mytax')
 --   contribution      the post-tax payment x pays: the provider's post-tax contribution, set by the car's value
 --   contribution_gst  the GST on it (1/11), which the provider takes from pre-tax salary on top of the payments; it is
 --                     in `pretax` (and so saves tax) and a cost of the household
---   setup_fee         the lease's setup fee when its date is in this income year, else 0; for an associate lease it
---                     is deducted from business_income
+--   setup_fee         this lease's share of the setup fees whose date is in this income year, else 0: your own cost
+--   setup_fee_saving  the tax it saves you: setup_fee x your marginal rate (the associate's income is unchanged)
 -- Not modelled: the low income tax offset, the Medicare levy's low-income phase-in, GST on the payments, HELP.
 -- The result gained columns, which CREATE OR REPLACE cannot do; nothing stored depends on it.
 -- With use_actual (the default) a pay the provider has really taken (provider_deduction) replaces the lease form's
@@ -1412,7 +1439,7 @@ RETURNS TABLE (lease_id integer, car_id smallint, associate boolean, income_year
                associate_rate numeric, associate_tax numeric, associate_medicare numeric, small_business_offset numeric,
                associate_cost numeric, household_cost numeric, depreciation_calculated numeric,
                depreciation_source text, contribution numeric, contribution_gst numeric, setup_fee numeric,
-               actual_pays integer)
+               actual_pays integer, setup_fee_saving numeric)
 LANGUAGE plpgsql STABLE
 AS $fn$
 #variable_conflict use_column
@@ -1486,11 +1513,15 @@ BEGIN
             contribution_gst := real.gst + round(l.posttax_payment / 11 * projected, 2);
             admin_fees := real.fee + round(projected_fee, 2);
             pretax := real.pre + round(l.pretax_payment * projected, 2) + admin_fees + contribution_gst;
-            setup_fee := CASE WHEN garagebooks.income_year(COALESCE(l.setup_fee_date, l.start_date)) = y
-                              THEN COALESCE(l.setup_fee, 0) ELSE 0 END;
+            SELECT COALESCE(round(sum(f.amount / (SELECT count(*) FROM garagebooks.setup_fee_lease o
+                                                  WHERE o.setup_fee_id = f.id)), 2), 0) INTO setup_fee
+            FROM garagebooks.setup_fee f JOIN garagebooks.setup_fee_lease k ON k.setup_fee_id = f.id AND k.lease_id = l.id
+            WHERE least(greatest(garagebooks.income_year(f.fee_date), garagebooks.income_year(l.start_date)),
+                        garagebooks.income_year(l.end_date)) = y;
             SELECT * INTO emp FROM garagebooks.tax_position('employee', y);
             employee_rate := emp.marginal_rate;
             employee_saving := round(pretax * employee_rate / 100, 2);
+            setup_fee_saving := round(setup_fee * employee_rate / 100, 2);
             depreciation := NULL; depreciation_calculated := NULL; depreciation_source := NULL; business_income := NULL; associate_rate := NULL; associate_tax := NULL;
             associate_medicare := NULL; small_business_offset := NULL; associate_cost := NULL;
             IF l.associate_lease THEN
@@ -1509,7 +1540,7 @@ BEGIN
                 END IF;
                 carry := value;
                 IF depreciation IS NOT NULL THEN
-                    business_income := payments - depreciation - setup_fee;
+                    business_income := payments - depreciation;
                 END IF;
                 SELECT * INTO asc_pos FROM garagebooks.tax_position('associate', y);
                 IF asc_pos.income IS NOT NULL AND business_income IS NOT NULL THEN
@@ -1524,9 +1555,9 @@ BEGIN
                         ELSE 0 END;
                     associate_cost := associate_tax + associate_medicare - small_business_offset;
                 END IF;
-                household_cost := admin_fees + contribution_gst + setup_fee - employee_saving + associate_cost;
+                household_cost := admin_fees + contribution_gst + setup_fee - setup_fee_saving - employee_saving + associate_cost;
             ELSE
-                household_cost := payments + admin_fees + contribution_gst + setup_fee - employee_saving;
+                household_cost := payments + admin_fees + contribution_gst + setup_fee - setup_fee_saving - employee_saving;
             END IF;
             RETURN NEXT;
         END LOOP;
@@ -2102,7 +2133,7 @@ $fn$;
 --   provider_fee      the provider's admin fees     contribution_gst  the GST on the contribution, from pre-tax salary
 --   setup_fee         the lease's one-off setup fee associate_cost    an associate lease's extra tax (0 otherwise)
 --   payments_received what an associate receives for the lease (0 when nobody does)
---   tax_saved         the tax saved on pre-tax salary (employee_saving)
+--   tax_saved         the tax saved on pre-tax salary (employee_saving) and on the setup fee (setup_fee_saving)
 --   household_cost    costs - payments_received - tax_saved, as in lease_income_year(); NULL when a bracket is missing
 CREATE OR REPLACE FUNCTION garagebooks.package_cost_year()
 RETURNS TABLE (lease_id integer, car_id smallint, income_year integer, pretax_payments numeric, contribution numeric,
@@ -2114,7 +2145,7 @@ AS $fn$
            y.payments - y.contribution, y.contribution, y.admin_fees, y.contribution_gst, y.setup_fee,
            CASE WHEN y.associate THEN y.associate_cost ELSE 0 END,
            CASE WHEN y.associate THEN y.payments ELSE 0 END,
-           y.employee_saving, y.household_cost
+           y.employee_saving + y.setup_fee_saving, y.household_cost
     FROM garagebooks.lease_income_year() y
 $fn$;
 

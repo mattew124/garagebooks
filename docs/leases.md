@@ -129,7 +129,7 @@ FBT year, with links to the previous and next years that have a lease or an expe
   depreciation**, or its cost). The arithmetic is on
   [Novated lease calculations](lease-calculations.md#in-garagebooks-an-associate-lease-after-tax).
   The table also shows the provider's fee and the GST on the post-tax contribution (taken from pre-tax salary) and
-  the lease's setup fee. Under **Depreciation from your tax return** enter the figure your tax return (MyTax)
+  your setup fee (see Setup fees below). Under **Depreciation from your tax return** enter the figure your tax return (MyTax)
   shows for an income year: it replaces the calculated one and the next year starts from the value less it
   (blank goes back to the calculation).
 
@@ -147,6 +147,20 @@ personal details are stored.
 
 <!-- screenshot: fbt-report - The FBT year report for a car: days held, taxable value, contributions and running costs by pool -->
 <!-- screenshot: fbt-associate - The Associate lease part of the FBT year report: depreciation, the associate's extra tax and the household figure -->
+
+## Setup fees
+
+The one-off fee the financier charges when an associate lease is set up is **your** cost and deduction, not the
+associate's, and one invoice can cover several cars. Open **Setup fees** from the lease page: enter the date, the
+amount, the leases it covers and, if you like, upload the invoice (it is saved in the Lease folder of the first car
+with storage). The leases are guessed from the date (those beginning within 60 days of it, else those active on it) and
+you can change them. An invoice for a setup, establishment or documentation fee found by the OneDrive, Outlook or
+folder import is offered as a setup fee, never as an expense, with the same guess: check the leases ticked, then
+confirm. Each lease takes an equal share, counted in the income year of the fee's date. No tax is saved through the
+provider; the saving shown is the fee times your tax rate.
+
+The provider's admin fee is one fee for the whole package: it covers every active lease in it, is counted once per pay
+and is shared between them.
 
 ## Cost after tax
 

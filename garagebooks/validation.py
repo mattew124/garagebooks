@@ -835,6 +835,30 @@ def _non_negative_money(raw, label):
     return value
 
 
+def parse_setup_fee(form, lease_ids):
+    """A setup fee from the page's form -> (values, errors): fee_date, amount (more than nothing), note and the
+    `lease_ids` (a subset of the ids offered, at least one) it is linked to."""
+    values, errors = {}, {}
+    try:
+        values["fee_date"] = parse_optional_date(form.get("fee_date"))
+        if values["fee_date"] is None:
+            raise ValueError("Enter the date of the invoice.")
+    except ValueError as exc:
+        errors["fee_date"] = str(exc)
+    try:
+        values["amount"] = parse_amount(form.get("amount"))
+        if values["amount"] <= 0:
+            raise ValueError("The fee must be more than nothing.")
+    except ValueError as exc:
+        errors["amount"] = str(exc)
+    values["note"] = " ".join((form.get("note") or "").split())[:200] or None
+    chosen = {int(x) for x in form.getlist("lease_id") if x.isdigit()}
+    values["lease_ids"] = sorted(chosen & set(lease_ids))
+    if not values["lease_ids"]:
+        errors["lease_id"] = "Choose the lease or leases it covers."
+    return values, errors
+
+
 def depreciation_amount(raw):
     """A year's depreciation from your tax return: dollars, never negative; blank -> None (use the calculation).
     Raises ValueError otherwise."""
@@ -946,10 +970,6 @@ class _LeaseFields:
         values, errors = self.values, self.errors
         self.money("car_cost", "the car's cost")
         self.money("depreciation_value", "the value for depreciation")
-        self.money("setup_fee", "the setup fee")
-        self.attempt("setup_fee_date", parse_optional_date, self.form.get("setup_fee_date"))
-        if values.get("setup_fee") is None:     # a date with no fee means nothing
-            values["setup_fee_date"] = None
         if not self.associate:    # only the associate's depreciation uses it
             values["depreciation_value"] = None
             errors.pop("depreciation_value", None)

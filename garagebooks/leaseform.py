@@ -125,10 +125,14 @@ def read(text):
     km = _first(KM, text, lambda s: s.replace(",", ""))
     if km:
         found["estimated_km_per_year"] = km
-    fee = _first(SETUP_FEE, text, _money)
-    if fee:
-        found["setup_fee"] = f"{fee:.2f}"
     return {**found, **_budgets(text)}
+
+
+def setup_fee_amount(text):
+    """The one-off setup (establishment or documentation) fee a document states, as a decimal string like "350.00",
+    or None when it states none or a nil one. Used to tell a setup fee's invoice."""
+    fee = _first(SETUP_FEE, text, _money)
+    return f"{fee:.2f}" if fee else None
 
 
 def document_kind(text):

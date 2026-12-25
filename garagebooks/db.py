@@ -1363,7 +1363,6 @@ LEASE_FIELDS = ("package_name", "financier", "start_date", "end_date", "refinanc
                 "residual_amount", "residual_percent", "fbt_base_value", "fbt_method", "statutory_percent",
                 "ev_exempt", "tax_treatment", "tax_treatment_note", "estimated_km_per_year",
                 "rego_expiry", "rego_renewed_by_provider", "associate_lease", "first_lease", "charging_reimbursed", "depreciation_value",
-                "setup_fee", "setup_fee_date",
                 "form_url", "form_path", "agreement_url", "agreement_path")
 
 
@@ -1457,6 +1456,48 @@ def update_lease(conn, car_id, lease_id, v):
                  (lease_id, old["start_date"]))
     _save_budgets(conn, lease_id, v["start_date"], v["budgets"])
     return "ok"
+
+
+def associate_leases(conn):
+    """Every associate lease with its car's name, by car and start date: what a setup fee can be linked to."""
+    return conn.execute("SELECT l.id, l.car_id, c.name AS car_name, l.start_date, l.end_date, l.package_name, l.associate_lease "
+                        "FROM garagebooks.lease l JOIN garagebooks.car c ON c.id = l.car_id WHERE l.associate_lease "
+                        "ORDER BY c.name, l.start_date").fetchall()
+
+
+def setup_fees(conn):
+    """Every setup fee, newest first, each with `lease_ids` (the leases it is linked to)."""
+    fees = conn.execute("SELECT * FROM garagebooks.setup_fee ORDER BY fee_date DESC, id DESC").fetchall()
+    links = {}
+    for row in conn.execute("SELECT setup_fee_id, lease_id FROM garagebooks.setup_fee_lease ORDER BY lease_id"):
+        links.setdefault(row["setup_fee_id"], []).append(row["lease_id"])
+    return [{**fee, "lease_ids": links.get(fee["id"], [])} for fee in fees]
+
+
+def save_setup_fee(conn, fee_id, v):
+    """Add (fee_id None) or change a setup fee and the leases it is linked to. -> its id, or None if there is no such fee."""
+    if fee_id is None:
+        fee_id = conn.execute("INSERT INTO garagebooks.setup_fee (fee_date, amount, note) VALUES (%s, %s, %s) RETURNING id",
+                              (v["fee_date"], v["amount"], v["note"])).fetchone()["id"]
+    elif not conn.execute("UPDATE garagebooks.setup_fee SET fee_date = %s, amount = %s, note = %s WHERE id = %s",
+                          (v["fee_date"], v["amount"], v["note"], fee_id)).rowcount:
+        return None
+    conn.execute("DELETE FROM garagebooks.setup_fee_lease WHERE setup_fee_id = %s", (fee_id,))
+    for lease_id in v["lease_ids"]:
+        conn.execute("INSERT INTO garagebooks.setup_fee_lease (setup_fee_id, lease_id) VALUES (%s, %s)", (fee_id, lease_id))
+    return fee_id
+
+
+def set_setup_fee_invoice(conn, fee_id, ref_field, ref):
+    """Keep a file already in storage (or just uploaded) as a setup fee's invoice. Nothing about the file changes.
+    False when there is no such fee."""
+    url, path = (ref, None) if ref_field == "invoice_url" else (None, ref)
+    return conn.execute("UPDATE garagebooks.setup_fee SET invoice_url = %s, invoice_path = %s WHERE id = %s",
+                        (url, path, fee_id)).rowcount == 1
+
+
+def delete_setup_fee(conn, fee_id):
+    return conn.execute("DELETE FROM garagebooks.setup_fee WHERE id = %s", (fee_id,)).rowcount == 1
 
 
 def set_lease_depreciation(conn, lease_id, income_year, amount, note):
