@@ -152,6 +152,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (gst) gst.hidden = !(chosen && chosen.dataset.gstfree === "1") && !gst.querySelector("input").value;
       if (fields) fields.hidden = !(chosen && chosen.dataset.period === "1");
       if (services) services.hidden = !(chosen && chosen.dataset.service === "1");
+      const doneOn = row.querySelector("[data-work-date]");
+      if (doneOn) doneOn.hidden = !(chosen && chosen.dataset.work === "1");
       const wheels = row.querySelector("[data-wheels-field]");
       if (wheels) wheels.hidden = !(chosen && chosen.dataset.wheels === "1");
       // Litres and $/L stay while they hold a figure, so switching category never hides what will be saved.
@@ -194,7 +196,7 @@ document.addEventListener("DOMContentLoaded", () => {
         text.textContent = " " + item.name;
         label.append(box, text);
         const wrap = document.createElement("span");
-        wrap.className = "service-item";
+        wrap.className = item.per_wheel ? "service-item per-wheel" : "service-item";
         wrap.append(label);
         if (item.per_wheel) {      // the same four ticks the server draws
           const wheels = document.createElement("span");
@@ -988,8 +990,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (tracked() === estimate) return;
     // The reading is for when the work was done, which is the service date and time if given.
     const { car_id, service_date, service_time } = form.elements;
-    const date = service_date.value ? service_date : form.elements.date;
-    const time = service_date.value ? { value: service_time.value || "12:00" } : form.elements.time;
+    const worked = service_date.value && !document.getElementById("service-when").hidden;
+    const date = worked ? service_date : form.elements.date;
+    const time = worked ? { value: service_time.value || "12:00" } : form.elements.time;
     if (!car_id.value || !date.value || !time.value) {
       if (manual) hint.textContent = "Pick the car, date and time first.";
       return;
@@ -1064,6 +1067,12 @@ document.addEventListener("DOMContentLoaded", () => {
     payRefs.hidden = !(chosen && chosen.dataset.payrefs === "1");
   };
   if (payRefs) form.elements.category_id.addEventListener("change", payRefsShown);
+  // When the work was done (and the further times) is asked only of work on the car: a service, or tyres.
+  const serviceWhen = document.getElementById("service-when");
+  if (serviceWhen) form.elements.category_id.addEventListener("change", () => {
+    const chosen = form.elements.category_id.selectedOptions[0];
+    serviceWhen.hidden = !(chosen && chosen.dataset.work === "1");
+  });
   const serviceFields = document.getElementById("service-fields");
   if (serviceFields) form.elements.category_id.addEventListener("change", () => {
     const chosen = form.elements.category_id.selectedOptions[0];
@@ -1470,7 +1479,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (carKind && suits[c.applies] && !suits[c.applies].includes(carKind)) return;
     const option = new Option(c.name, String(c.id));
     Object.assign(option.dataset, { period: c.period ? "1" : "0", service: c.service ? "1" : "0",
-      gstfree: c.gstfree ? "1" : "0", purchase: c.purchase ? "1" : "0", wheels: c.wheels ? "1" : "0", litres: c.litres ? "1" : "0", applies: c.applies });
+      gstfree: c.gstfree ? "1" : "0", purchase: c.purchase ? "1" : "0", wheels: c.wheels ? "1" : "0", litres: c.litres ? "1" : "0", work: c.work ? "1" : "0", applies: c.applies });
     select.add(option, select.querySelector(`option[value="${NEW}"]`));
   };
   // Rows are also added while a folder is being read, so each list gets its "New category…" as it appears.

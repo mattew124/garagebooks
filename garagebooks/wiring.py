@@ -301,6 +301,7 @@ def add_template_helpers(ctx):
 
     ctx.money, ctx.km, ctx.when = money, km, when
     app.jinja_env.globals["applies"] = db.applies
+    app.jinja_env.globals["takes_work_date"] = db.takes_work_date
     app.jinja_env.globals["wheel_names"] = validation.WHEELS
     app.jinja_env.globals["wheels_text"] = db.wheels_text
     app.jinja_env.filters["model_year"] = validation.model_year_text
