@@ -183,3 +183,11 @@ def test_the_invoice_can_say_when_the_work_was_done(line, expected):
     from garagebooks import invoices
     got = invoices.propose("", "inv.pdf", f"TAX INVOICE\nInvoice Date: 10/12/2026\n{line}\nTotal $80.00\n", [])
     assert got["service_date"] == expected
+
+
+@pytest.mark.parametrize(("category", "kept"), [("Service", True), ("Tyres", True), ("Insurance", False), ("Registration", False)])
+def test_only_work_on_the_car_keeps_a_service_date_and_further_times(client, admin, category, kept):  # noqa: F811
+    cat = admin.execute("SELECT id FROM garagebooks.category WHERE name = %s", (category,)).fetchone()["id"]
+    data = form(admin, category_id=str(cat), service_date="2026-11-20", visit_count="1", visit_date_0="2026-12-05")
+    assert client.post("/new", data=data, headers=ORIGIN).status_code == 303
+    assert (rows(admin)[0]["service_at"] is not None) is kept and len(visits(admin)) == int(kept)

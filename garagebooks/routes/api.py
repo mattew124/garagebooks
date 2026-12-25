@@ -54,7 +54,7 @@ def api_categories(ctx):
 def category_json(c):
     """A category with what an import row's choice needs to know about it (see _category_choice.html)."""
     return {"id": c["id"], "name": c["name"], "applies": c["applies_to"], "period": bool(c["has_period"]),
-            "service": c["name"] == db.SERVICE_CATEGORY, "wheels": bool(c["per_wheel"]), "litres": bool(c["has_litres"]),
+            "service": c["name"] == db.SERVICE_CATEGORY, "wheels": bool(c["per_wheel"]), "work": db.takes_work_date(c), "litres": bool(c["has_litres"]),
             "gstfree": bool(c["gst_free"]), "purchase": c["kind"] == "purchase"}
 
 

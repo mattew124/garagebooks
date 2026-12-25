@@ -35,7 +35,7 @@ category or service item, and left empty they count from today and the odometer 
 reading it works out if you know better. With both a date and a reading, it falls due on whichever comes first.
 
 "Last done" and resolving a reminder with an expense go by when the work was done, not when it was invoiced (the
-date claims and financing go by). On the Add or Edit form, **Service date** and **Service time** say when
+date claims and financing go by). On the Add or Edit form of a **Service** or **Tyres** expense (or another per-wheel category; no other kind asks), **Service date** and **Service time** say when
 (a date alone means noon); leave them empty and the invoice's date and time are used. Work done in parts has a row
 for each further time under **Also done on**: four tyres bought, two fitted on the service date (tick those wheels on
 the expense) and the other two on a later day (add that day, tick the wheels, and enter the odometer then if you

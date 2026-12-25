@@ -392,7 +392,8 @@ def read_file(ctx, store, car, imp, n, f):
         row.update(skip=True, include=False,
                    note="Doesn't look like an invoice (no amount, no invoice words): skipped. Untick Skip to import it.")
     if guess["date"] and not row["odometer_km"]:
-        done_on = guess["service_date"] or guess["date"]         # the odometer is for when the work was done
+        # The odometer is for when the work was done, where the category is work that can have its own date.
+        done_on = (guess["service_date"] if guessed and db.takes_work_date(guessed) else None) or guess["date"]
         with ctx.connect() as conn:
             reading = sources.odometer_at(conn, ctx.teslamate(), car["id"],
                                           datetime.combine(done_on, dtime(12), ZoneInfo(ctx.tz)), manual=False)

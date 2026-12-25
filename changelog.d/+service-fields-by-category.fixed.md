@@ -1,0 +1,1 @@
+The service date, service time and further times show only on Service and Tyres (per-wheel) expenses, on the Add and Edit forms and import rows, and are not saved for any other category. A service asks which wheels for a further time only when a per-wheel item is ticked.
