@@ -5,6 +5,8 @@
 {% macro err(field) %}{% if errors.get(field) %}<span class="error">{{ errors[field] }}</span>{% endif %}{% endmacro %}
 {% block main_attrs %} class="narrow"{% endblock %}
 {% block content %}
+{% if claim_check %}<div data-claim-session="{{ url_for('claims_session_ensure') }}" hidden></div>
+<script src="{{ url_for('static', filename='claims.js') }}" defer></script>{% endif %}
 <h1>{{ 'Edit expense' if expense_id else 'Add expense' }}</h1>
 {% if expense_id and reminder_offer %}<p><a href="{{ url_for('expense_reminders', expense_id=expense_id) }}">Resolve a reminder with this expense</a></p>{% endif %}
 {% if expense_id and claim %}

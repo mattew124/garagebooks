@@ -93,3 +93,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.invoice_watch, garagebooks.f
 GRANT SELECT ON garagebooks.fuel_fill TO :"app_role";
 -- Map packages downloaded into the maps folder.
 GRANT SELECT, INSERT, UPDATE ON garagebooks.map_download TO :"app_role";
+-- The claims provider's schedule and last balance.
+GRANT SELECT, INSERT, UPDATE ON garagebooks.claims_schedule TO :"app_role";
+-- The claims connector's kept provider session (encrypted).
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.claims_session TO :"app_role";

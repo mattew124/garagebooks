@@ -12,6 +12,7 @@
     <li data-job="{{ job.name }}" data-state="{{ state }}">
       <strong>{{ job.name }}</strong>, {{ job.every | every }}<br>
       <small>{{ job.description }}</small><br>
+      {% if job.configure %}<small><a href="{{ url_for(job.configure[0], _anchor=job.configure[1]) }}">Change this schedule</a></small><br>{% endif %}
       <small>Last run:
         {% if state == "never" %}Not run yet.
         {%- else %}{{ job.last_started_at | when }}.

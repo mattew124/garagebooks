@@ -70,6 +70,7 @@ def defaults():
         # {"preview"|"submit"|"status": (http status, body)} replaces that answer
         "override": {},
         "code": "123456",
+        "balance": 500.0,        # what GET /v1/balance says can be reimbursed
         "signin": {"state": "idle"},
         "statuses": {},          # provider_id -> a status entry to answer with
         "transactions": [],      # what POST /v1/transactions answers with (rows as in docs/claims-connector.md)
@@ -108,6 +109,14 @@ class Fake:
         if (method, path) == ("GET", "/v1/health"):
             return 200, {"ok": True, "provider": PROVIDER, "session_saved": cfg["signed_in"],
                          "signin": cfg["signin"], **{k: cfg[k] for k in ("session_valid", "session_checked_at", "session_expires") if k in cfg}}
+        if (method, path) == ("GET", "/v1/balance"):
+            if "balance" in cfg["override"]:
+                return cfg["override"]["balance"]
+            if not cfg["signed_in"] or cfg.get("session_valid") is False:
+                return 409, {"ok": False, "error": "Not signed in to the provider.", "needs": "signin"}
+            if cfg.get("lapsed"):
+                return 409, {"ok": False, "error": "The session has expired.", "needs": "signin"}
+            return 200, {"ok": True, "provider": PROVIDER, "available_reimbursement": cfg["balance"]}
         if (method, path) == ("GET", "/v1/session"):
             if "session" in cfg["override"]:
                 return cfg["override"]["session"]
@@ -126,6 +135,7 @@ class Fake:
         if (method, path) == ("POST", "/v1/signin/code"):
             if body.get("code") == cfg["code"]:
                 cfg["signed_in"], cfg["signin"] = True, {"state": "signed_in"}
+                cfg.pop("lapsed", None)
                 if "session_valid" in cfg:
                     cfg["session_valid"] = True
             else:
@@ -140,7 +150,7 @@ class Fake:
         if (method, path) == ("POST", "/v1/transactions"):
             if "transactions" in cfg["override"]:
                 return cfg["override"]["transactions"]
-            if not cfg["signed_in"]:
+            if not cfg["signed_in"] or cfg.get("lapsed"):
                 return 409, {"ok": False, "error": "Not signed in to the provider.", "needs": "signin"}
             since, until = body.get("since") or "0000-00-00", body.get("to") or "9999-99-99"
             keep = [t for t in cfg["transactions"] if not isinstance(t, dict) or since <= str(t.get("date")) <= until]

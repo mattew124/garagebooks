@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from . import (
     ato,
+    claims_schedule,
     claims_session,
     db,
     invoicewatch,
@@ -119,9 +120,10 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
     scheduler.add("claims_session", timedelta(hours=1), lambda conn: claims_session.keep(ctx, conn),
                   "Keeps the claims connector's saved provider sign-in, encrypted, and gives it back if the connector "
                   "loses it, so a restart doesn't need another emailed code. Does nothing while claims aren't set up.")
-    scheduler.add("claims_signin", timedelta(days=1), lambda conn: claims_session.sign_in(ctx, conn),
-                  "Signs the claims connector in to the provider again when its sign-in is lost, with the emailed code read "
-                  "from your mailbox. Only when the Claims page's sign-in card is set to Email and the mailbox is connected.")
+    scheduler.add("claims_schedule", timedelta(hours=1), lambda _conn: claims_schedule.run(ctx),
+                  "Fetches the claims provider's payments and deductions, and the status of claims not yet finalised, on the "
+                  "schedule set on the Claims page, signing in first with the emailed code when needed.",
+                  configure=("claims_page", "schedule") if ctx.connector is not None else None)
     scheduler.add("claims_watch", timedelta(minutes=20), lambda conn: claims_routes.watch_claims(ctx, conn),
                   "Fetches the claims provider's history when an expense saved lately could be claimed, so the "
                   "Expense ready to claim notice is only sent for one the provider doesn't already hold. Does nothing "

@@ -49,6 +49,7 @@ class Job:
     every: timedelta
     run: object               # callable(conn) -> str | None
     description: str = ""
+    configure: tuple = None   # (endpoint, anchor) of the page where its schedule is set, if it has one
 
 
 def mode(env):
@@ -65,14 +66,14 @@ class Scheduler:
         self.clock = clock or (lambda: datetime.now(UTC))
         self.jobs = {}
 
-    def add(self, name, every, run, description=""):
+    def add(self, name, every, run, description="", configure=None):
         if not NAME.fullmatch(name or ""):
             raise ValueError(f"A job's name is lower-case letters, digits and underscores (not {name!r}).")
         if name in self.jobs:
             raise ValueError(f"There is already a job called {name}.")
         if every < SHORTEST:
             raise ValueError(f"The job {name} would run more often than once a minute.")
-        self.jobs[name] = Job(name, every, run, description)
+        self.jobs[name] = Job(name, every, run, description, configure)
 
     def _claim(self, conn, job, now):
         """Take this job if it is due: one UPDATE, so of several processes asking at once only one
@@ -131,7 +132,7 @@ class Scheduler:
             last = saved.get(job.name) or {}
             started = last.get("last_started_at")
             listed.append({
-                "name": job.name, "description": job.description, "every": job.every,
+                "name": job.name, "description": job.description, "every": job.every, "configure": job.configure,
                 "last_started_at": started, "last_finished_at": last.get("last_finished_at"),
                 "last_ok": last.get("last_ok"), "last_message": last.get("last_message"),
                 "next_due_at": started + job.every if started else None,

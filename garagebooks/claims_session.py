@@ -1,21 +1,13 @@
-"""The claims connector's provider sign-in: keeping its saved session in the database, encrypted (the claims_session
-job), and signing in again when it is lost (the claims_signin job).
+"""Keeping the claims connector's saved provider session in the database, encrypted (the claims_session job).
 
 The session is as sensitive as the provider password: it is encrypted with the same key as the other saved
 secrets, and never logged, shown or put in an error. The connector's own copy wins: ours is put back only when
 the connector has none saved."""
 
-import time
-
 from cryptography.fernet import InvalidToken
 
 from . import claims as claim_lib
 from . import db, jobs
-from .routes.claims import code_from_mailbox
-
-SIGNIN_POLL_SECONDS = 3
-SIGNIN_WAIT_SECONDS = 240       # the other scheduled jobs wait behind this one
-SIGNIN_RUNNING = ("starting", "code_needed", "checking")
 
 
 def keep(ctx, conn):
@@ -72,54 +64,3 @@ def restore(ctx, conn):
     if not reply.ok:
         raise jobs.JobError(f"The connector would not take the kept sign-in: {reply.error}")
     return "session restored to the connector"
-
-
-def sign_in(ctx, conn):
-    """Sign the connector in to the provider when its sign-in is lost, with the code the provider emails, read from
-    the connected mailbox. One try a run: each one makes the provider send an email. -> what was done."""
-    if ctx.connector is None:
-        return "claims not set up"
-    if db.get_claims_code(conn)[0] != "email":
-        return "the sign-in code comes by SMS: choose Email on the Claims page to sign in by itself"
-    if not (ctx.mailbox and (db.onedrive_account(conn) or {}).get("mail_refresh_token")):
-        return "no mailbox connected to read the code from"
-    try:
-        health = connector_health(ctx)
-        if health.get("session_saved") is True and health.get("session_valid") is not False:
-            return "already signed in"
-        if (health.get("signin") or {}).get("state") in SIGNIN_RUNNING:
-            return "a sign-in is already under way"
-        if health.get("session_saved") is not True and readable(ctx, conn) is not None:
-            return restore(ctx, conn)
-        reply = ctx.connector.signin("email")
-        if not reply.ok:
-            raise jobs.JobError(f"The connector would not start a sign-in: {reply.error}")
-        wait_for_sign_in(ctx)
-    except claim_lib.ConnectorError as exc:
-        raise jobs.JobError(exc.user_message) from None
-    return "signed in" if ctx.secret_box is None else f"signed in; {keep(ctx, conn)}"
-
-
-def connector_health(ctx):
-    reply = ctx.connector.health(timeout=10)
-    if not reply.ok:
-        raise jobs.JobError(f"The claims connector did not answer: {reply.error}")
-    return reply.body
-
-
-def wait_for_sign_in(ctx):
-    """Follow the sign-in just started, sending the emailed code when it arrives, until the connector says how it
-    went. Raises JobError unless it signed in."""
-    deadline = time.monotonic() + SIGNIN_WAIT_SECONDS
-    waiting_for_code = False
-    while time.monotonic() < deadline:
-        signin = connector_health(ctx).get("signin") or {}
-        if signin.get("state") == "signed_in":
-            return
-        if signin.get("state") == "failed":
-            raise jobs.JobError(f"Sign-in failed: {claim_lib.text(signin.get('error'), 300) or 'no reason given'}")
-        waiting_for_code = signin.get("state") == "code_needed"
-        if waiting_for_code:
-            code_from_mailbox(ctx, signin)
-        time.sleep(SIGNIN_POLL_SECONDS)
-    raise jobs.JobError("No code email arrived in time." if waiting_for_code else "The sign-in did not finish in time.")

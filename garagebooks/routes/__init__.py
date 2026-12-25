@@ -1,11 +1,11 @@
 """The pages, one module per area. Each has `register(app, ctx)`, which puts its routes straight on the app
 (no blueprints, so every endpoint keeps its plain name for `url_for`)."""
 
-from . import (acar_confirm, acar_import, api, cars, categories, claims, expenses, fbt, history, fuel_types, importing, invoice_files, leases,
+from . import (acar_confirm, acar_import, api, cars, categories, claims, claims_auto, expenses, fbt, history, fuel_types, importing, invoice_files, leases,
                linkt_import, misc, new_invoices, onedrive_routes, reminders, service_items, settings, statement_match, storage_kinds, tesla_routes,
                vendor_names)
 
-MODULES = (misc, expenses, categories, service_items, fuel_types, cars, leases, fbt, reminders, claims, history, onedrive_routes,
+MODULES = (misc, expenses, categories, service_items, fuel_types, cars, leases, fbt, reminders, claims, claims_auto, history, onedrive_routes,
            invoice_files, importing, new_invoices, storage_kinds, acar_import, acar_confirm, linkt_import, statement_match, settings, tesla_routes, vendor_names, api)
 
 
