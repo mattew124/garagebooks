@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:fc18f1e9-ee27-5c1f-b18b-47d9c263dd9c",
+  "serialNumber": "urn:uuid:74678ada-5652-5941-8033-da11e38ef039",
   "version": 1,
   "metadata": {
     "component": {
@@ -237,7 +237,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 326
+            "line": 331
           }
         ]
       },
@@ -1062,7 +1062,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1171,
+            "line": 1207,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
@@ -1077,7 +1077,7 @@
           },
           {
             "location": "garagebooks/wiring.py",
-            "line": 327,
+            "line": 328,
             "additionalContext": "Cache-busting version of a static file (not a security control)"
           }
         ]

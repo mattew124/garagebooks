@@ -55,6 +55,7 @@ def test_wheel_ticks(page, demo, live_server):
 def test_further_service_times_can_be_added_to_the_form(page, demo, live_server):
     """"Add another time" gives a numbered row of its own (the other two tyres, fitted later)."""
     page.goto(live_server + "/new")
+    page.select_option("select[name=category_id]", label="Tyres")
     expect(page.locator("[data-visit]")).to_have_count(1)
     page.click("#add-visit")
     expect(page.locator("[data-visit]")).to_have_count(2)
@@ -460,7 +461,7 @@ def test_settings_lists_the_scheduled_jobs(page, demo, live_server):
     assert page.locator("h1").text_content() == "Scheduled jobs", page.locator("h1").text_content()
     assert section.locator("#jobs-where").inner_text().strip(), "it says where the jobs run"
     names = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.job)")
-    assert names == ["ato_rates", "claims_session", "claims_signin", "claims_watch", "dashboard", "mail", "map_updates", "notifications", "onedrive_folders", "places", "tesla_charging", "tesla_service", "teslamate"], names
+    assert names == ["ato_rates", "claims_schedule", "claims_session", "claims_watch", "dashboard", "mail", "map_updates", "notifications", "onedrive_folders", "places", "tesla_charging", "tesla_service", "teslamate"], names
     states = section.locator("li[data-job]").evaluate_all("els => els.map(e => e.dataset.state)")
     assert set(states) <= {"never", "ok", "failed", "running"}, states
     assert "every hour" in section.locator('li[data-job="teslamate"]').inner_text()

@@ -146,7 +146,7 @@ to the provider).
 An expense in the **Service** category records what the service covered: tick the items (fuel filter, oil filter,
 engine oil, tyre rotation, windscreen washer fluid, windscreen wipers, brakes, brake fluid, timing belt, air filter,
 coolant, cabin air filter) on its import row, or on the Add and Edit form. On an import row, the items whose names
-appear in the PDF (whole words, any case) are ticked for you, but only those that suit the car: a car that doesn't have an engine gets the *Cabin air filter* where the PDF says just "air filter", for you to change if it was another kind. A row with items ticked and no category read is given Service. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date when it isn't the invoice date, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
+appear in the PDF (whole words, any case) are ticked for you, but only those that suit the car: a car that doesn't have an engine gets the *Cabin air filter* where the PDF says just "air filter", for you to change if it was another kind. A row with items ticked and no category read is given Service. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date (shown for Service and Tyres rows) when it isn't the invoice date, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
 dropped if you change the category. The Service category is in the maintenance lease budget pool to begin with.
 
 The list is yours: **Categories → Service items** adds, renames and deletes items (a small **×** on its row deletes one; deleting one takes it off the
@@ -398,21 +398,26 @@ shorter period from Linkt for more.
 <!-- screenshot: statement-check - The bank statement check: payments not recorded, those already recorded and their cars -->
 
 **Settings → Bank statement check** takes a CSV of bank or card transactions and shows which expense, and which car,
-each payment is. Each line needs a date (day first), a description and an amount; files with or without a heading row,
-with debit and credit columns or a running balance, are read. The file isn't kept.
+each payment is. Its main use is to give your fuel expenses the **vendor and location** a receipt would have: a bank's
+description names the retailer and often the suburb. Each line needs a date (day first), a description and an amount;
+files with or without a heading row, with debit and credit columns or a running balance, are read. The file isn't kept.
 
 - A payment matches an expense of **exactly the same amount dated within three days** of it, since a card payment
   reaches the account after it is made. Each expense matches one payment at most.
-- **Fuel payments with no expense** (the bank calls it fuel, or the description names a fuel retailer) are listed to
-  add. The car is the one with an engine you owned on that day, or where there is more than one, the one with a fill-up
-  nearest the date: check it. A retailer's old name becomes its current one ([vendor names](#the-vendor)), and a suburb
-  in brackets becomes the location.
-- A row is left unticked, with the fill-up beside it, when it might be one you have: the same amount up to two weeks
-  away, within $1 on nearly the same day, or any fill-up within three days that no other payment matched (what is left
-  to pay after a gift card looks like a fill-up of its own).
+- **Already recorded** lists each payment with its expense and car. Where the expense has no vendor, the retailer is
+  offered (an old name becomes its current one: see [vendor names](#the-vendor)); where it has no location, the suburb
+  is offered, with the state your other locations end with. Edit either, and tick the rows to fill in. What an expense
+  already has is never changed, and a location without a map point is looked up in the background. **Tick all** and
+  **Untick all** set every box in the table.
+- **Fuel payments not recorded** (the bank calls it fuel, or the description names a fuel retailer) can be added as
+  fill-ups. None is ticked to start with, because a statement often holds fuel for a car that isn't here. The car is
+  the one with an engine you owned on that day, or where there is more than one, the one with a fill-up nearest the
+  date: check it. A row shows the fill-up it might be when there is one: the same amount up to two weeks away, within $1
+  on nearly the same day, or any fill-up within three days that no other payment matched (what is left to pay after a
+  gift card looks like a fill-up of its own).
 - Gift card purchases, charging, money in and other spending are listed but not offered.
 
-Nothing is saved until you press **Add ticked**. An added fill-up has the bank's date, no litres and no odometer: edit
+Nothing is saved until you press **Save ticked**. An added fill-up has the bank's date, no litres and no odometer: edit
 it to add them. Because its litres aren't known, the car's next fill-up with litres is marked as following a missed one,
 so fuel economy isn't worked out across the gap (untick it on that expense if you then enter the litres).
 

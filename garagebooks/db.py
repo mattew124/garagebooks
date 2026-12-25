@@ -377,6 +377,26 @@ def save_notify_accept(conn, on):
     conn.execute("UPDATE garagebooks.setting SET notify_accept = %s WHERE id = 1", (bool(on),))
 
 
+CLAIMS_SCHEDULE = {"sync_on": True, "sync_days": 14, "sync_next": None, "sync_tried_at": None, "status_on": True,
+                   "status_days": 1, "status_tried_at": None, "signin_on_new": True, "signin_tried_at": None,
+                   "balance": None, "balance_at": None}
+
+
+def get_claims_schedule(conn):
+    """When the claims provider is asked for news (claims_schedule.py), and its last balance."""
+    row = conn.execute(f"SELECT {', '.join(CLAIMS_SCHEDULE)} FROM garagebooks.claims_schedule").fetchone()
+    return dict(row) if row else dict(CLAIMS_SCHEDULE)
+
+
+def save_claims_schedule(conn, **fields):
+    """Set these fields of the schedule, leaving the rest."""
+    if not fields or not set(fields) <= set(CLAIMS_SCHEDULE):
+        raise ValueError(f"not fields of the claims schedule: {sorted(fields)}")
+    names = ", ".join(fields)
+    conn.execute(f"INSERT INTO garagebooks.claims_schedule ({names}) VALUES ({', '.join(f'%({n})s' for n in fields)})"  # nosec B608 - names are CLAIMS_SCHEDULE's
+                 f" ON CONFLICT (id) DO UPDATE SET {', '.join(f'{n} = EXCLUDED.{n}' for n in fields)}", fields)
+
+
 def get_claims_session(conn):
     """The connector's saved provider session as stored (encrypted), or None."""
     row = conn.execute("SELECT session FROM garagebooks.claims_session").fetchone()
@@ -663,6 +683,12 @@ def expense_services(conn, expense_ids=None):
     return got
 
 
+def takes_work_date(category):
+    """Whether a category is work on the car, which can be done on another day than it is invoiced, or in parts:
+    a service, or one that says which wheels (tyres). Only these have a service date and further times."""
+    return category["name"] == SERVICE_CATEGORY or bool(category.get("per_wheel"))
+
+
 def service_category_id(conn):
     row = conn.execute("SELECT id FROM garagebooks.category WHERE name = %s", (SERVICE_CATEGORY,)).fetchone()
     return row["id"] if row else None
@@ -836,6 +862,16 @@ def mark_missed_fill(conn, car_id, after):
         "UPDATE garagebooks.expense SET missed_fill = true WHERE id = (SELECT id FROM garagebooks.expense "
         "WHERE car_id = %s AND litres IS NOT NULL AND occurred_at > %s ORDER BY occurred_at, id LIMIT 1)",
         (car_id, after))
+
+
+def fill_vendor_and_place(conn, expense_id, vendor, place):
+    """Give an expense the vendor and place it has none of: what it has already is kept. Blank values change nothing."""
+    return conn.execute(
+        "UPDATE garagebooks.expense SET "
+        "vendor = CASE WHEN btrim(coalesce(vendor, '')) = '' THEN coalesce(%(vendor)s, vendor) ELSE vendor END, "
+        "place = CASE WHEN btrim(coalesce(place, '')) = '' THEN coalesce(%(place)s, place) ELSE place END "
+        "WHERE id = %(id)s AND ((btrim(coalesce(vendor, '')) = '' AND %(vendor)s::text IS NOT NULL) "
+        "OR (btrim(coalesce(place, '')) = '' AND %(place)s::text IS NOT NULL))", {"id": expense_id, "vendor": vendor or None, "place": place or None}).rowcount
 
 
 def insert_expense(conn, v):

@@ -98,6 +98,18 @@ def powertrain_errors(car_kind, category_id, raw_items, categories, items, store
     return errors
 
 
+def work_fields_for(category, ticked_items, values, errors):
+    """Drop what the category doesn't ask for (the form hides it, so whatever it holds was typed for another one):
+    the service date and further times unless it is work on the car, their wheels unless there is a wheel to say."""
+    if category is None or not db.takes_work_date(category):
+        values.update(service_at=None, visits=[])
+        errors.pop("service_date", None)
+        errors.pop("visits", None)
+    elif not (category["per_wheel"] or any(i["per_wheel"] for i in ticked_items)):
+        for visit in values["visits"]:
+            visit["wheels"] = None
+
+
 def parse(ctx, form, check_duplicates=False, stored=None):
     """-> (values, errors). With check_duplicates, a likely duplicate is reported as
     errors["_duplicates"] (before anything is uploaded) unless the owner has said to save anyway.
@@ -113,6 +125,8 @@ def parse(ctx, form, check_duplicates=False, stored=None):
     values["visits"], visit_error = validation.parse_visits(visit_rows_of(form), ctx.tz)
     if visit_error:
         errors["visits"] = visit_error
+    ticked = set(form.getlist("service_item"))
+    work_fields_for(cats.get(values.get("category_id")), [i for i in items if str(i["id"]) in ticked], values, errors)
     try:
         values["fuel_type_id"] = validation.parse_fuel_type(form.get("fuel_type"), fuel_ids)
     except ValueError as exc:
@@ -377,10 +391,12 @@ def linkt_message(n):
 
 def statement_message(n):
     skipped = request.args.get("skipped", 0, type=int)
-    text = f"Added {n} fill-up{'' if n == 1 else 's'} from the bank statement."
+    filled = request.args.get("filled", 0, type=int)
+    text = f"Filled in the vendor or location of {filled} fill-up{'' if filled == 1 else 's'}. " if filled else ""
+    text += f"Added {n} fill-up{'' if n == 1 else 's'} from the bank statement." if n or not filled else ""
     if skipped:
         text += f" Left {skipped} that {'was' if skipped == 1 else 'were'} already saved."
-    return text
+    return text.strip()
 
 
 def import_message():
@@ -452,7 +468,7 @@ def new(ctx):
     page = form_context(ctx, values)
     if len(page["cars"]) == 1:
         values["car_id"] = str(page["cars"][0]["id"])
-    return render_template("form.html", **page)
+    return render_template("form.html", **page, claim_check=ctx.connector is not None)
 
 
 @routes.post("/new")

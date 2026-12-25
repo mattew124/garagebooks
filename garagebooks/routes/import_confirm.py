@@ -72,10 +72,11 @@ def new_expense(ctx, row, n, car, car_id, ref_field, look):
     """-> (values, None) for a row that makes a new expense, or (None, the sentence for what is wrong with it)."""
     # A hidden period (the category has none) isn't saved, or checked.
     dated = any(str(c["id"]) == row["category_id"] and c["has_period"] for c in look.cat_rows)
+    work = any(str(c["id"]) == row["category_id"] and db.takes_work_date(c) for c in look.cat_rows)
     values, row_errors = validation.parse_expense_form({
         "car_id": car_id, "category_id": row["category_id"], "date": row["date"], "time": "12:00",
         "amount": row["amount"], "odometer_km": row["odometer_km"], "vendor": row["vendor"],
-        "location": row["location"], "notes": row["notes"], "service_date": row["service_date"], "period_start": row["period_start"] if dated else "",
+        "location": row["location"], "notes": row["notes"], "service_date": row["service_date"] if work else "", "period_start": row["period_start"] if dated else "",
         "period_end": row["period_end"] if dated else "",
         "gst_amount": row["gst_amount"], "card_payment_ref": row["card_payment_ref"],
         "bpay_biller_code": row["bpay_biller_code"], "bpay_ref": row["bpay_ref"],
