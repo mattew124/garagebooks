@@ -653,3 +653,8 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 .service-when { border: 0; padding: 0; margin: .25rem 0; }
 .visit-row { margin-top: .4rem; }
 .visit-row .wheels { display: inline-flex; align-items: center; gap: .2rem; }
+
+/* Claims page, automatic sync: "every [14] days" on one line */
+#schedule .row label:not(.check) { display: flex; align-items: center; gap: .4rem; }
+#schedule input[type="number"] { width: 5rem; }
+#schedule input[type="date"] { width: auto; }
