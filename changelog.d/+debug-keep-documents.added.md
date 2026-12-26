@@ -1,1 +1,0 @@
-**`LOG_LEVEL=debug` keeps the documents it reads.** Each receipt, invoice or import scan the app reads is kept in memory (`/dev/shm/garagebooks-debug/`, newest 20, lost on restart) and its path is logged, so a read that found nothing can be reproduced.

@@ -1,1 +1,0 @@
-Reading with AI can now read a photo whose text the Add page couldn't (a small or blurred photo from an older phone): tick **Also send a photo when its text can't be read**. It is off by default, asks once per photo, and a new **Most requests a day** limit (20 unless changed) stops asking before a free tier is used up.

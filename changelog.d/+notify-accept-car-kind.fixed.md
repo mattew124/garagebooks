@@ -1,1 +1,0 @@
-**An invoice in the wrong car's folder is no longer offered as that car's expense** (charging for a petrol car, or fuel for an electric one). Its notice says it may be another car's invoice, and has Open but no Accept.

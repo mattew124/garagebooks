@@ -1,1 +1,0 @@
-An associate lease can be ticked as the car's first lease: its depreciation then starts from the FBT base value, and a renewal carries on from where the car's last lease ended. The figures from your tax return check each year and replace the calculated one.

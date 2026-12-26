@@ -1,1 +1,0 @@
-A charging receipt that isn't Tesla's (AmpCharge, say), imported or added by hand, is linked to TeslaMate's charge for that day when there is exactly one, so its row shows a Charge link as a Tesla invoice's does. The amount and TeslaMate's own cost are left alone.

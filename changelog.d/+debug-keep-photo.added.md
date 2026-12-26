@@ -1,1 +1,0 @@
-**`LOG_LEVEL=debug` also keeps a photo as it was taken.** The photo sent to the Add form is kept in memory (`/dev/shm/garagebooks-debug/`) beside the PDF made from it, so a crop or straightening that went wrong can be reproduced. It shares the cap of the newest 20 files.

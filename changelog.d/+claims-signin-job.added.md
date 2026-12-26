@@ -1,1 +1,0 @@
-Automatic sync with the claims provider, set on the Claims page: payments and deductions every fortnight, claim statuses daily until finalised, and a sign-in check when you start a new expense. It signs in first, with the emailed code read from the connected mailbox, only when there is something to ask.

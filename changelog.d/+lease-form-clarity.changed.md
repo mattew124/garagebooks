@@ -1,1 +1,0 @@
-The lease page shows the post-tax payment that cancels FBT, for a year and a pay. The lease payment is no longer a budget pool. The lease form asks for a car's cost only for a lease that isn't an associate's, the first lease and renewal depreciation start values are labelled as such, and the provider's admin fee is counted once where two leases are active on the same pay.

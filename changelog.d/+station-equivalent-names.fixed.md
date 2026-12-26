@@ -1,1 +1,0 @@
-A petrol station is now looked up on the map under its business's other names too (Vendor names): a site that was EG Australia and is now Ampol is found, even though OpenStreetMap still names it EG Australia.
