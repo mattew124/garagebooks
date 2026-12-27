@@ -249,6 +249,12 @@ car's lease, a budget pool to each category, and the budgets to the FBT year rep
 lease pages, the Categories page and the FBT year report leave budgets out, and the FBT report lists
 running costs by category. Budgets already entered are kept, and come back when you turn it on.
 
+The provider changes budgets during a lease. With a [claims connector](claims-connector.md) that offers them, each
+claims sync brings the current lease's budgets up to date: a changed budget is added from the day it is seen, so
+earlier figures stay as they were. A pool with no budget yet takes it from the start of the provider's budget year
+(or the lease, if later). The lease page shows the budgets in force today and when they last changed. The lease's
+edit form still holds what was entered when it began. Without a connector, budgets are only what you enter.
+
 ## Categories and budget pools
 
 With budgets on, each category belongs to at most one of the provider's budget pools, so a later release can set what

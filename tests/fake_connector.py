@@ -118,6 +118,7 @@ def defaults():
         "statuses": {},          # provider_id -> a status entry to answer with
         "transactions": [],      # what POST /v1/transactions answers with (rows as in docs/claims-connector.md)
         "claims": [],            # ... and its claim history (one row per claim line)
+        "budgets": [],           # what POST /v1/budgets answers with
         "deductions": [],        # what POST /v1/deductions answers with (the salary taken, rows as in docs/claims-connector.md)
         "session": '{"cookies": [], "origins": []}',   # what GET /v1/session answers with (PUT /v1/session replaces it)
     }
@@ -215,6 +216,10 @@ class Fake:
             since, until = body.get("since") or "0000-00-00", body.get("to") or "9999-99-99"
             keep = [t for t in cfg["transactions"] if not isinstance(t, dict) or since <= str(t.get("date")) <= until]
             return 200, {"ok": True, "provider": PROVIDER, "transactions": keep, "claims": [c for c in cfg["claims"] if not isinstance(c, dict) or str(c.get("date")) >= since]}
+        if (method, path) == ("POST", "/v1/budgets"):
+            if "budgets" in cfg["override"]:
+                return cfg["override"]["budgets"]
+            return 200, {"ok": True, "provider": PROVIDER, "budgets": cfg["budgets"]}
         if (method, path) == ("POST", "/v1/deductions"):
             if "deductions" in cfg["override"]:
                 return cfg["override"]["deductions"]

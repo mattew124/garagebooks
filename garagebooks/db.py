@@ -17,7 +17,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import linkt, validation
+from . import lease, linkt, validation
 
 
 def dsn():
@@ -1536,6 +1536,27 @@ def deductions_since(conn, sync_since):
     if sync_since is None or not conn.execute("SELECT 1 FROM garagebooks.provider_deduction LIMIT 1").fetchone():
         return start
     return max(sync_since, start)
+
+
+def apply_budgets(conn, rows, today):
+    """Keep each car's current lease up with the provider's budgets (claims.clean_budget rows). A budget that
+    differs from the one in force is a new row from today, so what stood before is kept; a pool with none yet
+    takes it from the start of the provider's budget year (or of the lease, if later). A car with no lease today
+    is left alone."""
+    for r in rows:
+        held = conn.execute("SELECT id, start_date FROM garagebooks.lease WHERE car_id = %s AND %s BETWEEN start_date AND end_date "
+                            "ORDER BY start_date DESC LIMIT 1", (r["car_id"], today)).fetchone()
+        if held is None:
+            continue
+        budgets = lease_budgets(conn, held["id"])
+        if lease.budget_on(budgets, r["pool"], today) == r["amount"]:
+            continue
+        since = today
+        if not any(b["pool"] == r["pool"] for b in budgets):
+            since = min(max(r["year_start"] or today, held["start_date"]), today)
+        conn.execute("INSERT INTO garagebooks.lease_budget (lease_id, pool, yearly_amount, effective_from) VALUES (%s, %s, %s, %s) "
+                     "ON CONFLICT (lease_id, pool, effective_from) DO UPDATE SET yearly_amount = EXCLUDED.yearly_amount",
+                     (held["id"], r["pool"], r["amount"], since))
 
 
 def delete_lease(conn, car_id, lease_id):

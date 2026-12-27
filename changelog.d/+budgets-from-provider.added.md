@@ -1,0 +1,1 @@
+Lease budgets follow the salary packaging provider: with a claims connector that offers them, each claims sync adds a budget the provider has changed, dated the day it is seen, and the lease page shows the budgets in force today.

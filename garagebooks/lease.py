@@ -86,11 +86,6 @@ def fbt_required(lease):
     return year, (year / pays_per_year(lease["pay_frequency"])).quantize(CENTS, ROUND_HALF_UP)
 
 
-def budget_total(budgets):
-    """The yearly total of a set of budgets (amounts as stored)."""
-    return sum((Decimal(b["yearly_amount"]) for b in budgets), Decimal(0))
-
-
 def budget_on(budgets, pool, on):
     """The yearly budget for `pool` that applies on the date `on`: the latest row for that pool that
     has taken effect by then, or None. A later re-budget never changes an earlier date's answer."""
@@ -101,6 +96,13 @@ def budget_on(budgets, pool, on):
 def initial_budgets(lease, budgets):
     """The first set (effective from the lease's start): what the lease form shows and edits."""
     return [b for b in budgets if b["effective_from"] == lease["start_date"]]
+
+
+def budgets_in_force(lease, budgets, today):
+    """{pool: yearly budget} as it stands today (on the lease's first day before it starts, its last after it ends)."""
+    on = min(max(today, lease["start_date"]), lease["end_date"])
+    found = {pool: budget_on(budgets, pool, on) for pool in POOLS}
+    return {pool: amount for pool, amount in found.items() if amount is not None}
 
 
 def residual_figures(lease):
@@ -137,9 +139,9 @@ def derived(lease, budgets, today):
     """The read-only figures shown beside a lease, so an entry error is visible."""
     amount, percent = residual_figures(lease)
     minimum = minimum_residual_percent(lease["term_months"])
-    first = initial_budgets(lease, budgets)
+    current = budgets_in_force(lease, budgets, today)
     yearly = yearly_payments(lease)
-    total = budget_total(first)
+    total = sum(current.values(), Decimal(0))
     required_year, required_pay = fbt_required(lease)
     return {
         "pays_per_year": pays_per_year(lease["pay_frequency"]),
@@ -152,7 +154,7 @@ def derived(lease, budgets, today):
         "fbt_required_gst_per_pay": contribution_gst(required_pay),
         "posttax_gst": contribution_gst(lease["posttax_payment"]),
         "fbt_required_difference": None if required_pay is None else lease["posttax_payment"] - required_pay,
-        "has_budgets": bool(first),
+        "has_budgets": bool(current),
         "residual_amount": amount,
         "residual_percent": percent,
         "minimum_residual_percent": minimum,

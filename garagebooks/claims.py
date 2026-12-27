@@ -25,6 +25,8 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
+from . import lease
+
 log = logging.getLogger("garagebooks.claims")
 
 # The provider's budget pools that are claimed back by hand. The lease payment is paid by the provider.
@@ -288,6 +290,11 @@ class Connector:
         body = {"cars": list(cars), **({"since": since.isoformat()} if since else {})}
         return self.call("POST", "deductions", body, timeout=SYNC_TIMEOUT_SECONDS)
 
+    def budgets(self, cars):
+        """Each car's yearly budget pools as the provider holds them now (docs/claims-connector.md, POST
+        /v1/budgets). Read only. A connector that doesn't offer it answers 404."""
+        return self.call("POST", "budgets", {"cars": list(cars)}, timeout=SYNC_TIMEOUT_SECONDS)
+
     def preview(self, expense, invoice):
         return self.call("POST", "preview", {"expense": expense, "invoice": invoice})
 
@@ -532,6 +539,21 @@ def clean_deduction(item, car_ids):
     return {"day": day, "amount": amount, "code": (text(item.get("benefit_code"), 50) or "").upper(),
             "tax": {"pretax": "pre", "posttax": "post"}.get(word),
             "car_id": car_id if isinstance(car_id, int) and not isinstance(car_id, bool) and car_id in car_ids else None}
+
+
+def clean_budget(item, car_ids):
+    """One row of the connector's budgets, or None if it is unusable: {car_id, pool (one of lease.POOLS),
+    amount, year_start (the first day of the provider's budget year, or None)}."""
+    if not isinstance(item, dict):
+        return None
+    amount, car_id, pool = number(item.get("yearly_amount")), item.get("car_id"), item.get("pool")
+    if amount is None or amount < 0 or not isinstance(car_id, int) or car_id not in car_ids or pool not in lease.POOLS:
+        return None
+    try:
+        start = date.fromisoformat(str(item.get("fbt_year_start"))[:10])
+    except ValueError:
+        start = None
+    return {"car_id": car_id, "pool": pool, "amount": amount, "year_start": start}
 
 
 def provider_pay(rows, car_id, day):

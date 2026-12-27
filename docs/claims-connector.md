@@ -340,6 +340,23 @@ all optional). 200:
 - The post-tax contribution is set by the car's value (the employee contribution method: the FBT taxable value), not by
   these rows: they record what was taken each pay. A connector that doesn't offer the call answers 404.
 
+### `POST /v1/budgets` (optional)
+
+The yearly budget of each running-cost pool, for each car, as the provider holds it now. Each claims sync asks for
+it when **Track lease budgets** is on. It only reads at the provider. Body `{cars}` (as `/v1/transactions`). 200:
+
+```json
+{"ok": true, "provider": "Example Salary Packaging",
+ "budgets": [
+  {"car_id": 1, "pool": "insurance", "yearly_amount": 1200.00,
+   "fbt_year_start": "2026-04-01", "fbt_year_end": "2027-03-31"}
+ ]}
+```
+
+`pool` is `fuel_charging`, `insurance`, `registration`, `maintenance`, `tyres` or `other`. `fbt_year_start` says which
+budget year the figure is for. A car the connector can't match has no rows. A connector that doesn't offer the call
+answers 404, and budgets stay as entered.
+
 ### `GET /v1/balance` (optional)
 
 What the provider says can be reimbursed now, shown at the top of the Claims page:
@@ -389,7 +406,7 @@ Set under **Settings → Claims** (the [Scheduled jobs](scheduled-jobs.md) page 
 
 | Setting | Default | What happens |
 | --- | --- | --- |
-| Sync payments and deductions | every 14 days | Fetches the provider's history and salary deductions, then the balance. Set **next on** to your pay day to keep to it. |
+| Sync payments and deductions | every 14 days | Fetches the provider's history, salary deductions and lease budgets, then the balance. Set **next on** to your pay day to keep to it. |
 | Check claim statuses | every day | Only while a claim isn't finalised (not paid, rejected or cancelled). |
 | Sign in when I start a new expense | on | Checks the session as the Add page opens, and signs in if it has lapsed, so the expense can be claimed once saved. |
 
