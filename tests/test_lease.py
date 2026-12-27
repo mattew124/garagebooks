@@ -251,9 +251,9 @@ def sample(**over):
 
 def test_payment_figures():
     figures = lease.derived(sample(), [], date(2026, 6, 1))
-    assert (figures["pays_per_year"], figures["total_per_pay"], figures["yearly_payments"]) == (26, Decimal("325"), Decimal("8450.00"))
-    assert lease.yearly_payments(sample(pay_frequency="weekly")) == Decimal("16900.00")
-    assert lease.yearly_payments(sample(pay_frequency="monthly")) == Decimal("3900.00")
+    assert (figures["pays_per_year"], figures["total_per_pay"], figures["yearly_payments"]) == (26, Decimal("326.82"), Decimal("8497.32"))       # 20 post-tax carries 1.82 GST
+    assert lease.yearly_payments(sample(pay_frequency="weekly")) == Decimal("16994.64")
+    assert lease.yearly_payments(sample(pay_frequency="monthly")) == Decimal("3921.84")
 
 
 def test_budgets_are_totalled_from_the_first_set():
@@ -276,6 +276,22 @@ def test_the_post_tax_payment_that_cancels_fbt_is_worked_out_for_a_year_and_a_pa
     for over in ({"fbt_base_value": None}, {"fbt_method": "operating_cost"}):
         none = lease.derived({**row, **over}, [], date(2026, 6, 1))
         assert none["fbt_required_year"] is None and none["fbt_required_per_pay"] is None
+
+
+@pytest.mark.parametrize(("posttax", "gst"), [("170.68", "15.52"), ("220", "20.00"), ("0", "0.00")], ids=["rounds up", "exact", "none"])
+def test_the_gst_on_the_post_tax_payment_is_an_eleventh_of_it_and_is_part_of_what_leaves_the_pay(posttax, gst):
+    row = sample(posttax_payment=Decimal(posttax))
+    figures = lease.derived(row, [], date(2026, 6, 1))
+    assert figures["posttax_gst"] == Decimal(gst)
+    assert figures["total_per_pay"] == row["pretax_payment"] + Decimal(posttax) + Decimal(gst) + row["admin_fee"]
+
+
+def test_the_gst_on_the_payment_that_cancels_fbt_is_given_for_a_year_and_a_pay():
+    row = sample(fbt_base_value=Decimal("21000"), fbt_method="statutory", statutory_percent=Decimal("20"), ev_exempt=False)
+    figures = lease.derived(row, [], date(2026, 6, 1))
+    assert (figures["fbt_required_gst_year"], figures["fbt_required_gst_per_pay"]) == (Decimal("381.82"), Decimal("14.69"))
+    none = lease.derived({**row, "fbt_base_value": None}, [], date(2026, 6, 1))
+    assert none["fbt_required_gst_year"] is None and none["fbt_required_gst_per_pay"] is None
 
 
 def test_lease_payments_are_not_a_budget_pool():
@@ -329,13 +345,14 @@ def test_add_shows_the_lease_with_its_figures(app):
     assert resp.status_code == 303 and resp.headers["Location"].endswith(f"/cars/{car_id}/lease?msg=lease_added")
     page = client.get(f"/cars/{car_id}/lease?msg=lease_added").data.decode()
     assert "Lease added." in page and "Example Finance" in page and "Current lease" in page
-    assert "$325.00" in page and "$8,450.00" in page and "$28,125.00" in page and "46.875%" in page
+    assert "$326.82" in page and "$8,497.32" in page and "$28,125.00" in page and "46.875%" in page
     assert "ATO minimum residual for 3 years: 46.875%" in re.sub(r"\s+", " ", page) and "meets it" in page
     assert "1,000 day" in page or "days remaining" in page
     assert "$4,600.00" in page          # total of the budgets
     assert "budget-check" not in page and "Lease payments" not in page                  # the lease payment is no pool
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
     assert "Post-tax payment that cancels FBT $476.92 a pay ($12,400.00 a year): this lease pays $20.00 a pay, $456.92 less" in text
+    assert "GST on that payment $43.36 a pay ($1,127.27 a year)" in text
     with connect(url) as conn:
         row = conn.execute("SELECT * FROM garagebooks.lease").fetchone()
         assert row["residual_amount"] is None and row["residual_percent"] == Decimal("46.875")

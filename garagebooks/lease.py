@@ -46,9 +46,15 @@ def pays_per_year(frequency):
     return FREQUENCIES[frequency][1]
 
 
+def contribution_gst(amount):
+    """The GST in a post-tax contribution (one eleventh of it): the provider takes it from pre-tax salary, on top of
+    the contribution itself. None in, None out."""
+    return None if amount is None else (amount / 11).quantize(CENTS, ROUND_HALF_UP)
+
+
 def total_per_pay(lease):
-    """Pre-tax part + post-tax part + the provider's admin fee, for one pay."""
-    return lease["pretax_payment"] + lease["posttax_payment"] + lease["admin_fee"]
+    """What leaves one pay: the pre-tax part, the GST on the post-tax part, the post-tax part and the admin fee."""
+    return lease["pretax_payment"] + contribution_gst(lease["posttax_payment"]) + lease["posttax_payment"] + lease["admin_fee"]
 
 
 def yearly_payments(lease):
@@ -142,6 +148,9 @@ def derived(lease, budgets, today):
         "budget_total": total,
         "fbt_required_year": required_year,
         "fbt_required_per_pay": required_pay,
+        "fbt_required_gst_year": contribution_gst(required_year),
+        "fbt_required_gst_per_pay": contribution_gst(required_pay),
+        "posttax_gst": contribution_gst(lease["posttax_payment"]),
         "fbt_required_difference": None if required_pay is None else lease["posttax_payment"] - required_pay,
         "has_budgets": bool(first),
         "residual_amount": amount,

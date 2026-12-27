@@ -288,7 +288,7 @@ def test_lease_page(phone, live_server, admin):
         page.get_by_role("button", name="Add lease").click()
         page.wait_for_url(re.compile(r"msg=lease_added"))
         body = page.inner_text("body")
-        for shown in ("Example Finance", "$325.00", "$8,450.00", "$28,125.00", "46.875%", "not tax advice"):
+        for shown in ("Example Finance", "$326.82", "$8,497.32", "$28,125.00", "46.875%", "not tax advice"):
             assert shown in body, f"{shown!r} is not on the lease page"
         assert re.search(r"10(64|65|66) days remaining", body), "days remaining is not shown"   # the app's date is Brisbane's
         expect(page.locator("[id^=residual-check]")).to_contain_text("meets it")
@@ -345,6 +345,7 @@ def test_lease_associate(phone, live_server, admin):
         expect(page.locator(".lease .associate")).to_have_text("Associate lease")
         assert page.locator(".lease dt", has_text="Financier").count() == 0
         assert page.locator(".lease dt", has_text="Residual").count() == 0
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the lease page scrolls sideways on a phone"
         # Edit: the box is ticked and the financier stays hidden.
         page.get_by_role("link", name="Edit").first.click()
         expect(page.locator("#f-associate_lease")).to_be_checked()
