@@ -367,14 +367,19 @@ def add_template_context(ctx):
 
 # ---- request hooks ---------------------------------------------------------------------------------------------
 
+# The pages that draw a map: only they may load OpenStreetMap's tiles (the browser then asks that server for them).
+MAP_PAGES = {"statement_stations", "statement_stations_apply"}
+
+
 def add_request_hooks(ctx):
     app = ctx.app
 
     @app.after_request
     def security_headers(resp):
+        tiles = " https://tile.openstreetmap.org" if request.endpoint in MAP_PAGES else ""
         resp.headers["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'self'; script-src 'self'; "
-            "img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            f"img-src 'self' data:{tiles}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         )
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "same-origin"

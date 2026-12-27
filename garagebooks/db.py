@@ -874,6 +874,14 @@ def fill_vendor_and_place(conn, expense_id, vendor, place):
         "OR (btrim(coalesce(place, '')) = '' AND %(place)s::text IS NOT NULL))", {"id": expense_id, "vendor": vendor or None, "place": place or None}).rowcount
 
 
+def set_points(conn, expense_ids, latitude, longitude):
+    """Put these expenses on the map. One saved with a street address is left alone: that address finds its own
+    station. -> how many were set."""
+    return conn.execute(
+        "UPDATE garagebooks.expense SET latitude = %s, longitude = %s WHERE id = ANY(%s) AND coalesce(place, '') !~ '^\\s*\\d'",
+        (latitude, longitude, list(expense_ids))).rowcount
+
+
 def insert_expense(conn, v):
     expense_id = conn.execute(
         f"INSERT INTO garagebooks.expense ({', '.join(_FIELDS)}) "

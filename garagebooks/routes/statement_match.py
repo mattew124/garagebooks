@@ -77,14 +77,30 @@ def state_of_places(expenses):
     return states.most_common(1)[0][0] if states else ""
 
 
+def read_line(line, aliases, state):
+    """The retailer and the suburb a payment's description gives (the suburb with the state, for a place): ('', '')
+    for what it doesn't say."""
+    suburb = statement.place_from(line.description, vendors.without_names(line.description, aliases))
+    return vendors.from_heading(line.description, aliases) or "", f"{suburb}, {state}" if suburb and state else suburb
+
+
 def matched_row(n, line, expense, aliases, state):
     """A line that is an expense already, with the vendor and place it could give the expense: only where it has none."""
-    brand = vendors.from_heading(line.description, aliases)
-    suburb = statement.place_from(line.description, vendors.without_names(line.description, aliases))
+    brand, place = read_line(line, aliases, state)
     return {"n": n, "line": line, "expense": expense,
-            "vendor": brand if brand and not (expense["vendor"] or "").strip() else "",
-            "place": f"{suburb}, {state}" if suburb and state and not (expense["place"] or "").strip()
-            else suburb if not (expense["place"] or "").strip() else ""}
+            "vendor": brand if not (expense["vendor"] or "").strip() else "",
+            "place": place if not (expense["place"] or "").strip() else ""}
+
+
+def station_groups(lines, matched, aliases, state):
+    """The matched payments by retailer and suburb: [{"vendor", "suburb", "ids"}] with the expenses they are, in order.
+    A payment that names no retailer or no suburb is in none."""
+    groups = {}
+    for n, expense in matched.items():
+        vendor, place = read_line(lines[n], aliases, state)
+        if vendor and place:
+            groups.setdefault((vendor, place), []).append(expense["id"])
+    return [{"vendor": v, "suburb": p, "ids": ids} for (v, p), ids in sorted(groups.items())]
 
 
 def missing_row(ctx, n, line, cars, owned, expenses, matched, aliases):
@@ -122,11 +138,13 @@ def preview(ctx, lines, unreadable=0, posted=None, errors=None):
             row.update(vendor=posted.get(f"vendor_{row['n']}", ""), place=posted.get(f"place_{row['n']}", ""))
     for row in matches:
         row["include"] = bool(posted.get(f"include_{row['n']}")) if posted is not None else bool(row["vendor"] or row["place"])
+    groups = station_groups(lines, matched, aliases, state)
     ctx.log.debug("statement lines=%d matched=%d missing=%d other=%d", len(lines), len(matched), len(missing), len(other))
     return import_page(ctx, "statement_preview.html", status=400 if errors else 200,
                        matched=matches, missing=missing, other=other,
                        categories=categories, category_id=(posted or {}).get("category_id", ""),
-                       unreadable=unreadable, errors=errors or {}, csv_text=statement.carried(lines))
+                       unreadable=unreadable, errors=errors or {}, csv_text=statement.carried(lines),
+                       stations=len(groups))
 
 
 @routes.post("/import/statement")
