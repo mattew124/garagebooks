@@ -111,10 +111,15 @@ def test_the_lookup_refuses_what_is_no_suburb(client, query):
     assert client.get("/import/statement/stations/lookup" + query).status_code == 400
 
 
+def img_sources(response):
+    policy = response.headers["Content-Security-Policy"]
+    return next(d.split()[1:] for d in policy.split(";") if d.strip().startswith("img-src"))
+
+
 def test_only_the_stations_page_may_load_openstreetmaps_tiles(client, admin):
     _, csv_text = statement(client, admin)
-    assert "https://tile.openstreetmap.org" in posted(client, PAGE, csv_text).headers["Content-Security-Policy"]
-    assert "tile.openstreetmap.org" not in client.get("/import/statement").headers["Content-Security-Policy"]
+    assert "https://tile.openstreetmap.org" in img_sources(posted(client, PAGE, csv_text))
+    assert "https://tile.openstreetmap.org" not in img_sources(client.get("/import/statement"))
 
 
 # ---- applying ----------------------------------------------------------------------------------------------------------
