@@ -31,6 +31,7 @@ SHOTS = [
     ("history-page", "/history", False),
     ("vendor-names", "/settings/vendors", True),
     ("claim-settings", "/settings/claims", True),
+    ("setup-fees-page", "/setup-fees", True),
 ]
 
 
