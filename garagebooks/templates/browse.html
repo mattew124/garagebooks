@@ -1,33 +1,38 @@
 {% extends "base.html" %}
 {% from "_provider.html" import mark, brand with context %}
 {% block title %}Choose folder{% endblock %}
+{# `pick` is set when the folder isn't a car's (the declarations' copies): {title, browse, choose, cancel} endpoints. #}
 {% block main_attrs %} class="narrow"{% endblock %}
 {% block content %}
 {# app.js opens another folder in place: it swaps in this element from the folder's page. Without script, links work. #}
 <div data-folder-browser>
+{% if pick %}
+<h1>{{ mark() }} {{ pick.title }}</h1>
+{% else %}
 <h1>{% if kind == 'onedrive' %}{{ mark() }} {% elif kind == 'mail' %}{{ brand('outlook') }} {% endif %}{% if kind == 'mail' %}Mailbox folder{% else %}Folder{% endif %} for {{ 'a new car' if car.id == 0 else (car.name or ('Car ' ~ car.id)) }}</h1>
-{% if car.id == 0 %}<p>Choose the folder that holds the car's invoices. The import of that folder then builds the car from its purchase invoice.</p>{% endif %}
+{% endif %}
+{% if not pick and car.id == 0 %}<p>Choose the folder that holds the car's invoices. The import of that folder then builds the car from its purchase invoice.</p>{% endif %}
 <p class="here"><code>{{ here.path }}</code></p>
 <ul class="plain folder-list">
   {% if not is_root %}
-  <li><a href="{{ url_for(kind ~ '_browse', car_id=car.id, folder=here.parent_id or 'root') }}">⬑ Up</a></li>
+  <li><a href="{{ url_for(pick.browse, folder=here.parent_id or 'root') if pick else url_for(kind ~ '_browse', car_id=car.id, folder=here.parent_id or 'root') }}">⬑ Up</a></li>
   {% endif %}
   {% for f in children %}
-  <li><a href="{{ url_for(kind ~ '_browse', car_id=car.id, folder=f.id) }}">📁 {{ f.name }}</a></li>
+  <li><a href="{{ url_for(pick.browse, folder=f.id) if pick else url_for(kind ~ '_browse', car_id=car.id, folder=f.id) }}">📁 {{ f.name }}</a></li>
   {% else %}
   <li><small>No folders in here.</small></li>
   {% endfor %}
 </ul>
-<form method="post" action="{{ url_for(kind ~ '_choose_folder', car_id=car.id) }}" class="row">
+<form method="post" action="{{ url_for(pick.choose) if pick else url_for(kind ~ '_choose_folder', car_id=car.id) }}" class="row">
   <input type="hidden" name="folder_id" value="{{ '' if is_root else here.id }}">
   {% if kind == 'mail' and is_root %}<small>Open the folder the car's invoice emails arrive in.</small>
-  {% else %}<button type="submit" class="button">{{ 'Import' if car.id == 0 else 'Use' }} {{ here.path }}</button>{% endif %}
-  <a href="{{ url_for('storage_page') }}">Cancel</a>
+  {% else %}<button type="submit" class="button">{{ 'Import' if not pick and car.id == 0 else 'Use' }} {{ here.path }}</button>{% endif %}
+  <a href="{{ url_for(pick.cancel if pick else 'storage_page') }}">Cancel</a>
 </form>
 {% if kind == 'mail' %}
 <p><small>Only emails directly in the folder you choose are read, never its subfolders, and nothing in the
   mailbox is changed. To make a folder, or a rule that files the garage's emails into it, use Outlook.</small></p>
-{% else %}
+{% elif not pick %}
 <form method="post" action="{{ url_for(kind ~ '_new_folder', car_id=car.id) }}" class="stack new-folder">
   <input type="hidden" name="parent_id" value="{{ '' if is_root else here.id }}">
   <label>New folder in <code>{{ here.path }}</code>

@@ -188,6 +188,51 @@
       ]
     },
     {
+      "id": "declaration-signature",
+      "name": "ECDSA-P-384",
+      "primitive": "signature",
+      "curve": "secp384r1",
+      "bits": 384,
+      "functions": [
+        "keygen",
+        "sign"
+      ],
+      "purpose": "Signs each odometer declaration PDF (CMS, with SHA-384, by pyHanko) with a self-signed X.509 certificate the app makes on first use. The app verifies no signature.",
+      "use": "at-rest",
+      "uses": [
+        "declaration-signing-key",
+        "random-source"
+      ],
+      "sources": [
+        {
+          "file": "garagebooks/pdfform.py",
+          "contains": "ec.generate_private_key(ec.SECP384R1())",
+          "covers": [
+            "cryptography"
+          ]
+        },
+        {
+          "file": "garagebooks/pdfform.py",
+          "contains": "md_algorithm=\"sha384\""
+        }
+      ]
+    },
+    {
+      "id": "declaration-signing-key",
+      "name": "Odometer declaration signing key",
+      "assetType": "related-crypto-material",
+      "material": "private-key",
+      "bits": 384,
+      "purpose": "The P-384 private key of the app's signing certificate, kept in the database encrypted as the other saved secrets are.",
+      "use": "at-rest",
+      "sources": [
+        {
+          "file": "garagebooks/declarations.py",
+          "contains": "ctx.secret_box.encrypt(key.encode())"
+        }
+      ]
+    },
+    {
       "id": "connector-shared-token",
       "name": "Claims connector shared token",
       "assetType": "related-crypto-material",
@@ -874,6 +919,17 @@
     {
       "name": "pillow-heif",
       "reason": "HEIF image decoding"
+    },
+    {
+      "name": "pyHanko",
+      "crypto": "Builds the CMS signature of an odometer declaration PDF (ECDSA P-384 with SHA-384); its validation and timestamping features are not used by the app",
+      "provides": [
+        "declaration-signature"
+      ]
+    },
+    {
+      "name": "pikepdf",
+      "reason": "reads and fills PDF forms and saves them without encryption; opening a form that only restricts editing uses the PDF standard security handler to read it"
     },
     {
       "name": "img2pdf",

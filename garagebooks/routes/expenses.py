@@ -38,7 +38,7 @@ def after_tax_view(rows, rate_set):
     `rate_set` is whether any bracket is chosen at all."""
     costs, packaged, total, needs_gst = {}, 0, Decimal(0), set()
     for row in rows:
-        paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"])
+        paid_from_package = lease.is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"], row["per_km"])
         cost = lease.effective_cost(row["amount"], paid_from_package, row["gst_free"], row["marginal_rate"],
                                     gst_amount=row["gst_amount"])
         if paid_from_package:
@@ -321,11 +321,13 @@ def list_context(ctx, conn, view):
     claim_open = set()
     if ctx.connector is not None:
         spans, paid, direct = db.lease_spans(conn), db.reimbursements(conn), db.direct_payments(conn)
+        per_km = db.per_km_spans(conn)
         annotated = []
         for e in rows:
             state, reason = claim_lib.expense_state(
                 e["budget_pool"], e["amount"], claim_lib.covered(spans, e["car_id"], local_day(ctx, e)),
-                e["claim_provider_id"] is not None, e["provider_matched"])
+                e["claim_provider_id"] is not None, e["provider_matched"],
+                claim_lib.covered(per_km, e["car_id"], local_day(ctx, e)))
             pay = None
             if e["id"] in paid:
                 p = paid[e["id"]]

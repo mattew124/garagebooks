@@ -1,0 +1,219 @@
+{% extends "settings_base.html" %}
+{% from "_provider.html" import mark with context %}
+{% block title %}Claims{% endblock %}
+{% macro err(name) %}{% if errors[name] %}<span class="error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+{% macro val(name, saved) %}{{ sent.get(name, '') if sent else (saved if saved is not none else '') }}{% endmacro %}
+{% macro ticked(name) %}{{ 'checked' if (sent.get(name) if sent else row[name]) }}{% endmacro %}
+{% block settings %}
+<h1>Claims</h1>
+<p>How claiming from a salary packaging provider works here: expenses through the claims connector, and odometer
+  declarations for home charging claimed per kilometre.
+  <a href="{{ docs_url }}odometer-declarations/" target="_blank" rel="noopener noreferrer">How declarations work</a>{% if connector or in_use %} ·
+  <a href="{{ url_for('claims_page') }}">Claims page</a>{% endif %}</p>
+{% if notice %}<p class="notice bad" role="alert">{{ notice }}</p>{% endif %}
+{% if fetched %}<p class="notice" role="status">{{ fetched }}</p>{% endif %}
+
+{% if connector %}
+{% set plan = claims_schedule_view() %}
+<section class="card stack" id="schedule">
+  <h2 class="card-title">Automatic sync</h2>
+  <p><small>The provider is signed in to only when there is something to ask it. With the code set to <strong>Email</strong>
+    on the sign-in card and your mailbox connected, that happens by itself; each sign-in sends you an email.</small></p>
+  <form method="post" action="{{ url_for('claims_schedule_save') }}" class="stack">
+    <div class="row">
+      <label class="check"><input type="checkbox" name="sync_on" value="1"{% if plan.sync_on %} checked{% endif %}> Sync payments and deductions</label>
+      <label>every <input type="number" name="sync_days" min="1" max="90" required value="{{ plan.sync_days }}"> days</label>
+      <label>next on <input type="date" name="sync_next" value="{{ plan.sync_next or '' }}"></label>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" name="status_on" value="1"{% if plan.status_on %} checked{% endif %}> Check claim statuses until finalised</label>
+      <label>every <input type="number" name="status_days" min="1" max="30" required value="{{ plan.status_days }}"> days</label>
+    </div>
+    <label class="check"><input type="checkbox" name="signin_on_new" value="1"{% if plan.signin_on_new %} checked{% endif %}> Sign in when I start a new expense, so it can be claimed straight away</label>
+    <div><button type="submit">Save</button></div>
+  </form>
+</section>
+
+<section class="card stack" id="signin-code">
+  <h2 class="card-title">Sign-in code</h2>
+  {% set choice = claims_code_choice() %}
+  <form method="post" action="{{ url_for('claims_code_save') }}" class="stack">
+    <label>The provider sends it by
+      <select name="channel">
+        <option value="sms"{% if choice.channel == 'sms' %} selected{% endif %}>SMS</option>
+        <option value="email"{% if choice.channel == 'email' %} selected{% endif %}>Email</option>
+      </select></label>
+    <label>Word in the email's sender or subject
+      <input type="text" name="mail_from" maxlength="200" value="{{ choice.mail_from }}">
+      <small>With email chosen and your mailbox connected, the code is read from its Inbox and sent for you.</small></label>
+    <div><button type="submit" class="button secondary">Save sign-in code settings</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="card stack" id="form">
+  <h2 class="card-title">Declaration form</h2>
+  {% if row.template_name %}<p>Using <strong>{{ row.template_name }}</strong>, stored {{ row.template_at|when }}.
+    <a href="{{ url_for('declarations_form_pdf') }}" target="_blank" rel="noopener">View the form</a></p>{% endif %}
+  {% if connector %}
+  {% if row.form_url %}
+  <form method="post" action="{{ url_for('declarations_form') }}"><button type="submit" class="button secondary">Fetch latest form</button></form>
+  <small>The form at the address saved below is also fetched before each declaration; this copy is used when that fails.</small>
+  {% endif %}
+  {% if profile %}<p>Provider's values, fetched {{ row.profile_at|when }}:</p>
+  <ul>{% for v in profile.values() %}<li>{{ v.label }}: <strong>{{ v.value }}</strong></li>{% endfor %}</ul>{% endif %}
+  <form method="post" action="{{ url_for('declarations_profile') }}"><button type="submit" class="button secondary">Fetch the provider's values</button></form>
+  {% endif %}
+  <form method="post" action="{{ url_for('declarations_template') }}" enctype="multipart/form-data" class="stack">
+    <label>{{ 'Or upload a replacement' if row.template_name else "Or upload the provider's form" }}
+      <input type="file" name="template" accept="application/pdf" required>
+      {{ err('template') }}
+      <small>A PDF with form fields, up to 2 MB. Fields of the same name keep what you chose for them.</small></label>
+    <button type="submit" class="button secondary">Upload form</button>
+  </form>
+</section>
+
+<form method="post" action="{{ url_for('declarations_save') }}" class="card stack" id="declarations">
+  <h2 class="card-title">Odometer declarations</h2>
+  <label class="check" for="enabled"><input id="enabled" type="checkbox" name="enabled" value="1" {{ ticked('enabled') }}>
+    <span>Send declarations by itself<br><small>The <a href="{{ url_for('settings_jobs') }}">declarations job</a> looks every hour.</small></span></label>
+  {{ err('enabled') }}
+  {% if connector %}
+  <label>Form address
+    <input type="url" name="form_url" maxlength="2000" autocomplete="off" value="{{ val('form_url', row.form_url) }}">{{ err('form_url') }}
+    <small>Where the provider publishes its blank form: the claims connector fetches it. Leave empty to upload it yourself.</small></label>
+  {% endif %}
+  <label>Car
+    <select name="car_id">
+      <option value="">Choose a car</option>
+      {% for c in cars %}<option value="{{ c.id }}" {{ 'selected' if val('car_id', row.car_id) == c.id|string }}>{{ c.name or ('Car ' ~ c.id) }}</option>
+      {% endfor %}
+    </select>{{ err('car_id') }}</label>
+  <div class="row">
+    <label>Every (days)
+      <input type="number" name="every_days" min="1" max="366" value="{{ val('every_days', row.every_days) }}">{{ err('every_days') }}</label>
+    <label>Not before (time of day)
+      <input type="time" name="send_after" value="{{ val('send_after', row.send_after.strftime('%H:%M')) }}">{{ err('send_after') }}</label>
+  </div>
+
+  <h3>Last declaration before GarageBooks</h3>
+  <div class="row">
+    <label>Date
+      <input type="date" name="previous_date" max="{{ today.isoformat() }}" value="{{ val('previous_date', row.previous_date) }}">{{ err('previous_date') }}</label>
+    <label>Odometer (km)
+      <input type="text" inputmode="numeric" name="previous_odometer" value="{{ val('previous_odometer', row.previous_odometer) }}">{{ err('previous_odometer') }}</label>
+  </div>
+  <small>Used only until GarageBooks has sent a declaration for the car: after that it carries on from its own.</small>
+
+  <h3>Email</h3>
+  <label class="check" for="email-on"><input id="email-on" type="checkbox" name="email_on" value="1" {{ ticked('email_on') }}>
+    <span>Email each declaration</span></label>
+  <div class="stack" role="group" aria-labelledby="send-from">
+    <h4 id="send-from">Send from</h4>
+    <label class="check"><input type="radio" name="send_from" value="mailbox" {{ 'checked' if val('send_from', send_from) == 'mailbox' }}>
+      <span>The connected mailbox<br><small>Its sign-in then also asks to send mail (<code>Mail.Send</code>).</small></span></label>
+    <label class="check"><input type="radio" name="send_from" value="other" {{ 'checked' if val('send_from', send_from) == 'other' }}>
+      <span>A different Microsoft account<br><small>Connected under Sending account below.</small></span></label>
+    {{ err('send_from') }}
+  </div>
+  {% if reconnect %}<p class="notice bad" role="alert">Connect the mailbox again on <a href="{{ url_for('storage_page') }}#mail">Invoice storage</a>: it may read mail, but not send it.</p>{% endif %}
+  <label>To
+    <input type="email" name="recipient" maxlength="254" autocomplete="off" value="{{ val('recipient', row.recipient) }}">{{ err('recipient') }}</label>
+  <label>Subject
+    <input type="text" name="subject" maxlength="200" value="{{ val('subject', row.subject) }}">{{ err('subject') }}</label>
+  <label>Message
+    <textarea name="body" rows="4" maxlength="5000">{{ val('body', row.body) }}</textarea>{{ err('body') }}</label>
+
+  <h3 id="form-fields">Form fields</h3>
+  {% if not fields %}<p><small>Fetch or upload the form above, then choose here what fills each field.</small></p>{% endif %}
+  {{ err('fields') }}
+  {% if fields %}
+  <label>Dates on the form
+    <select name="date_format">
+      {% for f in date_formats %}<option value="{{ f }}" {{ 'selected' if val('date_format', row.date_format) == f }}>{{ today.strftime(f) }}</option>
+      {% endfor %}
+    </select>{{ err('date_format') }}</label>
+  <div class="table-wrap"><table class="declaration-fields">
+    <thead><tr><th>Field</th><th>In the template</th><th>Filled with</th><th>Fixed text</th></tr></thead>
+    <tbody>
+    {% for f in fields %}
+      <tr>
+        <td>{{ f.label or f.name }}{% if f.label %}<br><small>{{ f.name }}</small>{% endif %}
+          {% if f.suggested %}<br><small class="pill" data-suggested="{{ f.name }}">Suggested: save to use it</small>{% endif %}</td>
+        <td>{{ f.value }}</td>
+        <td><select name="source:{{ f.name }}" aria-label="What fills {{ f.label or f.name }}">
+          {% for key, label in f.options.items() %}<option value="{{ key }}"{{ ' selected' if f.source == key }}>{{ label }}</option>
+          {% endfor %}</select></td>
+        <td>{% if not f.button %}<input type="text" name="text:{{ f.name }}" maxlength="500" aria-label="Fixed text for {{ f.label or f.name }}" value="{{ f.text }}">{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <label>Signature field
+    <select name="signature_field">
+      <option value="">None: an invisible signature</option>
+      {% for s in signatures %}<option value="{{ s }}" {{ 'selected' if val('signature_field', row.signature_field) == s }}>{{ s }}</option>
+      {% endfor %}
+    </select>{{ err('signature_field') }}</label>
+  {% endif %}
+
+  <h3>Signing</h3>
+  <label class="check" for="sign-on"><input id="sign-on" type="checkbox" name="sign_on" value="1" {{ ticked('sign_on') if can_encrypt }} {{ 'disabled' if not can_encrypt }}>
+    <span>Sign each PDF<br><small>With a certificate GarageBooks makes for itself the first time, its key kept encrypted.
+      {% if not can_encrypt %}<strong>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to sign.</strong>{% endif %}</small></span></label>
+  {{ err('sign_on') }}
+  <label>Signer's name
+    <input type="text" name="signer_name" maxlength="64" value="{{ val('signer_name', row.signer_name) }}">{{ err('signer_name') }}</label>
+  <label>Visible stamp
+    <textarea name="stamp_text" rows="2" maxlength="200">{{ val('stamp_text', row.stamp_text) }}</textarea>{{ err('stamp_text') }}
+    <small><code>{signer}</code> is the name above, <code>{time}</code> when it was signed.</small></label>
+
+  <h3>File names</h3>
+  <label>A declaration
+    <input type="text" name="name_format" maxlength="120" value="{{ val('name_format', row.name_format or default_name) }}">{{ err('name_format') }}</label>
+  <label>One closing on the tax-year split date
+    <input type="text" name="year_end_name_format" maxlength="120" value="{{ val('year_end_name_format', row.year_end_name_format or default_year_end) }}">{{ err('year_end_name_format') }}
+    <small>Values: <code>{closing_date}</code>, <code>{opening_date}</code>, <code>{run_date}</code> (each may take a
+      format such as <code>{closing_date:%y%m%d}</code>), <code>{closing_odo}</code>, <code>{opening_odo}</code>.</small></label>
+
+  <h3>Tax-year split</h3>
+  <label class="check" for="split-on"><input id="split-on" type="checkbox" name="split_on" value="1" {{ ticked('split_on') }}>
+    <span>Declare each tax year on its own<br><small>A period that crosses the date below becomes one PDF for each side of it, in one email.</small></span></label>
+  <div class="row">
+    <label>Day
+      <input type="number" name="split_day" min="1" max="31" value="{{ val('split_day', row.split_day) }}">{{ err('split_day') }}</label>
+    <label>Month
+      <input type="number" name="split_month" min="1" max="12" value="{{ val('split_month', row.split_month) }}">{{ err('split_month') }}</label>
+  </div>
+  <button type="submit" class="button">Save declarations</button>
+</form>
+
+<section class="card stack" id="folder">
+  <h2 class="card-title">Copies in OneDrive</h2>
+  {% if row.folder_path %}<p>Each PDF is saved in <code>{{ row.folder_path }}</code>.</p>{% else %}<p>No folder chosen: the PDFs are kept here only, under History.</p>{% endif %}
+  {% if account and account.refresh_token %}
+  <div class="row">
+    <a class="button secondary" href="{{ url_for('declarations_browse') }}">{{ mark() }} {{ 'Change folder' if row.folder_id else 'Choose folder' }}</a>
+    {% if row.folder_id %}<form method="post" action="{{ url_for('declarations_folder') }}">
+      <input type="hidden" name="clear" value="1"><button type="submit" class="linklike">Stop saving copies</button></form>{% endif %}
+  </div>
+  {% else %}<p><small>Connect OneDrive on the <a href="{{ url_for('storage_page') }}">Invoice storage</a> page to choose a folder.</small></p>{% endif %}
+</section>
+
+<section class="card stack" id="declarations-sender">
+  <h2 class="card-title">Sending account</h2>
+  {% if not registered %}
+  <p><small>Set up the Microsoft account app registration on the <a href="{{ url_for('storage_page') }}">Invoice storage</a> page first.</small></p>
+  {% elif account.send_refresh_token %}
+  <p>Sending as <strong>{{ account.send_account }}</strong>.
+    {% if account.send_signin_lost_at %}<span class="error">The sign-in has stopped working: connect it again.</span>{% endif %}</p>
+  <div class="row">
+    <form method="post" action="{{ url_for('declarations_connect') }}"><button type="submit" class="button secondary">Connect again</button></form>
+    <form method="post" action="{{ url_for('declarations_disconnect') }}" data-confirm="Disconnect the sending account?"><button type="submit" class="secondary">Disconnect</button></form>
+  </div>
+  {% else %}
+  <form method="post" action="{{ url_for('declarations_connect') }}"><button type="submit" class="button">Connect sending account</button></form>
+  <small>Sign in as the account the email should come from. The app asks only to send mail (<code>Mail.Send</code>) and your name.</small>
+  {% endif %}
+</section>
+{% endblock %}

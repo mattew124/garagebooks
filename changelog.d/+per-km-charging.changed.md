@@ -1,0 +1,1 @@
+A lease with *Home charging is reimbursed at the ATO's cents-per-km rate* ticked is now treated as claiming by the kilometre: the car's charging expenses in its dates aren't offered for claiming and count as paid personally after tax, the FBT fuel and charging pool spends the reimbursement instead, and the dashboard includes the tax saved on it.

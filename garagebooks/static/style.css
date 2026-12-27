@@ -138,7 +138,7 @@ label small, small { font-weight: 400; color: var(--muted); font-size: .85rem; }
 input, select, textarea { font: inherit; padding: .5rem .7rem; border: 1px solid var(--line);
   border-radius: var(--r-small); background: var(--surface); color: inherit; width: 100%; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
-input[type=checkbox] { width: auto; accent-color: var(--accent); }
+input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--accent); }
 /* A unit beside the figure: "$" before an amount, "km" after an odometer reading. */
 .affix { display: flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-small); background: var(--surface); }
 .affix:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
@@ -658,7 +658,9 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
                        #service-fields:not([hidden]) .service-item.per-wheel > label > input:checked)) .visit-row .wheels { display: none; }
 
 
-/* Claims page, automatic sync: "every [14] days" on one line */
+/* Claim settings, automatic sync: "every [14] days" on one line */
 #schedule .row label:not(.check) { display: flex; align-items: center; gap: .4rem; }
 #schedule input[type="number"] { width: 5rem; }
 #schedule input[type="date"] { width: auto; }
+.declaration-fields select { min-width: 12rem; }
+.declaration-fields input { min-width: 8rem; }

@@ -16,6 +16,7 @@ from .. import claims as claim_lib, db, jobs, notices, onedrive, storage, tax
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import car_or_404, local_day, or_404
+from .declarations import claims_view as declarations_view
 from .expenses import list_context, list_view, load_or_404
 from .stores import access_token, store_for
 
@@ -40,8 +41,10 @@ def claim_problem(ctx, conn, row):
         return f"This expense has already been claimed{ref}."
     if row["provider_matched"]:
         return "This expense has already been claimed: a payment from the provider matches it."
+    day = local_day(ctx, row)
     reason = claim_lib.block_reason(row["budget_pool"], row["amount"],
-                                    claim_lib.covered(db.lease_spans(conn), row["car_id"], local_day(ctx, row)))
+                                    claim_lib.covered(db.lease_spans(conn), row["car_id"], day),
+                                    claim_lib.covered(db.per_km_spans(conn), row["car_id"], day))
     if reason:
         return f"This expense can't be claimed: {reason}."
     return None
@@ -276,11 +279,19 @@ def provider_status(ctx):
             "provider": claim_lib.text(reply.body.get("provider"), 100)}
 
 
-@routes.get("/claims")
-def claims_page(ctx):
-    """The claims ledger: the All page's expense list with where each expense stands on claiming, and the
-    provider's transaction history beside it."""
-    need_connector(ctx)
+def render_claims(ctx, status=200, notice=None):
+    """The claims ledger: the All page's expense list with where each expense stands on claiming, the provider's
+    transaction history beside it, and the odometer declarations. Without a claims connector there are only the
+    declarations, and no page at all until they are set up."""
+    linked = ctx.connector is not None
+    with ctx.connect() as conn:
+        declared = declarations_view(ctx, conn)
+    if not linked and not declared["in_use"]:
+        abort(404)
+    context = {"connector": linked, "declared": declared, "notice": notice,
+               "said": request.args.get("declared", "")[:300], "message": MESSAGES.get(request.args.get("msg", ""))}
+    if not linked:
+        return render_template("claims.html", **context), status
     view = list_view(ctx)
     tx = request.args.get("tx") if request.args.get("tx") in ("matched", "unmatched", "per_km", "other") else None
     with ctx.connect() as conn:
@@ -290,13 +301,18 @@ def claims_page(ctx):
         transactions = db.transaction_rows(conn, view.get("car"), start, end, tx)
         synced = db.last_synced(conn)
         sync = db.sync_state(conn)
-    status = provider_status(ctx)
+    provider = provider_status(ctx)
     problem = request.args.get("problem", "")[:300] if request.args.get("msg") == "claims_problem" else None
-    return render_template("claims.html", **page, ledger=True, transactions=transactions, tx=tx, synced=synced,
-                           status=status, sync=sync, message=MESSAGES.get(request.args.get("msg", "")), problem=problem,
+    return render_template("claims.html", **page, **context, ledger=True, transactions=transactions, tx=tx,
+                           synced=synced, status=provider, sync=sync, problem=problem,
                            tx_link=lambda key: url_for("claims_page", **{**view, "tx": key}),
-                           signin=status["state"] == "signed_out" or request.args.get("msg") == "claims_signin"
-                           or (not sync["running"] and sync["outcome"] == "signin"))
+                           signin=provider["state"] == "signed_out" or request.args.get("msg") == "claims_signin"
+                           or (not sync["running"] and sync["outcome"] == "signin")), status
+
+
+@routes.get("/claims")
+def claims_page(ctx):
+    return render_claims(ctx)
 
 
 def connector_cars(conn):
@@ -377,7 +393,7 @@ def watch_claims(ctx, conn):
         return "off"
     looked = db.history_looked_at(conn)
     fresh = [r for r in db.recent_unclaimed(conn, notices.CLAIMABLE_DAYS) if looked is None or r["created_at"] >= looked]
-    if not claim_lib.ready_ids(fresh, db.lease_spans(conn), ZoneInfo(ctx.tz)):
+    if not claim_lib.ready_ids(fresh, db.lease_spans(conn), db.per_km_spans(conn), ZoneInfo(ctx.tz)):
         return "nothing new to look for"
     if provider_status(ctx)["state"] != "signed_in":
         return "the provider is not signed in: the history can't be looked at"

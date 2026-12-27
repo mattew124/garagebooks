@@ -1,4 +1,4 @@
-"""The claims provider's schedule (claims_schedule.py): its settings on the Claims page, and the check of the
+"""The claims provider's schedule (claims_schedule.py): its settings on Settings, Claims, and the check of the
 sign-in when a new expense is started."""
 
 from datetime import date
@@ -23,7 +23,7 @@ def register(app, ctx):
     app.jinja_env.globals["claims_schedule_view"] = view
 
 
-@routes.post("/claims/schedule")
+@routes.post("/settings/claims/schedule")
 def claims_schedule_save(ctx):
     need_connector(ctx)
     form = request.form
@@ -38,7 +38,7 @@ def claims_schedule_save(ctx):
         abort(400, "Give whole numbers of days (1 to 90 for the sync, 1 to 30 for statuses) and a date.")
     with ctx.connect() as conn:
         db.save_claims_schedule(conn, **fields)
-    return redirect(url_for("claims_page", msg="claims_schedule_saved", _anchor="schedule"), 303)
+    return redirect(url_for("settings_claims", msg="claims_schedule_saved", _anchor="schedule"), 303)
 
 
 @routes.post("/claims/session")

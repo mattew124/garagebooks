@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+import psycopg
 from flask import abort, has_request_context, jsonify, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -329,6 +330,18 @@ def add_static_versions(app):
         values["v"] = static_versions[key]
 
 
+def _claims_nav(ctx):
+    """Is there a Claims page to link to? With a claims connector, or once declarations are set up."""
+    if ctx.connector is not None:
+        return True
+    try:
+        with ctx.connect() as conn:
+            row = db.declaration_settings(conn)
+    except psycopg.Error:
+        return False            # an error page must still render with the database away
+    return row["template"] is not None or row["enabled"]
+
+
 def add_template_context(ctx):
     """The values every template can use: what is switched on, the footer, and the Grafana link."""
     app = ctx.app
@@ -339,7 +352,7 @@ def add_template_context(ctx):
         # provider (Google Drive, say) is another entry here, not another edit to every template.
         provider = {"name": "OneDrive", "icon": url_for("provider_icon", name="onedrive"),
                     "credit": icons.CREDIT} if ctx.drive else None
-        return {"claims_enabled": ctx.connector is not None,
+        return {"claims_enabled": ctx.connector is not None, "claims_nav": _claims_nav(ctx),
                 "onedrive_enabled": ctx.drive is not None, "local_enabled": ctx.local is not None,
                 "uploads_enabled": bool(ctx.drive or ctx.local), "storage": provider, "icon_credit": icons.CREDIT,
                 # The Microsoft account's and Outlook's marks, for their cards and buttons (with OneDrive only).

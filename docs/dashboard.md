@@ -109,8 +109,9 @@ rules, the simplifications and a worked example are on
   after tax and how many were paid from the package. (The FBT year report in GarageBooks shows only the year's
   totals and the home charging reimbursement, and points here for the breakdown.)
 
-The home charging reimbursement needs the odometer, so it is **shown in the app only** (on the FBT year report),
-not on the dashboard. The existing total cost of ownership figures are unchanged: these panels sit beside them.
+For a lease claimed by the kilometre, the after-tax panels and the yearly savings take in the tax saved on the home
+charging reimbursement (and show nothing where the odometer isn't known). The existing total cost of ownership figures
+are unchanged: these panels sit beside them.
 
 <!-- screenshot: dashboard-after-tax - The Running costs after tax and After tax by FBT year panels -->
 

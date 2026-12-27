@@ -32,31 +32,46 @@ def connected(conn, kind):
         "mail_refresh_token" if kind == "mail" else "refresh_token"))
 
 
-def access_token(ctx, mail=False):
-    """An access token for Graph: OneDrive's, or with mail=True the mailbox's (its own sign-in on the same
-    app registration, outlook.py). Microsoft's last about an hour, so one is kept and reused until
+# Each sign-in on the one app registration: the columns' prefix, what it may do, what it is called, where it is made.
+SIGN_INS = {"drive": ("", onedrive.SCOPES, "OneDrive", "the Invoice storage page"),
+            "mail": ("mail_", onedrive.MAIL_SCOPES, "mailbox", "the Invoice storage page"),
+            "send": ("send_", onedrive.SEND_SCOPES, "sending account", "the Claims settings page")}
+
+
+def not_connected(purpose):
+    if purpose == "mail":
+        return onedrive.NotConnected.mailbox()
+    if purpose == "send":
+        return onedrive.NotConnected.sender()
+    return onedrive.NotConnected()
+
+
+def access_token(ctx, mail=False, send=False):
+    """An access token for Graph: OneDrive's, with mail=True the mailbox's (its own sign-in on the same
+    app registration, outlook.py), or with send=True the one that sends declarations. Microsoft's last about an hour,
+    so one is kept and reused until
     shortly before it expires (a refresh costs most of a second). It is only reused while the stored
     refresh token is the one it came with: disconnecting, signing in again or new credentials all
     change that, so none of them leaves a kept token in use. Otherwise: spend the stored refresh token
     and store the one Microsoft hands back. A sign-in Microsoft refuses is noted (signin_lost_at), so
     the notifications job can say so; a refresh that works clears it."""
-    p = "mail_" if mail else ""
-    mine = ctx.kept["mail" if mail else "drive"]
+    purpose = "send" if send else "mail" if mail else "drive"
+    p, scopes, what, where = SIGN_INS[purpose]
+    mine = ctx.kept[purpose]
     lost = None
     with ctx.connect() as conn:
         account = db.onedrive_account(conn, lock=True)
         if not account or not account[f"{p}refresh_token"]:
             mine.clear()
-            if mail:
-                raise onedrive.NotConnected.mailbox()
-            raise onedrive.NotConnected()
+            raise not_connected(purpose)
         if mine.get("key") == account[f"{p}refresh_token"] and mine["until"] > time.monotonic():
             return mine["token"]
         try:
+            if purpose == "mail" and "Mail.Send" in (account["mail_scope"] or ""):
+                scopes = onedrive.MAIL_SEND_SCOPES      # only what was consented to can be asked for
             tokens = ctx.drive.refresh(account["client_id"], ctx.drive.decrypt(account["client_secret"]),
-                                   ctx.drive.decrypt(account[f"{p}refresh_token"]),
-                                   scopes=onedrive.MAIL_SCOPES if mail else onedrive.SCOPES,
-                                   what="mailbox" if mail else "OneDrive")
+                                       ctx.drive.decrypt(account[f"{p}refresh_token"]),
+                                       scopes=scopes, what=what, where=where)
         except onedrive.SignInExpired as exc:
             lost = exc
         else:
@@ -68,7 +83,7 @@ def access_token(ctx, mail=False):
     if lost is not None:        # after the transaction above, which holds the row
         mine.clear()
         with ctx.connect() as conn:
-            db.note_signin_lost(conn, mail=mail)
+            db.note_signin_lost(conn, mail=mail, send=send)
         raise lost
     lifetime = tokens.get("expires_in", 0) - TOKEN_MARGIN_SECONDS
     mine.clear()

@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:ab060486-1de8-8768-beab-c964fc3895e7",
+  "serialNumber": "urn:uuid:b5f5e678-e35d-880b-a1f9-8c442f6fd647",
   "version": 1,
   "metadata": {
     "component": {
@@ -56,7 +56,7 @@
         "occurrences": [
           {
             "location": "garagebooks/secretbox.py",
-            "line": 52
+            "line": 55
           }
         ]
       },
@@ -195,11 +195,11 @@
         "occurrences": [
           {
             "location": "garagebooks/secretbox.py",
-            "line": 20
+            "line": 21
           },
           {
             "location": "garagebooks/secretbox.py",
-            "line": 51
+            "line": 54
           }
         ]
       },
@@ -237,7 +237,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 331
+            "line": 339
           }
         ]
       },
@@ -376,7 +376,7 @@
           },
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 151
+            "line": 162
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -443,6 +443,53 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "decl:declaration-signature",
+      "name": "ECDSA-P-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "384",
+          "curve": "secp384r1",
+          "cryptoFunctions": [
+            "keygen",
+            "sign"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/pdfform.py",
+            "line": 160
+          },
+          {
+            "location": "garagebooks/pdfform.py",
+            "line": 189
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Signs each odometer declaration PDF (CMS, with SHA-384, by pyHanko) with a self-signed X.509 certificate the app makes on first use. The app verifies no signature."
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "decl:connector-token-eddsa",
       "name": "Ed25519",
       "cryptoProperties": {
@@ -502,7 +549,7 @@
         "occurrences": [
           {
             "location": "garagebooks/secretbox.py",
-            "line": 48
+            "line": 51
           }
         ]
       },
@@ -543,7 +590,7 @@
         "occurrences": [
           {
             "location": "garagebooks/secretbox.py",
-            "line": 51
+            "line": 54
           }
         ]
       },
@@ -584,7 +631,7 @@
         "occurrences": [
           {
             "location": "garagebooks/secretbox.py",
-            "line": 60
+            "line": 63
           }
         ]
       },
@@ -720,7 +767,7 @@
         "occurrences": [
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 134
+            "line": 138
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -753,6 +800,44 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "decl:declaration-signing-key",
+      "name": "Odometer declaration signing key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "private-key",
+          "size": 384
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/declarations.py",
+            "line": 342
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "The P-384 private key of the app's signing certificate, kept in the database encrypted as the other saved secrets are."
+        },
+        {
+          "name": "cbom:use",
+          "value": "at-rest"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "decl:random-source",
       "name": "Operating-system CSPRNG",
       "cryptoProperties": {
@@ -780,11 +865,11 @@
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 136
+            "line": 145
           },
           {
             "location": "garagebooks/secretbox.py",
-            "line": 55
+            "line": 58
           },
           {
             "location": "garagebooks/storage.py",
@@ -965,6 +1050,33 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "det:4108fff011d7",
+      "name": "secp384r1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "384",
+          "curve": "secp384r1"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/pdfform.py",
+            "line": 160
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "decl:pdfjs-sha2",
       "name": "SHA-256",
       "cryptoProperties": {
@@ -1025,13 +1137,17 @@
             "additionalContext": "RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
           },
           {
+            "location": "garagebooks/declarations.py",
+            "line": 463
+          },
+          {
             "location": "garagebooks/llm.py",
             "line": 162,
             "additionalContext": "Key of the in-memory cache of answers about one photo (not a security control)"
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 137,
+            "line": 146,
             "additionalContext": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
           }
         ]
@@ -1062,7 +1178,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1207,
+            "line": 1208,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
@@ -1071,13 +1187,17 @@
             "additionalContext": "Short identity of a PDF's bytes (not a security control)"
           },
           {
+            "location": "garagebooks/pdfform.py",
+            "line": 169
+          },
+          {
             "location": "garagebooks/secretbox.py",
-            "line": 51,
+            "line": 54,
             "additionalContext": "The hash inside HKDF-SHA-384 that derives the AES key"
           },
           {
             "location": "garagebooks/wiring.py",
-            "line": 328,
+            "line": 329,
             "additionalContext": "Cache-busting version of a static file (not a security control)"
           }
         ]
@@ -1583,6 +1703,23 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:pypi/pyhanko@0.38.2",
+      "name": "pyHanko",
+      "version": "0.38.2",
+      "purl": "pkg:pypi/pyhanko@0.38.2",
+      "properties": [
+        {
+          "name": "cbom:crypto",
+          "value": "Builds the CMS signature of an odometer declaration PDF (ECDSA P-384 with SHA-384); its validation and timestamping features are not used by the app"
+        },
+        {
+          "name": "cbom:reviewed-in",
+          "value": "requirements"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:pypi/pyjwt@2.15.1",
       "name": "PyJWT",
       "version": "2.15.1",
@@ -1610,6 +1747,8 @@
         "decl:connector-transport",
         "decl:constant-time-compare",
         "decl:database-transport",
+        "decl:declaration-signature",
+        "decl:declaration-signing-key",
         "decl:legacy-fernet",
         "decl:legacy-fernet-mac",
         "decl:notify-transport",
@@ -1634,6 +1773,7 @@
         "decl:tls-nominatim",
         "decl:tls-tesla",
         "det:116778b24f15",
+        "det:4108fff011d7",
         "det:7fd62a2405c1"
       ]
     },
@@ -1648,6 +1788,13 @@
       "dependsOn": [
         "decl:connector-token-es384",
         "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:declaration-signature",
+      "dependsOn": [
+        "decl:declaration-signing-key",
+        "decl:random-source"
       ]
     },
     {
@@ -1737,6 +1884,12 @@
       "ref": "pkg:pypi/psycopg@3.3.10",
       "dependsOn": [
         "decl:database-transport"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyhanko@0.38.2",
+      "dependsOn": [
+        "decl:declaration-signature"
       ]
     },
     {

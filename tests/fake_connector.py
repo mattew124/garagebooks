@@ -61,6 +61,45 @@ def load_public_keys(folder):
     return keys
 
 
+# The form POST /v1/form answers with: invented fields, each with the words printed beside it.
+FORM_FIELDS = (("f1", "Period from"), ("f2", "Opening reading"), ("f3", "Period to"), ("f4", "Closing reading"),
+               ("f5", "Member number"))
+
+
+def blank_form(fields=FORM_FIELDS, checkbox="I confirm the reading"):
+    """A one-page PDF form, written by hand so this file needs nothing but the standard library when the dev stack
+    runs it: a text field for each (name, printed label), one unticked tick box and a signature field."""
+    escape = lambda text: text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")  # noqa: E731
+    rows = [(name, label, 780 - 40 * n) for n, (name, label) in enumerate(fields)]
+    tick_top = 780 - 40 * len(rows)
+    text = "".join(f"BT /F1 10 Tf 50 {top - 14} Td ({escape(label)}) Tj ET\n" for _n, label, top in rows)
+    text += f"BT /F1 10 Tf 74 {tick_top - 12} Td ({escape(checkbox)}) Tj ET\n"
+    widgets = [f"<< /Type /Annot /Subtype /Widget /FT /Tx /T ({name}) /Rect [220 {top - 20} 420 {top}] /F 4 "
+               f"/DA (/F1 10 Tf 0 g) >>" for name, _label, top in rows]
+    widgets.append(f"<< /Type /Annot /Subtype /Widget /FT /Btn /T (tick) /Rect [50 {tick_top - 16} 66 {tick_top}] "
+                   "/F 4 /V /Off /AS /Off /AP << /N << /Yes 6 0 R /Off 6 0 R >> >> >>")
+    widgets.append(f"<< /Type /Annot /Subtype /Widget /FT /Sig /T (sign) /Rect [50 {tick_top - 80} 300 {tick_top - 40}] /F 4 >>")
+    refs = " ".join(f"{7 + n} 0 R" for n in range(len(widgets)))
+    objects = ["<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [" + refs + "] /DA (/F1 10 Tf 0 g) "
+               "/DR << /Font << /F1 5 0 R >> >> >> >>",
+               "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+               f"/Resources << /Font << /F1 5 0 R >> >> /Annots [{refs}] >>",
+               f"<< /Length {len(text)} >>\nstream\n{text}endstream",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+               "<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length 0 >>\nstream\n\nendstream",
+               *widgets]
+    out, offsets = bytearray(b"%PDF-1.6\n"), []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{at:010d} 00000 n \n" for at in offsets).encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
 def defaults():
     return {
         "signed_in": True,
@@ -71,6 +110,10 @@ def defaults():
         "override": {},
         "code": "123456",
         "balance": 500.0,        # what GET /v1/balance says can be reimbursed
+        # what GET /v1/profile answers with
+        "profile": [{"key": "member_no", "label": "Member number", "value": "AB12345"},
+                    {"key": "holder", "label": "Member name", "value": "Sample Person"}],
+        "form_fields": [list(f) for f in FORM_FIELDS],   # what POST /v1/form's PDF holds
         "signin": {"state": "idle"},
         "statuses": {},          # provider_id -> a status entry to answer with
         "transactions": [],      # what POST /v1/transactions answers with (rows as in docs/claims-connector.md)
@@ -109,6 +152,23 @@ class Fake:
         if (method, path) == ("GET", "/v1/health"):
             return 200, {"ok": True, "provider": PROVIDER, "session_saved": cfg["signed_in"],
                          "signin": cfg["signin"], **{k: cfg[k] for k in ("session_valid", "session_checked_at", "session_expires") if k in cfg}}
+        if (method, path) == ("GET", "/v1/profile"):
+            if "profile" in cfg["override"]:
+                return cfg["override"]["profile"]
+            if not cfg["signed_in"]:
+                return 409, {"ok": False, "error": "Not signed in to the provider.", "needs": "signin"}
+            return 200, {"ok": True, "provider": PROVIDER, "values": cfg["profile"]}
+        if (method, path) == ("POST", "/v1/form"):
+            if "form" in cfg["override"]:
+                return cfg["override"]["form"]
+            if not str(body.get("url", "")).startswith(("https://", "http://")):
+                return 400, {"ok": False, "error": "That is not an address the connector will fetch."}
+            if not cfg["signed_in"]:
+                return 409, {"ok": False, "error": "Not signed in to the provider.", "needs": "signin"}
+            data = blank_form([tuple(f) for f in cfg["form_fields"]])
+            return 200, {"ok": True, "name": "declaration-form.pdf", "data_base64": base64.b64encode(data).decode(),
+                         "sha256": hashlib.sha256(data).hexdigest(), "fetched_at": "2026-05-20T00:00:00+00:00",
+                         "cached": False}
         if (method, path) == ("GET", "/v1/balance"):
             if "balance" in cfg["override"]:
                 return cfg["override"]["balance"]

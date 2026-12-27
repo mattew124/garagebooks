@@ -263,6 +263,14 @@ class Connector:
             raise self._refused()
         return Reply(status, parsed)
 
+    def profile(self):
+        """The values the provider holds about the person, to fill forms with."""
+        return self.call("GET", "profile")
+
+    def form(self, url):
+        """The provider's blank form at `url`, fetched by the connector (with its sign-in)."""
+        return self.call("POST", "form", {"url": url})
+
     def health(self, timeout=None):
         return self.call("GET", "health", timeout=timeout)
 
@@ -349,19 +357,22 @@ def covered(spans, car_id, day):
     return any(start <= day <= end for start, end in spans.get(car_id, ()))
 
 
-def claimable(pool, amount, has_lease, claimed):
-    """May this expense be claimed? A claimable pool, money spent (not a refund), a lease covering the date,
-    and not claimed already."""
-    return pool in CLAIMABLE_POOLS and amount is not None and amount > 0 and has_lease and not claimed
+def claimable(pool, amount, has_lease, claimed, per_km=False):
+    """May this expense be claimed? Nothing in the way (block_reason) and not claimed already."""
+    return block_reason(pool, amount, has_lease, per_km) is None and not claimed
 
 
-def ready_ids(rows, spans, tz):
+def ready_ids(rows, spans, per_km, tz):
     """Ids of the expenses among `rows` (as db.list_expenses gives them) that can be claimed now: in a claimable pool,
     money spent, inside a lease of the car, and neither claimed from here nor found in the provider's history.
-    `spans` is db.lease_spans(); `tz` is the time zone an expense's day is read in."""
-    return {r["id"] for r in rows
-            if claimable(r["budget_pool"], r["amount"], covered(spans, r["car_id"], r["occurred_at"].astimezone(tz).date()),
-                         r["claim_provider_id"] is not None or r["provider_matched"])}
+    `spans` is db.lease_spans(), `per_km` db.per_km_spans(); `tz` is the time zone an expense's day is read in."""
+    found = set()
+    for r in rows:
+        day = r["occurred_at"].astimezone(tz).date()
+        if claimable(r["budget_pool"], r["amount"], covered(spans, r["car_id"], day),
+                     r["claim_provider_id"] is not None or r["provider_matched"], covered(per_km, r["car_id"], day)):
+            found.add(r["id"])
+    return found
 
 
 def expense_payload(row, local_day, fields=None):
@@ -442,7 +453,11 @@ TRANSACTION_KINDS = ("claim_payment", "per_km_charging", "direct_payment", "othe
 MAX_TRANSACTIONS = 20000
 
 
-def block_reason(pool, amount, has_lease):
+PER_KM_REASON = ("home charging is reimbursed per kilometre on this lease, so fuel and charging expenses aren't "
+                 "claimed: the odometer declarations are")
+
+
+def block_reason(pool, amount, has_lease, per_km=False):
     """Why an expense can't be claimed (a phrase), or None. Whether it was claimed already is not asked here."""
     if pool not in CLAIMABLE_POOLS:
         return "its category isn't one of the provider's claimable budget pools"
@@ -450,15 +465,17 @@ def block_reason(pool, amount, has_lease):
         return "only money spent can be claimed, not a refund"
     if not has_lease:
         return "no lease for this car covers its date"
+    if per_km and pool == "fuel_charging":
+        return PER_KM_REASON
     return None
 
 
-def expense_state(pool, amount, has_lease, claimed, provider_matched):
+def expense_state(pool, amount, has_lease, claimed, provider_matched, per_km=False):
     """-> (state, reason): 'claimed' (claimed from here, or the provider's claim history has it), 'ready' (can be
     claimed now) or 'blocked' (with the reason)."""
     if claimed or provider_matched:
         return "claimed", None
-    reason = block_reason(pool, amount, has_lease)
+    reason = block_reason(pool, amount, has_lease, per_km)
     return ("blocked", reason) if reason else ("ready", None)
 
 
