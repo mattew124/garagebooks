@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Choose petrol stations{% endblock %}
+{% block html_attrs %} data-cards-on-phones{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='leaflet/leaflet.css') }}">
+  <script src="{{ url_for('static', filename='leaflet/leaflet.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='stations.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<h1>Choose petrol stations</h1>
+{% if error %}<p class="notice bad" role="alert">{{ error }}</p>{% endif %}
+{% if groups %}
+<p>Each row is a retailer in a suburb, with the payments to it that matched an expense. Pick its petrol station from
+  the OpenStreetMap list (each links to the map), or press <em>Choose on map</em> and click the spot, and the point is
+  put on all those expenses. An expense saved with a street address is left alone, and a row with no choice changes
+  nothing. Only the suburb's name is sent to OpenStreetMap, one request a second, so the stations appear as they are found.</p>
+<form method="post" action="{{ url_for('statement_stations_apply') }}" class="import">
+  <input type="hidden" name="csv_text" value="{{ csv_text }}">
+  <div class="table-wrap">
+  <table class="import-table" id="station-groups" data-lookup="{{ url_for('statement_station_lookup') }}">
+    <thead><tr><th>Retailer</th><th>Suburb</th><th class="num">Payments</th><th>Station</th></tr></thead>
+    <tbody>
+    {% for g in groups %}
+    <tr data-vendor="{{ g.vendor }}" data-suburb="{{ g.suburb }}" data-count="{{ g.ids|length }}">
+      <td data-label="Retailer">{{ g.vendor }}</td>
+      <td data-label="Suburb">{{ g.suburb }}</td>
+      <td class="num" data-label="Payments">{{ g.ids|length }}</td>
+      <td data-label="Station">
+        <input type="hidden" name="point_{{ g.n }}" value="{{ g.point }}">
+        <div class="choices" role="group" aria-label="Stations in {{ g.suburb }}"><small class="status" role="status">Looking for stations…</small></div>
+        <button type="button" class="button secondary pick-on-map">Choose on map</button>
+        <small class="chosen" role="status">{% if g.point %}Chosen: {{ g.point }}{% endif %}</small>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div id="station-map-panel" hidden>
+    <p><small>Click the station's spot. © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</small></p>
+    <div id="station-map" role="application" aria-label="Map: click the petrol station"></div>
+  </div>
+  <div class="row"><button type="submit" class="button">Set the points</button>
+    <a href="{{ url_for('statement_page') }}">Cancel</a></div>
+</form>
+{% else %}
+<p class="empty">No matched payment names both a retailer and a suburb. <a href="{{ url_for('statement_page') }}">Back</a></p>
+{% endif %}
+{% endblock %}

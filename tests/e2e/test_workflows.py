@@ -58,6 +58,37 @@ def test_add_a_fill_up_found_on_a_bank_statement(page, demo, live_server, admin)
     assert (saved["vendor"], saved["place"], saved["litres"]) == ("Shell", "Exampleton", None)
 
 
+PIXEL = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63fcffff3f0300"
+                      "0506010f1e4d2c0000000049454e44ae426082")
+
+
+def test_choose_the_station_of_a_matched_payment_on_the_map(page, demo, live_server, admin):
+    """One choice for a retailer's payments in a suburb: a listed station, or a spot clicked on the map."""
+    admin.execute("UPDATE garagebooks.expense SET place = 'Exampleton, QLD', latitude = NULL, longitude = NULL "
+                  "WHERE vendor = 'Sample Fuel Stop'")
+    stations = {"centre": [-30.19, 150.69], "stations": [
+        {"name": "BP Exampleton", "road": "Sample Creek Road", "url": "https://www.openstreetmap.org/node/2",
+         "point": [-30.2, 150.7], "match": True}]}
+    page.route("**/import/statement/stations/lookup*", lambda route: route.fulfill(json=stations))
+    page.route("https://tile.openstreetmap.org/**", lambda route: route.fulfill(body=PIXEL, content_type="image/png"))
+    page.goto(live_server + "/import/statement")
+    page.set_input_files("input[name=file]", files=[{"name": "statement.csv", "mimeType": "text/csv",
+                                                    "buffer": b"30/10/2025,-92.40,BP (Exampleton)\n"}])
+    page.click("button:has-text('Read the file')")
+    page.click("button:has-text('Find the stations')")
+    row = page.locator("#station-groups tbody tr")
+    expect(row.locator("input[type=radio]").first).to_be_checked()          # the one BP station is the likely one
+    expect(row.locator("a", has_text="on the map")).to_have_attribute("href", "https://www.openstreetmap.org/node/2")
+    row.locator("button.pick-on-map").click()
+    expect(page.locator("#station-map")).to_be_visible()
+    page.locator("#station-map").click(position={"x": 200, "y": 150})
+    expect(row.locator(".chosen")).to_contain_text("on the map")
+    page.click("button:has-text('Set the points')")
+    expect(page.locator("main")).to_contain_text("Set the map point of 1 fill-up.")
+    saved = admin.execute("SELECT latitude, longitude FROM garagebooks.expense WHERE vendor = 'Sample Fuel Stop'").fetchone()
+    assert saved["latitude"] is not None and saved["longitude"] is not None
+
+
 def test_edit_an_expense(page, demo, live_server, admin):
     expense = admin.execute("SELECT id FROM garagebooks.expense WHERE vendor = 'Sample Fuel Stop'").fetchone()["id"]
     page.goto(f"{live_server}/{expense}/edit")

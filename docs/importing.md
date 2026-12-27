@@ -417,7 +417,19 @@ files with or without a heading row, with debit and credit columns or a running 
   gift card looks like a fill-up of its own).
 - Gift card purchases, charging, money in and other spending are listed but not offered.
 
-Nothing is saved until you press **Save ticked**. An added fill-up has the bank's date, no litres and no odometer: edit
+- **Petrol stations** (a button under the table) groups the matched payments by retailer and suburb, so a retailer you
+  fill up at often is one row. Each row lists the petrol stations OpenStreetMap has in that suburb, with a link to each
+  on the map, and the likely one (by the retailer's name, including its old names) is chosen for you. If the station isn't
+  listed, **Choose on map** opens a map to click its spot. **Set the points** then gives every matched expense in
+  that group that has no street address its map point, in one go. A station choice is only a point: it doesn't change a
+  vendor or location.
+
+  Only the suburb is sent to OpenStreetMap's search (about one request a second, which is its limit for everyone: it has no
+  account or token to raise it, so the lookups for a long statement take a minute or two, one suburb at a time, and are
+  kept for the rest of the session). The map's pictures are loaded by your browser from OpenStreetMap's tile servers, on
+  this page only. The map library is Leaflet 1.9.4, included unmodified in `garagebooks/static/leaflet/`.
+
+Nothing is saved until you press **Save ticked** (or **Set the points**). An added fill-up has the bank's date, no litres and no odometer: edit
 it to add them. Because its litres aren't known, the car's next fill-up with litres is marked as following a missed one,
 so fuel economy isn't worked out across the gap (untick it on that expense if you then enter the litres).
 

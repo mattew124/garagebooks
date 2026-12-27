@@ -1,0 +1,1 @@
+The bank statement check can set the map point of matched fuel expenses: it lists the petrol stations OpenStreetMap has in each suburb for each retailer, and a map to click when the station isn't listed. One choice covers all of that retailer's payments in the suburb.

@@ -74,6 +74,42 @@ class Lookup:
                 return {"location": f"{point[0]}, {point[1]}", "query": query, "exact": True}
         return None
 
+    def stations_near(self, suburb):
+        """The petrol stations (amenity=fuel) in a box around `suburb` ("Exampleton, QLD"), nearest first.
+        -> ((latitude, longitude) of the suburb, [{"name", "road", "point", "url"}]), or None when the suburb isn't
+        known or the lookup is off or failed. Only the suburb's name is sent; the box's listing is kept, so a second
+        retailer in the same suburb costs nothing."""
+        text = " ".join((suburb or "").split())
+        if not (self.enabled and text):
+            return None
+        try:
+            place = self._ask(text)
+            if place is None:
+                return None
+            centre = Decimal(str(place["lat"])), Decimal(str(place["lon"]))
+            box = f"{centre[1] - NEARBY},{centre[0] + NEARBY},{centre[1] + NEARBY},{centre[0] - NEARBY}"
+            listed = self._search("fuel", FUEL_LIST, box)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            log.info("stations lookup failed: %s", type(exc).__name__)
+            return None
+        found = []
+        for item in listed:
+            try:
+                if item["category"] != "amenity" or item["type"] != "fuel":
+                    continue
+                point = Decimal(str(item["lat"])).quantize(Decimal("0.000001")), Decimal(str(item["lon"])).quantize(Decimal("0.000001"))
+                if not all(c.is_finite() for c in point) or abs(point[0]) > 90 or abs(point[1]) > 180:
+                    continue
+            except (KeyError, TypeError, ArithmeticError):
+                continue
+            where = f"{item['osm_type']}/{item['osm_id']}" if item.get("osm_type") in ("node", "way", "relation") and \
+                isinstance(item.get("osm_id"), int) else f"?mlat={point[0]}&mlon={point[1]}"
+            found.append({"name": str(item.get("name") or "Petrol station")[:80], "point": point,
+                          "road": str((item.get("address") or {}).get("road") or "")[:80],
+                          "url": f"https://www.openstreetmap.org/{where}"})
+        found.sort(key=lambda s: (s["point"][0] - centre[0]) ** 2 + (s["point"][1] - centre[1]) ** 2)
+        return (centre[0].quantize(Decimal("0.000001")), centre[1].quantize(Decimal("0.000001"))), found
+
     def unfound(self, text):
         """True when OpenStreetMap was already asked about this text and didn't know it."""
         text = " ".join((text or "").split())

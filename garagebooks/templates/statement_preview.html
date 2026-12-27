@@ -78,6 +78,16 @@
 {% if matched or missing %}<div class="row"><button type="submit" class="button">Save ticked</button></div>{% endif %}
 </form>
 
+{% if stations %}
+<h2>Petrol stations</h2>
+<form method="post" action="{{ url_for('statement_stations') }}" class="row">
+  <input type="hidden" name="csv_text" value="{{ csv_text }}">
+  <p>{{ stations }} retailer{{ '' if stations == 1 else 's' }} in a suburb {{ 'is' if stations == 1 else 'are' }} named by the payments
+    above. Choose each one's petrol station once, for all its payments, from the map's list or by clicking the map.</p>
+  <button type="submit" class="button secondary">Find the stations</button>
+</form>
+{% endif %}
+
 {% if other %}
 <details id="other">
   <summary>{{ other|length }} other line{{ '' if other|length == 1 else 's' }}</summary>

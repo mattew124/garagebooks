@@ -660,5 +660,8 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 #schedule .row label:not(.check) { display: flex; align-items: center; gap: .4rem; }
 #schedule input[type="number"] { width: 5rem; }
 #schedule input[type="date"] { width: auto; }
+
+/* The station chooser's map (Leaflet needs a height to draw into). */
+#station-map { height: 22rem; width: 100%; max-width: 40rem; }
 .declaration-fields select { min-width: 12rem; }
 .declaration-fields input { min-width: 8rem; }

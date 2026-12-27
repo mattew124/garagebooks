@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:dfd3f880-53f0-87fe-b391-809552edd588",
+  "serialNumber": "urn:uuid:4b87d297-ab03-827d-8e59-d40b5daf217a",
   "version": 1,
   "metadata": {
     "component": {
@@ -1178,7 +1178,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1208,
+            "line": 1216,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
