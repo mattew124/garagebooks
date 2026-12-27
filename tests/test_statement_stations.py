@@ -118,8 +118,8 @@ def img_sources(response):
 
 def test_only_the_stations_page_may_load_openstreetmaps_tiles(client, admin):
     _, csv_text = statement(client, admin)
-    assert "https://tile.openstreetmap.org" in img_sources(posted(client, PAGE, csv_text))
-    assert "https://tile.openstreetmap.org" not in img_sources(client.get("/import/statement"))
+    assert img_sources(posted(client, PAGE, csv_text)) == ["'self'", "data:", "https://tile.openstreetmap.org"]
+    assert img_sources(client.get("/import/statement")) == ["'self'", "data:"]
 
 
 # ---- applying ----------------------------------------------------------------------------------------------------------
