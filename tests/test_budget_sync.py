@@ -1,8 +1,9 @@
 """The claims sync keeps each lease's yearly budgets up with what the provider holds (POST /v1/budgets): a change is
 a new dated row, so earlier figures stay as they were. All values are invented."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -11,7 +12,7 @@ from tests.test_actual_deductions import clean, lease, sync
 from tests.test_claims import client, fake, make_client  # noqa: F401 - fixtures used by name
 
 D = Decimal
-TODAY = date.today()
+TODAY = datetime.now(ZoneInfo("Australia/Brisbane")).date()      # the app's APP_TZ in make_client
 START = TODAY - timedelta(days=500)
 YEAR_START = date(TODAY.year - (TODAY.month < 4), 4, 1)
 

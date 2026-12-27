@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:b5f5e678-e35d-880b-a1f9-8c442f6fd647",
+  "serialNumber": "urn:uuid:dfd3f880-53f0-87fe-b391-809552edd588",
   "version": 1,
   "metadata": {
     "component": {
@@ -237,7 +237,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 339
+            "line": 346
           }
         ]
       },
@@ -286,7 +286,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 179
+            "line": 181
           }
         ]
       },
@@ -328,7 +328,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 197
+            "line": 199
           }
         ]
       },
@@ -418,7 +418,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 201
+            "line": 203
           }
         ]
       },
@@ -507,7 +507,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 203
+            "line": 205
           }
         ]
       },
@@ -853,7 +853,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 213
+            "line": 215
           },
           {
             "location": "garagebooks/drivestore.py",
@@ -1133,7 +1133,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 152,
+            "line": 154,
             "additionalContext": "RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
           },
           {
@@ -1173,7 +1173,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 150,
+            "line": 152,
             "additionalContext": "RFC 7638 JWK thumbprint of a P-384 key: the kid of connector tokens"
           },
           {
