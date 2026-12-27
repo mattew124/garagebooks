@@ -153,6 +153,8 @@ personal details are stored.
 
 ## Setup fees
 
+<!-- screenshot: setup-fees-page - The Setup fees page: the form for a fee, its invoice and the leases it covers -->
+
 The one-off fee the financier charges when an associate lease is set up is **your** cost and deduction, not the
 associate's, and one invoice can cover several cars. Open **Setup fees** from the lease page: enter the date, the
 amount, the leases it covers and, if you like, upload the invoice (it is saved in the Lease folder of the first car
