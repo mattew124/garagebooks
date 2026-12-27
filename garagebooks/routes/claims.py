@@ -344,6 +344,7 @@ def do_sync(ctx, since, cars):
         db.save_claim_lines(conn, provider, lines, since)
         db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
     sync_deductions(ctx, since, cars)
+    sync_budgets(ctx, cars)
     return "synced", None
 
 
@@ -371,6 +372,28 @@ def sync_deductions(ctx, since, cars):
         return
     with ctx.connect() as conn:
         db.save_deductions(conn, clean_deductions(reply, cars), start)
+
+
+def sync_budgets(ctx, cars):
+    """Keep the leases' yearly budgets up with the provider's, when budgets are tracked. Optional, as the
+    deductions are."""
+    with ctx.connect() as conn:
+        if not db.lease_budgets_on(conn):
+            return
+    try:
+        reply = ctx.connector.budgets(cars)
+    except claim_lib.ConnectorError as exc:
+        ctx.log.warning("the budgets weren't read: %s", exc.user_message)
+        return
+    if not reply.ok:
+        ctx.log.info("the budgets weren't read: the connector answered %s", reply.status)
+        return
+    items = reply.body.get("budgets")
+    car_ids = {c["id"] for c in cars}
+    rows = [r for r in (claim_lib.clean_budget(i, car_ids)
+                        for i in (items if isinstance(items, list) else [])[:claim_lib.MAX_TRANSACTIONS]) if r]
+    with ctx.connect() as conn:
+        db.apply_budgets(conn, rows, datetime.now(ZoneInfo(ctx.tz)).date())
 
 
 def finish_sync(ctx, since, cars):

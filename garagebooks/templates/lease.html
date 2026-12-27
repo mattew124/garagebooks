@@ -89,7 +89,7 @@
     <div><dt>Total of budgets</dt><dd class="derived">{{ f.budget_total|money }}</dd></div>
   </dl>
   {% else %}<p class="empty">No budgets entered.</p>{% endif %}
-  {% if l.later_budgets %}<p><small>Later budget changes: {{ l.later_budgets|length }}.</small></p>{% endif %}
+  {% if l.budgets_changed %}<p><small>As they stand today, changed {{ l.budgets_changed.day }} {{ l.budgets_changed.strftime('%b %Y') }}.</small></p>{% endif %}
   {% endif %}
 
   <h3>Registration</h3>
