@@ -17,7 +17,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import linkt, validation
+from . import lease, linkt, validation
 
 
 def dsn():
@@ -755,6 +755,7 @@ _SELECT = """
 _AFTER_TAX_SELECT = """
     SELECT e.id, e.car_id, e.category_id, cat.name AS category, cat.kind, cat.budget_pool, cat.gst_free, e.amount,
            e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id,
+           garagebooks.per_km_personal(e.id, %(tz)s) AS per_km,
            garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE %(tz)s)::date) AS marginal_rate
     FROM garagebooks.expense e
     JOIN garagebooks.category cat ON cat.id = e.category_id
@@ -1321,11 +1322,11 @@ def save_tesla_account(conn, **fields):
                  f"ON CONFLICT (id) DO UPDATE SET {sets}, updated_at = now()", fields)
 
 
-def note_signin_lost(conn, mail=False):
+def note_signin_lost(conn, mail=False, send=False):
     """Microsoft refused the saved sign-in (the mailbox's, with mail=True): remember when it was first
     noticed (the notifications job tells the owner once). Cleared by connecting again, new credentials,
     disconnecting or a refresh that works."""
-    p = "mail_" if mail else ""
+    p = "send_" if send else "mail_" if mail else ""
     conn.execute(f"UPDATE garagebooks.onedrive_account SET {p}signin_lost_at = COALESCE({p}signin_lost_at, now()), "
                  f"{p}signin_checked_at = now() WHERE {p}refresh_token IS NOT NULL")
 
@@ -1543,6 +1544,27 @@ def deductions_since(conn, sync_since):
     if sync_since is None or not conn.execute("SELECT 1 FROM garagebooks.provider_deduction LIMIT 1").fetchone():
         return start
     return max(sync_since, start)
+
+
+def apply_budgets(conn, rows, today):
+    """Keep each car's current lease up with the provider's budgets (claims.clean_budget rows). A budget that
+    differs from the one in force is a new row from today, so what stood before is kept; a pool with none yet
+    takes it from the start of the provider's budget year (or of the lease, if later). A car with no lease today
+    is left alone."""
+    for r in rows:
+        held = conn.execute("SELECT id, start_date FROM garagebooks.lease WHERE car_id = %s AND %s BETWEEN start_date AND end_date "
+                            "ORDER BY start_date DESC LIMIT 1", (r["car_id"], today)).fetchone()
+        if held is None:
+            continue
+        budgets = lease_budgets(conn, held["id"])
+        if lease.budget_on(budgets, r["pool"], today) == r["amount"]:
+            continue
+        since = today
+        if not any(b["pool"] == r["pool"] for b in budgets):
+            since = min(max(r["year_start"] or today, held["start_date"]), today)
+        conn.execute("INSERT INTO garagebooks.lease_budget (lease_id, pool, yearly_amount, effective_from) VALUES (%s, %s, %s, %s) "
+                     "ON CONFLICT (lease_id, pool, effective_from) DO UPDATE SET yearly_amount = EXCLUDED.yearly_amount",
+                     (held["id"], r["pool"], r["amount"], since))
 
 
 def delete_lease(conn, car_id, lease_id):
@@ -1817,6 +1839,16 @@ def history(conn, car_id=None, table=None, operation=None, page=1):
 
 # ---- claims (roadmap L3: what was sent to the salary packaging provider) ------------------------------
 
+def per_km_spans(conn):
+    """-> {car_id: [(start_date, end_date)]} of the leases claimed by the kilometre: an electric car's lease with home
+    charging reimbursed at the ATO's rate. Fuel and charging expenses dated in them aren't claimed."""
+    spans = {}
+    for row in conn.execute("SELECT l.car_id, l.start_date, l.end_date FROM garagebooks.lease l "
+                            "JOIN garagebooks.car c ON c.id = l.car_id AND c.kind = 'BEV' WHERE l.charging_reimbursed"):
+        spans.setdefault(row["car_id"], []).append((row["start_date"], row["end_date"]))
+    return spans
+
+
 def lease_spans(conn):
     """-> {car_id: [(start_date, end_date)]} of every lease, both ends included: which days a lease covers."""
     spans = {}
@@ -2054,3 +2086,113 @@ def begin_sync(conn, since):
 def end_sync(conn, outcome, message=None):
     conn.execute("UPDATE garagebooks.provider_sync SET state = 'idle', finished_at = now(), outcome = %s, message = %s"
                  " WHERE id = 1", (outcome, message))
+
+
+# ---- odometer declarations (declarations.py) ----------------------------------------------------------------
+
+DECLARATION_OPEN = ("prepared", "uploaded", "sending", "failed")
+DECLARATION_LOCK = 7_265_172      # held while a declaration is being made and sent: one process at a time
+
+
+def declaration_settings(conn):
+    return conn.execute("SELECT * FROM garagebooks.declaration_setting").fetchone()
+
+
+def save_declaration_settings(conn, **fields):
+    """Save the columns named, and no others."""
+    columns = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in fields)
+    values = [Jsonb(v) if isinstance(v, (dict, list)) else v for v in fields.values()]
+    conn.execute(sql.SQL("UPDATE garagebooks.declaration_setting SET {}").format(columns), values)
+
+
+def note_declaration_problem(conn, problem):
+    """Why the job can't go ahead (None: it can). problem_at stays the time this same problem was first seen."""
+    conn.execute("UPDATE garagebooks.declaration_setting SET problem_at = CASE WHEN %(p)s::text IS NULL THEN NULL "
+                 "WHEN problem IS NOT DISTINCT FROM %(p)s THEN problem_at ELSE now() END, problem = %(p)s",
+                 {"p": problem})
+
+
+def open_declaration(conn):
+    return conn.execute("SELECT * FROM garagebooks.declaration WHERE status = ANY(%s)",
+                        (list(DECLARATION_OPEN),)).fetchone()
+
+
+def get_declaration(conn, declaration_id):
+    return conn.execute("SELECT * FROM garagebooks.declaration WHERE id = %s", (declaration_id,)).fetchone()
+
+
+def last_declared(conn, car_id):
+    """(date, odometer) the car's newest sent declaration closed at, or None."""
+    row = conn.execute("SELECT closing_date, closing_odometer FROM garagebooks.declaration "
+                       "WHERE car_id = %s AND status = 'sent' ORDER BY closing_date DESC, id DESC LIMIT 1",
+                       (car_id,)).fetchone()
+    return (row["closing_date"], row["closing_odometer"]) if row else None
+
+
+def sent_declaration_parts(conn):
+    """Every part of every sent declaration, newest first, with its car."""
+    return conn.execute("SELECT d.car_id, d.car_name, p.* FROM garagebooks.declaration d "
+                        "JOIN garagebooks.declaration_part p ON p.declaration_id = d.id WHERE d.status = 'sent' "
+                        "ORDER BY p.closing_date DESC, p.id DESC").fetchall()
+
+
+def per_km_payments(conn):
+    """The provider's per-kilometre charging payments, from the synced history."""
+    return conn.execute("SELECT car_id, occurred_on, amount FROM garagebooks.provider_transaction "
+                        "WHERE kind = 'per_km_charging' ORDER BY occurred_on").fetchall()
+
+
+def add_declaration(conn, values, parts):
+    """A prepared declaration with its PDFs -> its id. The unique index refuses a second unfinished one."""
+    columns = ", ".join(values)
+    row = conn.execute(f"INSERT INTO garagebooks.declaration ({columns}) VALUES "
+                       f"({', '.join(f'%({c})s' for c in values)}) RETURNING id", values).fetchone()
+    for seq, part in enumerate(parts):
+        part = {**part, "declaration_id": row["id"], "seq": seq}
+        conn.execute(f"INSERT INTO garagebooks.declaration_part ({', '.join(part)}) VALUES "
+                     f"({', '.join(f'%({c})s' for c in part)})", part)
+    return row["id"]
+
+
+def move_declaration(conn, declaration_id, to, from_states, error=None, **fields):
+    """Change a declaration's state, only from one of `from_states` -> whether it was in one."""
+    extra = "".join(f", {name} = %({name})s" for name in fields)
+    sent = ", sent_at = now()" if to == "sent" else ""
+    return conn.execute(
+        f"UPDATE garagebooks.declaration SET status = %(to)s, error = %(error)s, updated_at = now(){sent}{extra} "
+        "WHERE id = %(id)s AND status = ANY(%(from)s)",
+        {"to": to, "error": error, "id": declaration_id, "from": list(from_states), **fields}).rowcount == 1
+
+
+def declaration_parts(conn, declaration_id):
+    return conn.execute("SELECT * FROM garagebooks.declaration_part WHERE declaration_id = %s ORDER BY seq",
+                        (declaration_id,)).fetchall()
+
+
+def declaration_part(conn, part_id):
+    return conn.execute("SELECT filename, pdf FROM garagebooks.declaration_part WHERE id = %s", (part_id,)).fetchone()
+
+
+def note_upload(conn, part_id, url=None):
+    """An upload of this part is about to be tried (url None), or gave this address."""
+    conn.execute("UPDATE garagebooks.declaration_part SET upload_tried = true, uploaded_url = %s WHERE id = %s",
+                 (url, part_id))
+
+
+def recent_declarations(conn, limit=50):
+    """Newest first, each with its parts (without their PDFs)."""
+    rows = conn.execute("SELECT * FROM garagebooks.declaration ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
+    parts = conn.execute(
+        "SELECT id, declaration_id, opening_date, opening_odometer, closing_date, closing_odometer, filename, "
+        "uploaded_url FROM garagebooks.declaration_part WHERE declaration_id = ANY(%s) ORDER BY seq",
+        ([r["id"] for r in rows],)).fetchall()
+    return [{**r, "parts": [p for p in parts if p["declaration_id"] == r["id"]]} for r in rows]
+
+
+def declaration_news(conn):
+    """What a notice is made from: declarations of the last 14 days that were sent or that have a problem."""
+    return conn.execute(
+        "SELECT d.*, (SELECT string_agg(p.filename, ', ' ORDER BY p.seq) FROM garagebooks.declaration_part p "
+        " WHERE p.declaration_id = d.id) AS files FROM garagebooks.declaration d "
+        "WHERE d.updated_at > now() - interval '14 days' "
+        "AND (d.status = 'sent' OR (d.status IN ('failed', 'sending') AND d.error IS NOT NULL)) ORDER BY d.id").fetchall()

@@ -132,7 +132,7 @@
       <td class="num">{{ amount(line.spent, line.reason) }}</td>
       <td class="num">{{ line.budget|money if line.budget is not none else '—' }}</td>
     </tr>
-    {% if line.key == 'fuel_charging' and report.teslamate_charging %}
+    {% if line.key == 'fuel_charging' and report.teslamate_charging and report.paid_yourself is none %}
     <tr id="teslamate-charging"><td><small>including TeslaMate's charging</small></td>
       <td class="num"><small>{{ amount(report.teslamate_charging.value) }}</small></td><td></td></tr>
     {% endif %}
@@ -140,8 +140,10 @@
     <tr><td colspan="3" class="empty">No running costs in this FBT year.</td></tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr id="pool-total"><th>Total running costs</th><td class="num"><strong>{{ amount(report.pool_total) }}</strong></td>
-      <td class="num">{{ report.budget_total|money if report.budget_total is not none else '—' }}</td></tr></tfoot>
+    <tfoot><tr id="pool-total"><th>{{ 'Total from the package' if report.per_km else 'Total running costs' }}</th><td class="num"><strong>{{ amount(report.pool_total) }}</strong></td>
+      <td class="num">{{ report.budget_total|money if report.budget_total is not none else '—' }}</td></tr>
+      {% if report.per_km %}<tr id="paid-yourself"><td>Fuel or charging you paid yourself <small>(claimed per kilometre instead, so not from the package)</small></td>
+        <td class="num">{{ amount(report.paid_yourself, "TeslaMate's charging isn't known") }}</td><td></td></tr>{% endif %}</tfoot>
   </table></div>
   <p><small>Expenses are placed in the FBT year of their date. The yearly budget in force is shown for reference, pro-rated by the days the
     car was held; it is not a balance, and what each pool has paid out is not tracked here. A category that is in no pool is listed on its own line.

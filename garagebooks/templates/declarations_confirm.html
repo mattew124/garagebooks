@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Send declaration{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<h1>Send this declaration?</h1>
+{% if resume %}<p class="notice">A declaration made {{ resume.created_at|when }} has not been sent. This sends that one, as it was made.</p>{% endif %}
+<ul>
+  {% for p in parts %}
+  <li>{{ p.opening_date|day }} ({{ p.opening_odometer|km }}) to {{ p.closing_date|day }} ({{ p.closing_odometer|km }})</li>
+  {% endfor %}
+</ul>
+<p>{% if row.email_on %}Emailed to <strong>{{ row.recipient or 'nobody: no address is set' }}</strong>.{% else %}Email is off: it is not emailed.{% endif %}
+  {% if row.folder_path %}A copy goes to <code>{{ row.folder_path }}</code>.{% endif %}</p>
+<form method="post" action="{{ url_for('declarations_send') }}" class="row">
+  <input type="hidden" name="confirm" value="{{ token }}">
+  <button type="submit" class="button">{{ 'Send' if row.email_on else 'File it' }}</button>
+  <a href="{{ url_for('claims_page', _anchor='declarations') }}">Cancel</a>
+</form>
+{% endblock %}

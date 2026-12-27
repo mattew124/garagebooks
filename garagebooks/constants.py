@@ -51,6 +51,12 @@ MESSAGES = {
     "lease_document_kept": "Kept the file with the lease. It stays where it is, with its own name.",
     "service_deleted": "Service item removed. Expenses that had it keep their other items.",
     "settings": "Settings saved.",
+    "declaration_template": "Form uploaded. Choose what fills each field, then save.",
+    "declaration_folder": "Folder saved.",
+    "declaration_marked": "Marked as sent.",
+    "declaration_discarded": "Declaration discarded.",
+    "send_connected": "Sending account connected.",
+    "send_disconnected": "Sending account disconnected.",
     "folders": "Folders saved.",
     "connected": "OneDrive connected.",
     "credentials": "App registration saved. Now connect OneDrive or the mailbox.",
@@ -67,6 +73,7 @@ MESSAGES = {
     "claims_sync_running": "A sync is already running.",
     "claims_signin": "Sign in to the provider first, then sync again.",
     "claims_schedule_saved": "Automatic sync saved.",
+    "claims_code_saved": "Sign-in code settings saved.",
     "claims_none": "No claims are waiting on the provider: nothing to refresh.",
 }
 

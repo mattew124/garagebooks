@@ -157,6 +157,16 @@ tax saved      = reimbursement × rate        (each day at its income year's rat
 after-tax cost of the year = after-tax running costs (and TeslaMate's charging, paid personally) − tax saved
 ```
 
+Ticking it also means **that car's home charging is claimed by the kilometre**, for the dates of the lease:
+
+- A charging or fuel expense dated within it can't be claimed (no Claim link or notice; a claim already recorded
+  stays), and counts as **paid personally**, not packaged: no GST credit and no tax saved on the invoice. One already
+  claimed or matched to a provider payment, or given *Paid from* by you, stays as it is.
+- The reimbursement comes out of the package's fuel and charging budget, so that is what the pool has spent on the FBT
+  year report; what you paid yourself for charging is shown apart. The tax saved is the only benefit: there is no GST
+  credit on it.
+- The dashboard takes the tax saved off the after-tax running costs, and adds it to the yearly savings.
+
 The reimbursement and the tax saved are each rounded to the cent. The odometer is TeslaMate's, or the latest
 odometer reading entered by hand or on an expense, as everywhere else in GarageBooks. When either reading isn't
 known, the reimbursement is shown as *not known* and the year's after-tax total says *unavailable*: a missing

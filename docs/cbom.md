@@ -12,6 +12,8 @@ ciphers a browser gets) depends on how it is published; scan that endpoint with 
 
 * **Stored secrets**: AES-256-GCM, with a key derived from `GARAGEBOOKS_ENCRYPTION_KEY` using HKDF-SHA-384. An older
   Fernet format (AES-128-CBC with HMAC-SHA-256) is read only, and rewritten as AES-256-GCM on start.
+* **Odometer declarations**: the PDF is signed with SHA-384 and a self-signed ECDSA P-384 certificate the app makes,
+  its private key kept as a stored secret.
 * **Claims connector tokens**: ES384 (ECDSA P-384 with SHA-384) signed JWTs; Ed25519 keys are still accepted
   while a connector is being moved.
 * **Random numbers and comparisons**: the operating system's CSPRNG, and constant-time comparison for tokens.

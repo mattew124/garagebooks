@@ -1,10 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Claims{% endblock %}
 {% block content %}
+{% if notice %}<p class="notice bad" role="alert">{{ notice }}</p>{% endif %}
+{% if said %}<p class="notice" role="status">{{ said }}</p>{% endif %}
+{% if connector %}
 <script src="{{ url_for('static', filename='claims.js') }}" defer></script>
 <div class="page-head">
   <h1>Claims</h1>
   <div class="row">
+    <a href="{{ url_for('settings_claims') }}">Claim settings</a>
     <form method="post" action="{{ url_for('claims_sync') }}" data-claim-wait>
       <button type="submit" class="secondary"{% if sync.running %} disabled{% endif %} title="Fetch the payments the provider has made since the last sync, so each can be matched to an expense. Quick.">Sync provider history</button>
     </form>
@@ -34,7 +38,7 @@
   {% elif status.state == 'signed_out' %}<strong>{{ status.provider or 'The provider' }}</strong>: Not signed in{% if status.refused %}: the provider no longer accepts the saved sign-in{% endif %}.
   {% else %}The claims connector can't be reached: {{ status.message }}{% endif %}
   {% if synced %}<small>History last synced {{ synced|when }}.</small>{% else %}<small>History not synced yet.</small>{% endif %}
-  <small><a href="#schedule">Automatic sync</a></small>
+  <small><a href="{{ url_for('settings_claims', _anchor='schedule') }}">Automatic sync</a></small>
 </p>
 {% if signin %}{% set retry_url = url_for('claims_page') %}{% include "_claim_signin.html" %}{% endif %}
 
@@ -48,23 +52,8 @@
   {% endfor %}
 </p>
 {% include "_history_list.html" %}
-
-<section class="card stack" id="schedule">
-  <h2 class="card-title">Automatic sync</h2>
-  <p><small>The provider is signed in to only when there is something to ask it. With the code set to <strong>Email</strong>
-    on the sign-in card and your mailbox connected, that happens by itself; each sign-in sends you an email.</small></p>
-  <form method="post" action="{{ url_for('claims_schedule_save') }}" class="stack">
-    <div class="row">
-      <label class="check"><input type="checkbox" name="sync_on" value="1"{% if plan.sync_on %} checked{% endif %}> Sync payments and deductions</label>
-      <label>every <input type="number" name="sync_days" min="1" max="90" required value="{{ plan.sync_days }}"> days</label>
-      <label>next on <input type="date" name="sync_next" value="{{ plan.sync_next or '' }}"></label>
-    </div>
-    <div class="row">
-      <label class="check"><input type="checkbox" name="status_on" value="1"{% if plan.status_on %} checked{% endif %}> Check claim statuses until finalised</label>
-      <label>every <input type="number" name="status_days" min="1" max="30" required value="{{ plan.status_days }}"> days</label>
-    </div>
-    <label class="check"><input type="checkbox" name="signin_on_new" value="1"{% if plan.signin_on_new %} checked{% endif %}> Sign in when I start a new expense, so it can be claimed straight away</label>
-    <div><button type="submit">Save</button></div>
-  </form>
-</section>
+{% else %}
+<div class="page-head"><h1>Claims</h1><a href="{{ url_for('settings_claims') }}">Claim settings</a></div>
+{% endif %}
+{% include "_claims_declarations.html" %}
 {% endblock %}

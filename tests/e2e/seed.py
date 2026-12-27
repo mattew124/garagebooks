@@ -53,6 +53,9 @@ FIRST_EXPENSE_NOTE = "Delivery"      # a note the workflow tests look for
 def clear(conn):
     """Back to the state the `admin` fixture starts every test from: the first car only, nothing entered."""
     conn.execute("TRUNCATE garagebooks.expense, garagebooks.odometer_reading, garagebooks.reminder RESTART IDENTITY CASCADE")
+    conn.execute("TRUNCATE garagebooks.declaration, garagebooks.declaration_part RESTART IDENTITY CASCADE")
+    conn.execute("DELETE FROM garagebooks.declaration_setting")
+    conn.execute("INSERT INTO garagebooks.declaration_setting (id) VALUES (true)")
     conn.execute("DELETE FROM garagebooks.car WHERE id <> 1")
 
 

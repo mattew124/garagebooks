@@ -53,6 +53,7 @@
     <div><dt>Paid</dt><dd>{{ frequencies[l.pay_frequency] }}</dd></div>
     <div><dt>Pre-tax</dt><dd>{{ l.pretax_payment|money }}</dd></div>
     <div><dt>Post-tax</dt><dd>{{ l.posttax_payment|money }}</dd></div>
+    <div><dt>GST on the post-tax payment</dt><dd class="derived">{{ f.posttax_gst|money }} <small>(one eleventh of it, taken from pre-tax salary)</small></dd></div>
     <div><dt>Provider's admin fee</dt><dd>{{ l.admin_fee|money }} <small>(one fee for the package, shared by the leases active on a pay)</small></dd></div>
     <div><dt>Total per pay</dt><dd class="derived">{{ f.total_per_pay|money }}</dd></div>
     <div><dt>Pays per year</dt><dd class="derived">{{ f.pays_per_year }}</dd></div>
@@ -68,6 +69,9 @@
     {% if f.fbt_required_per_pay is not none %}<div id="fbt-required-{{ l.id }}"><dt>Post-tax payment that cancels FBT</dt><dd class="derived">{{ f.fbt_required_per_pay|money }} a pay
       <small>({{ f.fbt_required_year|money }} a year){% if not l.ev_exempt %}: this lease pays {{ l.posttax_payment|money }} a pay,
       {% if f.fbt_required_difference == 0 %}exactly that{% elif f.fbt_required_difference > 0 %}{{ f.fbt_required_difference|money }} more{% else %}{{ (f.fbt_required_difference|abs)|money }} less{% endif %}{% endif %}</small></dd></div>
+    <div id="fbt-gst-{{ l.id }}"><dt>GST on that payment</dt><dd class="derived">{{ f.fbt_required_gst_per_pay|money }} a pay
+      <small>({{ f.fbt_required_gst_year|money }} a year), taken from pre-tax salary on top of it{% if not l.ev_exempt %}; on this lease's post-tax payment it is
+      {{ f.posttax_gst|money }} a pay{% endif %}</small></dd></div>
     {% else %}<div id="fbt-required-{{ l.id }}"><dt>Post-tax payment that cancels FBT</dt><dd>—
       <small>(not worked out: {{ 'the operating cost method is used' if l.fbt_method != 'statutory' else 'no FBT base value is entered' }})</small></dd></div>{% endif %}
     {% if l.charging_reimbursed %}<div><dt>Home charging reimbursed</dt><dd>Yes, at the ATO's cents-per-km rate</dd></div>{% endif %}
@@ -85,7 +89,7 @@
     <div><dt>Total of budgets</dt><dd class="derived">{{ f.budget_total|money }}</dd></div>
   </dl>
   {% else %}<p class="empty">No budgets entered.</p>{% endif %}
-  {% if l.later_budgets %}<p><small>Later budget changes: {{ l.later_budgets|length }}.</small></p>{% endif %}
+  {% if l.budgets_changed %}<p><small>As they stand today, changed {{ l.budgets_changed.day }} {{ l.budgets_changed.strftime('%b %Y') }}.</small></p>{% endif %}
   {% endif %}
 
   <h3>Registration</h3>

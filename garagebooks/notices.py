@@ -51,6 +51,8 @@ KINDS = {
     "map_downloaded": ("Map downloaded", "A map download on the Reminders page finishes."),
     "new_invoice": ("New invoice found", "The scheduled scan finds a new invoice in a car's mailbox or OneDrive folder: "
                     "what was read from it, Accept to import it as it is, and Open to check it first."),
+    "declarations": ("Odometer declarations", "A declaration is sent, can't be made or sent, may or may not have been "
+                     "delivered, or its sending sign-in stops working."),
     "claimable": ("Expense ready to claim", "A new expense can be claimed from the salary packaging provider and its "
                   "history shows no claim for it yet. Only with a claims connector. Nothing is sent: Review claim opens "
                   "the page where you submit it."),
@@ -249,7 +251,7 @@ def claimable_notices(conn, tz):
     if looked is None:
         return []
     rows = [r for r in db.recent_unclaimed(conn, CLAIMABLE_DAYS) if r["created_at"] < looked]
-    ready = claims.ready_ids(rows, db.lease_spans(conn), tz)
+    ready = claims.ready_ids(rows, db.lease_spans(conn), db.per_km_spans(conn), tz)
     found = []
     for r in reversed([r for r in rows if r["id"] in ready]):
         what = " ".join(x for x in (r["vendor"], _money(r["amount"])) if x)
@@ -258,6 +260,37 @@ def claimable_notices(conn, tz):
         found.append(Notice(f"claimable:{r['id']}", f"Ready to claim: {what} ({car})",
                             f"{r['category']}, {_day(r['occurred_at'].astimezone(tz).date())}. The provider's history doesn't "
                             "show a claim for it. Review claim opens it; nothing is sent until you press Submit.", "info", page))
+    return found
+
+
+DECLARATIONS = ("Open declarations", "/claims")
+
+
+def declaration_notices(conn, tz_now):
+    """Each declaration sent or in trouble (once each), why the next one can't be made, and the sending sign-in lost."""
+    found = []
+    for d in db.declaration_news(conn):
+        if d["status"] == "sent":
+            done = "sent" if d["email_on"] else "filed"
+            found.append(Notice(f"declaration:{d['id']}:sent", f"Odometer declaration {done} ({d['car_name']})",
+                                f"{d['files']}: {d['total_km']:,} km, odometer now {d['closing_odometer']:,} km.",
+                                "info", DECLARATIONS))
+        else:
+            unknown = d["status"] == "sending"
+            found.append(Notice(f"declaration:{d['id']}:{d['status']}",
+                                "Odometer declaration may not have been delivered" if unknown
+                                else "Odometer declaration not sent",
+                                f"{d['car_name']}: {d['error']}", "error", DECLARATIONS))
+    row = db.declaration_settings(conn)
+    if row and row["enabled"] and row["problem"]:
+        found.append(Notice(f"declaration_problem:{row['problem_at']:%Y%m%dT%H%M%S}",
+                            "Odometer declaration can't be made", row["problem"], "error", DECLARATIONS))
+    account = db.onedrive_account(conn)
+    lost = account and account["send_signin_lost_at"]
+    if lost and row and row["enabled"] and row["send_from"] == "other":   # the mailbox's is told as its own
+        found.append(Notice(f"send_signin:{lost.astimezone(tz_now.tzinfo).date()}", "Sending sign-in lost",
+                            "Microsoft no longer accepts the sign-in that emails odometer declarations. Connect the "
+                            "sending account again.", "error", DECLARATIONS))
     return found
 
 
@@ -303,6 +336,8 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None, claiming=
             wanted += invoice_notices(conn, heard=fmt == "ntfy" and db.get_notify_accept(conn))
         elif "mail_waiting" not in off:      # each new invoice is told itself while that is on
             wanted += mail_notices(conn)
+    if "declarations" not in off:
+        wanted += declaration_notices(conn, now)
     if claiming and "claimable" not in off:
         wanted += claimable_notices(conn, now.tzinfo)
     if db.get_notify_teslamate(conn):

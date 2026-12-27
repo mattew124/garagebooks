@@ -19,6 +19,8 @@ GarageBooks can push a notice to your phone when something needs you. You give i
 | **Expense ready to claim** | Only with a [claims connector](claims-connector.md). A new expense you can claim from the provider, once the provider's history has been looked at since you saved it and shows no claim for it. The `claims_watch` job does the looking, so the notice can follow a few minutes after you save. The button opens the Claim page; nothing is sent until you press **Submit claim**. | No: once for each expense, and only for one saved in the last 30 days. |
 | **Mailbox sign-in lost** | When Microsoft no longer accepts the saved mailbox sign-in. | Once each time it is lost. |
 | **TeslaMate is newer than tested** | Only if you tick it under Settings → Notifications (off by default). When the TeslaMate database moves past the release GarageBooks was tested with, so its figures are [held back](reference.md#teslamate-version). | Once for each new TeslaMate migration. |
+| **Odometer declaration sent** | When an [odometer declaration](odometer-declarations.md) has been emailed (or filed, with email off): the file names, the kilometres and the closing odometer. | No: once for each. |
+| **Odometer declaration in trouble** | When one can't be made or sent, or may not have been delivered, and when the sending sign-in stops working. | No: once for each. |
 | **Map downloaded** | When a [map download](reminders.md#copying-to-an-sd-card-on-the-server) finishes. With the app's address set in Settings, the notice opens the Reminders page (ntfy shows a **Copy to SD card** button; other services add the link to the message). | Once for each download. |
 
 Each notice names the car, the reminder and what it is due on. A reminder with an odometer reading that
@@ -135,6 +137,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
+| Odometer declarations | The Claims page |
 | New invoice | **Accept**: imports it, then the expense list (or [opens nothing](#accept-without-opening-the-browser)); **Open** (and the tap): that car's import page, for that invoice alone |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |
@@ -188,9 +191,9 @@ Each notice has a priority and emoji tag by how urgent it is:
 
 | Level | ntfy priority | Tag | Notices |
 |---|---|---|---|
-| Information | `min` | ✅ `white_check_mark` | New invoice, emails waiting to import |
+| Information | `min` | ✅ `white_check_mark` | New invoice, emails waiting to import, a declaration sent |
 | Warning | `default` | ⚠️ `warning` | Due soon, client secret expiring, TeslaMate newer than tested |
-| Error | `high` | 🚨 `rotating_light` | Overdue, client secret expired, a sign-in lost |
+| Error | `high` | 🚨 `rotating_light` | Overdue, client secret expired, a sign-in lost, a declaration in trouble |
 
 A scheduled notice that finds the server unreachable or failing is tried three times, two seconds apart,
 and again on the next pass. A title with characters outside plain ASCII (a car called "Zoë's") is encoded

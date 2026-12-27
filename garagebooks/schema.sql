@@ -2185,3 +2185,239 @@ CREATE TABLE IF NOT EXISTS garagebooks.claims_schedule (
     balance         numeric(12, 2),
     balance_at      timestamptz
 );
+
+-- ---- odometer declarations (declarations.py): a signed PDF form, filed and emailed every so often ------------
+
+-- The sign-in that sends the mail: a third one on the Microsoft app registration, with its own account and token.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_refresh_token text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_account text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_signin_lost_at timestamptz;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_signin_checked_at timestamptz;
+-- What the mailbox's sign-in was granted: it may send only once it was connected with Mail.Send.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_scope text;
+
+-- The one row of settings. signing_key is encrypted (secretbox.py).
+CREATE TABLE IF NOT EXISTS garagebooks.declaration_setting (
+    id                   boolean PRIMARY KEY DEFAULT true CHECK (id),
+    enabled              boolean NOT NULL DEFAULT false,
+    car_id               smallint REFERENCES garagebooks.car (id) ON DELETE SET NULL,
+    every_days           integer NOT NULL DEFAULT 14 CHECK (every_days BETWEEN 1 AND 366),
+    send_after           time NOT NULL DEFAULT '09:00',
+    email_on             boolean NOT NULL DEFAULT true,
+    recipient            text,
+    subject              text NOT NULL DEFAULT 'Odometer declaration',
+    body                 text NOT NULL DEFAULT 'Please find my odometer declaration attached.',
+    template             bytea,
+    template_name        text,
+    template_at          timestamptz,
+    fields               jsonb NOT NULL DEFAULT '{}',     -- {field name: {"source": ..., "text": ...}}
+    signature_field      text,
+    date_format          text NOT NULL DEFAULT '%d/%m/%y',
+    send_from            text CHECK (send_from IN ('mailbox', 'other')),  -- NULL: never chosen (the mailbox)
+    form_url             text,                             -- where the connector fetches the blank form from
+    mapped_fields        jsonb,                            -- the form's fields when the mapping was last saved
+    profile              jsonb,                            -- the connector's last GET /v1/profile answer
+    profile_at           timestamptz,
+    sign_on              boolean NOT NULL DEFAULT true,
+    signer_name          text,
+    stamp_text           text NOT NULL DEFAULT E'Signed by {signer}\n{time}',
+    signing_cert         text,
+    signing_key          text,
+    folder_id            text,
+    folder_path          text,
+    name_format          text,
+    year_end_name_format text,
+    split_on             boolean NOT NULL DEFAULT true,
+    split_day            integer NOT NULL DEFAULT 31 CHECK (split_day BETWEEN 1 AND 31),
+    split_month          integer NOT NULL DEFAULT 3 CHECK (split_month BETWEEN 1 AND 12),
+    previous_date        date,
+    previous_odometer    integer CHECK (previous_odometer >= 0),
+    problem              text,                            -- why the scheduled job couldn't go ahead, until it can
+    problem_at           timestamptz
+);
+INSERT INTO garagebooks.declaration_setting (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+
+-- One row for each email (or filing). prepared -> uploaded -> sending -> sent; failed = known not to have left, tried
+-- again; sending and never finished = unknown whether it was delivered, so never tried again by itself.
+CREATE TABLE IF NOT EXISTS garagebooks.declaration (
+    id               bigserial PRIMARY KEY,
+    car_id           smallint REFERENCES garagebooks.car (id) ON DELETE SET NULL,
+    car_name         text NOT NULL,
+    status           text NOT NULL DEFAULT 'prepared'
+                     CHECK (status IN ('prepared', 'uploaded', 'sending', 'sent', 'failed', 'discarded')),
+    closing_date     date NOT NULL,
+    closing_odometer integer NOT NULL,
+    total_km         integer NOT NULL,
+    email_on         boolean NOT NULL,
+    recipient        text,
+    subject          text,
+    error            text,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    sent_at          timestamptz
+);
+-- Only one declaration may be unfinished at a time, whichever process asks.
+CREATE UNIQUE INDEX IF NOT EXISTS declaration_one_open_idx ON garagebooks.declaration ((true))
+    WHERE status IN ('prepared', 'uploaded', 'sending', 'failed');
+
+-- The PDFs of a declaration: one, or one for each side of a tax-year split date.
+CREATE TABLE IF NOT EXISTS garagebooks.declaration_part (
+    id               bigserial PRIMARY KEY,
+    declaration_id   bigint NOT NULL REFERENCES garagebooks.declaration (id) ON DELETE CASCADE,
+    seq              integer NOT NULL,
+    opening_date     date NOT NULL,
+    opening_odometer integer NOT NULL,
+    closing_date     date NOT NULL,
+    closing_odometer integer NOT NULL,
+    year_end         boolean NOT NULL,
+    filename         text NOT NULL,
+    pdf              bytea NOT NULL,
+    upload_tried     boolean NOT NULL DEFAULT false,
+    uploaded_url     text,
+    UNIQUE (declaration_id, seq)
+);
+
+-- ---- claiming by the kilometre (lease.charging_reimbursed, electric cars) ----------------------------------------
+-- Fuel and charging expenses dated in such a lease can't be claimed, so they are paid personally; the provider pays a
+-- rate for each kilometre from the package instead, and the tax saved on that is what the owner gains. No GST.
+
+-- Is this expense one of those? One already claimed, or that the provider's history holds, was paid by the package.
+CREATE OR REPLACE FUNCTION garagebooks.per_km_personal(p_expense bigint, tz text) RETURNS boolean
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT EXISTS (
+        SELECT 1 FROM garagebooks.expense e
+        JOIN garagebooks.category k ON k.id = e.category_id AND k.budget_pool = 'fuel_charging'
+        JOIN garagebooks.car c ON c.id = e.car_id AND c.kind = 'BEV'
+        JOIN garagebooks.lease l ON l.car_id = e.car_id AND l.charging_reimbursed
+             AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
+        WHERE e.id = p_expense
+          AND NOT EXISTS (SELECT 1 FROM garagebooks.expense_claim x WHERE x.expense_id = e.id)
+          AND NOT EXISTS (SELECT 1 FROM garagebooks.provider_claim x WHERE x.expense_id = e.id)
+          AND NOT EXISTS (SELECT 1 FROM garagebooks.provider_transaction x
+                          WHERE x.expense_id = e.id AND x.kind = 'direct_payment'))
+$fn$;
+
+CREATE OR REPLACE FUNCTION garagebooks.expense_after_tax(tz text)
+RETURNS TABLE (expense_id bigint, car_id smallint, occurred_at timestamptz, amount numeric,
+               packaged boolean, effective_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT e.id, e.car_id, e.occurred_at, e.amount, p.packaged,
+           CASE WHEN NOT p.packaged THEN e.amount
+                WHEN r.rate IS NULL THEN NULL
+                WHEN e.gst_amount IS NOT NULL THEN round((e.amount - e.gst_amount) * (100 - r.rate) / 100, 2)
+                ELSE round(e.amount * CASE WHEN k.gst_free THEN 1 ELSE 10 END * (100 - r.rate)
+                               / ((CASE WHEN k.gst_free THEN 1 ELSE 11 END) * 100), 2) END
+    FROM garagebooks.expense e
+    JOIN garagebooks.category k ON k.id = e.category_id
+    LEFT JOIN LATERAL (SELECT l.id FROM garagebooks.lease l
+                       WHERE l.car_id = e.car_id
+                         AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
+                       ORDER BY l.start_date LIMIT 1) l ON true
+    CROSS JOIN LATERAL (SELECT COALESCE(e.packaged, l.id IS NOT NULL AND k.kind <> 'purchase'
+                                                    AND NOT garagebooks.per_km_personal(e.id, tz)) AS packaged) p
+    CROSS JOIN LATERAL (SELECT garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE tz)::date) AS rate) r
+$fn$;
+
+-- The reimbursement, cut where the rate changes (1 April, the FBT year) and where the tax rate does (1 July), up to
+-- now, on the app's days (setting.app_tz). km is NULL when the odometer isn't known at either end: never 0.
+CREATE OR REPLACE FUNCTION garagebooks.home_charging_segments(tz text)
+RETURNS TABLE (car_id smallint, lease_id integer, fbt_year integer, income_year integer, km numeric, amount numeric,
+               tax_saved numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT s.car_id, s.lease_id, garagebooks.fbt_year(s.first_day), garagebooks.income_year(s.first_day), d.km,
+           round(d.km * rate.cents_per_km / 100, 2),
+           round(round(d.km * rate.cents_per_km / 100, 2)
+                 * garagebooks.marginal_rate('employee', s.first_day) / 100, 2)
+    FROM (SELECT l.car_id, l.id AS lease_id, greatest(l.start_date, p.first_day) AS first_day,
+                 least(l.end_date, p.last_day, (now() AT TIME ZONE tz)::date) AS last_day
+          FROM garagebooks.lease l
+          JOIN garagebooks.car c ON c.id = l.car_id AND c.kind = 'BEV'
+          CROSS JOIN LATERAL generate_series(extract(year FROM l.start_date)::int - 1,
+                                             extract(year FROM l.end_date)::int) y
+          CROSS JOIN LATERAL (VALUES (make_date(y, 4, 1), make_date(y, 6, 30)),
+                                     (make_date(y, 7, 1), make_date(y + 1, 3, 31))) p(first_day, last_day)
+          WHERE l.charging_reimbursed) s
+    CROSS JOIN LATERAL (SELECT garagebooks.odometer_at(s.car_id::integer, s.first_day::timestamp AT TIME ZONE tz) AS a,
+                               garagebooks.odometer_at(s.car_id::integer, least((s.last_day + 1)::timestamp
+                                                                            AT TIME ZONE tz, now())) AS b) o
+    CROSS JOIN LATERAL (SELECT CASE WHEN o.b >= o.a THEN round((o.b - o.a)::numeric, 1) END AS km) d
+    LEFT JOIN LATERAL (SELECT r.cents_per_km FROM garagebooks.ev_charging_rate r
+                       WHERE r.fbt_year <= garagebooks.fbt_year(s.first_day)
+                       ORDER BY r.fbt_year DESC LIMIT 1) rate ON true
+    WHERE s.first_day <= s.last_day
+$fn$;
+
+CREATE OR REPLACE FUNCTION garagebooks.home_charging_year(tz text)
+RETURNS TABLE (car_id smallint, lease_id integer, income_year integer, km numeric, amount numeric, tax_saved numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT s.car_id, s.lease_id, s.income_year,
+           CASE WHEN bool_or(s.km IS NULL) THEN NULL ELSE sum(s.km) END,
+           CASE WHEN bool_or(s.amount IS NULL) THEN NULL ELSE sum(s.amount) END,
+           CASE WHEN bool_or(s.tax_saved IS NULL) THEN NULL ELSE sum(s.tax_saved) END
+    FROM garagebooks.home_charging_segments(tz) s
+    GROUP BY 1, 2, 3
+$fn$;
+
+-- The income year's after-tax cost once more: running costs are less the tax saved on the reimbursement.
+CREATE OR REPLACE FUNCTION garagebooks.after_tax_by_income_year(tz text)
+RETURNS TABLE (car_id smallint, income_year integer, running_invoices numeric, running_after_tax numeric,
+               lease_payments numeric, admin_fees numeric, employee_saving numeric, depreciation numeric,
+               associate_cost numeric, lease_household numeric, household_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    WITH running AS (
+        SELECT t.car_id, garagebooks.income_year((t.occurred_at AT TIME ZONE tz)::date) AS y,
+               sum(t.amount) AS invoices,
+               CASE WHEN bool_or(t.packaged AND t.effective_cost IS NULL) THEN NULL ELSE sum(t.effective_cost) END AS after
+        FROM garagebooks.expense_after_tax(tz) t
+        JOIN garagebooks.expense e ON e.id = t.expense_id
+        JOIN garagebooks.category c ON c.id = e.category_id
+        WHERE c.kind IN ('running', 'energy')
+        GROUP BY 1, 2),
+    charging AS (
+        SELECT h.car_id, h.income_year AS y,
+               CASE WHEN bool_or(h.tax_saved IS NULL) THEN NULL ELSE sum(h.tax_saved) END AS saved
+        FROM garagebooks.home_charging_year(tz) h
+        GROUP BY 1, 2),
+    costs AS (
+        SELECT COALESCE(r.car_id, c.car_id) AS car_id, COALESCE(r.y, c.y) AS y, COALESCE(r.invoices, 0) AS invoices,
+               (CASE WHEN r.car_id IS NULL THEN 0 ELSE r.after END)
+               - (CASE WHEN c.car_id IS NULL THEN 0 ELSE c.saved END) AS after
+        FROM running r FULL JOIN charging c ON c.car_id = r.car_id AND c.y = r.y),
+    leases AS (
+        SELECT l.car_id, l.income_year AS y, sum(l.payments) AS payments, sum(l.admin_fees) AS admin,
+               CASE WHEN bool_or(l.employee_saving IS NULL) THEN NULL ELSE sum(l.employee_saving) END AS saving,
+               sum(l.depreciation) AS depreciation,
+               CASE WHEN bool_or(l.associate AND l.associate_cost IS NULL) THEN NULL ELSE sum(l.associate_cost) END AS associate,
+               CASE WHEN bool_or(l.household_cost IS NULL) THEN NULL ELSE sum(l.household_cost) END AS household
+        FROM garagebooks.lease_income_year() l
+        GROUP BY 1, 2)
+    SELECT COALESCE(r.car_id, l.car_id), COALESCE(r.y, l.y), COALESCE(r.invoices, 0),
+           CASE WHEN r.car_id IS NULL THEN 0 ELSE r.after END,
+           COALESCE(l.payments, 0), COALESCE(l.admin, 0), CASE WHEN l.car_id IS NULL THEN 0 ELSE l.saving END,
+           l.depreciation, l.associate, CASE WHEN l.car_id IS NULL THEN 0 ELSE l.household END,
+           (CASE WHEN r.car_id IS NULL THEN 0 ELSE r.after END) + (CASE WHEN l.car_id IS NULL THEN 0 ELSE l.household END)
+    FROM costs r FULL JOIN leases l ON l.car_id = r.car_id AND l.y = r.y
+$fn$;
+
+CREATE OR REPLACE FUNCTION garagebooks.package_cost_year()
+RETURNS TABLE (lease_id integer, car_id smallint, income_year integer, pretax_payments numeric, contribution numeric,
+               provider_fee numeric, contribution_gst numeric, setup_fee numeric, associate_cost numeric,
+               payments_received numeric, tax_saved numeric, household_cost numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT y.lease_id, y.car_id, y.income_year,
+           y.payments - y.contribution, y.contribution, y.admin_fees, y.contribution_gst, y.setup_fee,
+           CASE WHEN y.associate THEN y.associate_cost ELSE 0 END,
+           CASE WHEN y.associate THEN y.payments ELSE 0 END,
+           y.employee_saving + y.setup_fee_saving + CASE WHEN h.lease_id IS NULL THEN 0 ELSE h.tax_saved END,
+           y.household_cost - CASE WHEN h.lease_id IS NULL THEN 0 ELSE h.tax_saved END
+    FROM garagebooks.lease_income_year() y
+    LEFT JOIN garagebooks.home_charging_year(COALESCE((SELECT s.app_tz FROM garagebooks.setting s WHERE s.id = 1),
+                                                      current_setting('TimeZone'))) h
+           ON h.lease_id = y.lease_id AND h.income_year = y.income_year
+$fn$;

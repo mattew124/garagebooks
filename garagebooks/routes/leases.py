@@ -44,8 +44,8 @@ def lease_doc_link(ctx, row, doc):
 def lease_view(conn, row, today):
     """A lease with its budgets and the read-only figures worked out from them."""
     budgets = db.lease_budgets(conn, row["id"])
-    return {**row, "budgets": {b["pool"]: b["yearly_amount"] for b in lease.initial_budgets(row, budgets)},
-            "later_budgets": [b for b in budgets if b["effective_from"] != row["start_date"]],
+    changes = [b["effective_from"] for b in budgets if row["start_date"] < b["effective_from"] <= today]
+    return {**row, "budgets": lease.budgets_in_force(row, budgets, today), "budgets_changed": max(changes, default=None),
             "figures": lease.derived(row, budgets, today)}
 
 

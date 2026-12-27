@@ -340,6 +340,23 @@ all optional). 200:
 - The post-tax contribution is set by the car's value (the employee contribution method: the FBT taxable value), not by
   these rows: they record what was taken each pay. A connector that doesn't offer the call answers 404.
 
+### `POST /v1/budgets` (optional)
+
+The yearly budget of each running-cost pool, for each car, as the provider holds it now. Each claims sync asks for
+it when **Track lease budgets** is on. It only reads at the provider. Body `{cars}` (as `/v1/transactions`). 200:
+
+```json
+{"ok": true, "provider": "Example Salary Packaging",
+ "budgets": [
+  {"car_id": 1, "pool": "insurance", "yearly_amount": 1200.00,
+   "fbt_year_start": "2026-04-01", "fbt_year_end": "2027-03-31"}
+ ]}
+```
+
+`pool` is `fuel_charging`, `insurance`, `registration`, `maintenance`, `tyres` or `other`. `fbt_year_start` says which
+budget year the figure is for. A car the connector can't match has no rows. A connector that doesn't offer the call
+answers 404, and budgets stay as entered.
+
 ### `GET /v1/balance` (optional)
 
 What the provider says can be reimbursed now, shown at the top of the Claims page:
@@ -352,13 +369,44 @@ It must ask the provider, not answer from a cache: GarageBooks also uses it to c
 lapsed session answers 409 with `"needs": "signin"`. A connector that doesn't offer the call answers 404: no balance
 is shown, and `/v1/transactions` from today is the check of the session instead.
 
+### `GET /v1/profile` (optional)
+
+What the provider holds about you that its forms ask for, to fill [odometer declarations](odometer-declarations.md):
+
+```json
+{"ok": true, "provider": "Example Salary Packaging",
+ "values": [{"key": "member_no", "label": "Member number", "value": "AB12345"}]}
+```
+
+The keys and labels are whatever the connector says: each value can be chosen for a form field, by its label. The last
+answer is kept. A lapsed session answers 409 with `"needs": "signin"`; a connector that doesn't offer the call answers
+404.
+
+### `POST /v1/form` (optional)
+
+The provider's blank form at an address the owner gave, fetched with the connector's sign-in where it needs one:
+
+```json
+{"url": "https://provider.example/forms/declaration.pdf"}
+```
+
+```json
+{"ok": true, "name": "declaration.pdf", "data_base64": "JVBERi0…", "sha256": "…",
+ "fetched_at": "2026-05-20T10:00:00+10:00", "cached": false}
+```
+
+`sha256` is of the PDF's bytes, in hex; `cached` says the connector answered from a copy it keeps. 400 for an address
+it won't fetch, 404 for none there (or no such call), 409 with `"needs": "signin"`. GarageBooks checks the hash and
+size, and uses its stored copy whenever no good form comes back. The connector should fetch only from the provider's
+own addresses.
+
 ### Automatic sync
 
-Set at the foot of the Claims page (the [Scheduled jobs](scheduled-jobs.md) page links there):
+Set under **Settings → Claims** (the [Scheduled jobs](scheduled-jobs.md) page links there):
 
 | Setting | Default | What happens |
 | --- | --- | --- |
-| Sync payments and deductions | every 14 days | Fetches the provider's history and salary deductions, then the balance. Set **next on** to your pay day to keep to it. |
+| Sync payments and deductions | every 14 days | Fetches the provider's history, salary deductions and lease budgets, then the balance. Set **next on** to your pay day to keep to it. |
 | Check claim statuses | every day | Only while a claim isn't finalised (not paid, rejected or cancelled). |
 | Sign in when I start a new expense | on | Checks the session as the Add page opens, and signs in if it has lapsed, so the expense can be claimed once saved. |
 

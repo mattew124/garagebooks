@@ -1,5 +1,6 @@
 """How the sign-ins and keys the app saves are encrypted (OneDrive, the mailbox, Tesla, the AI key, the ntfy token,
-the claims session).
+the claims session,
+the key that signs odometer declarations).
 
 AES-256-GCM, the authenticated mode: a changed or swapped value fails to open instead of decrypting to something
 else (XTS, the disk-sector mode, has no authentication and suits whole volumes, not saved values). The AES key is
@@ -30,9 +31,11 @@ LEGACY_PREFIX = b"gAAA"                   # every Fernet token starts so
 
 # Where the app saves encrypted values, so `upgrade_stored_secrets` can find them: table -> columns.
 SECRET_COLUMNS = {
-    "onedrive_account": ("client_secret", "refresh_token", "auth_state", "mail_refresh_token"),
+    "onedrive_account": ("client_secret", "refresh_token", "auth_state", "mail_refresh_token",
+                         "send_refresh_token"),
     "tesla_account": ("client_secret", "refresh_token", "auth_state"),
     "setting": ("llm_api_key", "notify_token"),
+    "declaration_setting": ("signing_key",),
 }
 
 

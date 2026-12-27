@@ -6,6 +6,7 @@ import re
 from playwright.sync_api import expect
 
 from garagebooks import mapupdates
+from tests.forms import form
 from tests.e2e.conftest import OWNER, expect_layout
 
 
@@ -280,3 +281,43 @@ def test_the_odometer_is_estimated_from_recent_readings_for_a_car_teslamate_does
     page.fill("input[name=date]", "2015-01-01")                                 # no reading within 90 days of it
     page.click("#estimate-odometer")
     expect(page.locator("#odometer-hint")).to_contain_text("Not enough readings")
+
+
+def test_set_up_an_odometer_declaration_preview_and_file_it(page, demo, live_server, admin):
+    admin.execute("DELETE FROM garagebooks.lease WHERE car_id = 1")
+    admin.execute("INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, pay_frequency,"
+                  " charging_reimbursed) VALUES (1, 'Example Finance', current_date - 365, current_date + 365, 24,"
+                  " 'weekly', true)")
+    page.goto(live_server + "/settings/claims")
+    page.set_input_files("input[name=template]",
+                         files=[{"name": "declaration.pdf", "mimeType": "application/pdf", "buffer": form()}])
+    page.click("button:has-text('Upload form')")
+    expect(page.locator("main")).to_contain_text("Form uploaded")
+    page.select_option("select[name=car_id]", label="Demo Model 3")
+    reading = admin.execute("SELECT km FROM garagebooks.odometer_reading WHERE car_id = 1 ORDER BY read_at DESC LIMIT 1").fetchone()
+    admin.execute("INSERT INTO garagebooks.odometer_reading (car_id, read_at, km) VALUES (1, now() - interval '1 minute', %s)",
+                  ((reading["km"] if reading else 0) + 90_000,))
+    page.fill("input[name=previous_date]", "2026-01-05")
+    page.fill("input[name=previous_odometer]", "100")
+    page.uncheck("input[name=email_on]")
+    page.uncheck("input[name=split_on]")
+    for field, source in (("Start date", "Opening date"), ("Start km", "Opening odometer"),
+                          ("End date", "Closing date"), ("End km", "Closing odometer")):
+        page.select_option(f'select[name="source:{field}"]', label=source)
+    page.click("button:has-text('Save declarations')")
+    expect(page.locator("main")).to_contain_text("Settings saved")
+
+    page.goto(live_server + "/claims")
+    page.click("a:has-text('Preview')")
+    expect(page.locator("main")).to_contain_text("Form.pdf")
+    expect(page.locator("main")).to_contain_text("Nothing has been saved")
+    page.goto(live_server + "/claims")
+    page.click("button:has-text('Send now')")
+    expect(page.locator("main h1")).to_have_text("Send this declaration?")
+    page.click("button:has-text('File it')")
+    row = page.locator("#history tbody tr")
+    expect(row).to_have_count(1)
+    expect(row).to_contain_text("Filed (not emailed)")
+    with page.expect_download() as download:
+        row.locator("a").first.click()
+    assert download.value.suggested_filename.endswith("Form.pdf")

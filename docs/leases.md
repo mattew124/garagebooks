@@ -68,12 +68,15 @@ the same package each get their own lease. Packaging is recorded per car.
 
 These are shown on the lease page, read-only, from what you entered:
 
-- **Total per pay**: the pre-tax part, the post-tax part and the admin fee together.
+- **GST on the post-tax payment**: one eleventh of the post-tax part. The provider takes it from pre-tax salary, on
+  top of the post-tax payment itself.
+- **Total per pay**: what leaves a pay: the pre-tax part, that GST, the post-tax part and the admin fee together.
 - **Pays per year**: 52 for weekly, 26 for fortnightly and 12 for monthly, and **yearly payments**,
   the total per pay times that.
 - **Post-tax payment that cancels FBT** (under Fringe benefits tax): the statutory formula's taxable value (the FBT
   base value times the statutory percentage) as a post-tax payment for a full year and for one pay, beside what this
-  lease pays. An eligible electric car shows nil. The operating cost method isn't worked out.
+  lease pays. An eligible electric car shows nil. The operating cost method isn't worked out. Below it is the GST
+  on that payment (one eleventh), which is taken from pre-tax salary on top of it.
 - **Total of budgets** (when budgets are on): the running-cost pools' yearly budgets added together. The lease
   payment isn't a pool: the lease sets it and it doesn't change.
 - **Residual** (not for an associate lease) as an amount and a percentage, held against the ATO's minimum for the term (65.625%,
@@ -199,6 +202,10 @@ by FBT year are listed under **Settings → Tax**, with where each came from and
 [scheduled job](scheduled-jobs.md) reads them from the ATO each week, so there is nothing to type. The distance needs the odometer, so with no
 reading it says *not known* rather than counting it as nothing.
 
+Ticking it means home charging is **claimed per kilometre**, with [odometer declarations](odometer-declarations.md):
+that car's charging expenses in the lease's dates are not offered for claiming and count as paid personally (see
+[the calculations](lease-calculations.md)).
+
 The formulas, their simplifications and a worked example are on
 [Novated lease calculations](lease-calculations.md#cost-after-tax-l5).
 
@@ -241,6 +248,12 @@ budget for each running cost. Turn on **Track lease budgets** in **Settings** to
 car's lease, a budget pool to each category, and the budgets to the FBT year report. While it is off, the
 lease pages, the Categories page and the FBT year report leave budgets out, and the FBT report lists
 running costs by category. Budgets already entered are kept, and come back when you turn it on.
+
+The provider changes budgets during a lease. With a [claims connector](claims-connector.md) that offers them, each
+claims sync brings the current lease's budgets up to date: a changed budget is added from the day it is seen, so
+earlier figures stay as they were. A pool with no budget yet takes it from the start of the provider's budget year
+(or the lease, if later). The lease page shows the budgets in force today and when they last changed. The lease's
+edit form still holds what was entered when it began. Without a connector, budgets are only what you enter.
 
 ## Categories and budget pools
 
