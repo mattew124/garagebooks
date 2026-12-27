@@ -68,12 +68,15 @@ the same package each get their own lease. Packaging is recorded per car.
 
 These are shown on the lease page, read-only, from what you entered:
 
-- **Total per pay**: the pre-tax part, the post-tax part and the admin fee together.
+- **GST on the post-tax payment**: one eleventh of the post-tax part. The provider takes it from pre-tax salary, on
+  top of the post-tax payment itself.
+- **Total per pay**: what leaves a pay: the pre-tax part, that GST, the post-tax part and the admin fee together.
 - **Pays per year**: 52 for weekly, 26 for fortnightly and 12 for monthly, and **yearly payments**,
   the total per pay times that.
 - **Post-tax payment that cancels FBT** (under Fringe benefits tax): the statutory formula's taxable value (the FBT
   base value times the statutory percentage) as a post-tax payment for a full year and for one pay, beside what this
-  lease pays. An eligible electric car shows nil. The operating cost method isn't worked out.
+  lease pays. An eligible electric car shows nil. The operating cost method isn't worked out. Below it is the GST
+  on that payment (one eleventh), which is taken from pre-tax salary on top of it.
 - **Total of budgets** (when budgets are on): the running-cost pools' yearly budgets added together. The lease
   payment isn't a pool: the lease sets it and it doesn't change.
 - **Residual** (not for an associate lease) as an amount and a percentage, held against the ATO's minimum for the term (65.625%,

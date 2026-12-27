@@ -5,7 +5,7 @@
 <h1>Expense <small>{{ e.occurred_at|day }}</small></h1>
 <section class="card stack" id="expense-facts">
   <h2 class="card-title">{{ e.vendor or e.category }} · {{ e.amount|money }}</h2>
-  <dl class="facts">
+  <dl class="facts pairs">
     <dt>Car</dt><dd>{{ e.car_name }}</dd>
     <dt>Category</dt><dd><span class="chip hue-{{ e.category_id % 10 }}">{{ e.category }}</span>{% if services %} · {{ services|join(', ') }}{% endif %}{% if e.wheels %} · {{ wheels_text(e.wheels) }}{% endif %}</dd>
     <dt>When</dt><dd>{{ e.occurred_at|when }}</dd>

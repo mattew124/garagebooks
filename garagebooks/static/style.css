@@ -604,9 +604,7 @@ small.after-tax { display: block; font-weight: 400; color: var(--muted); font-si
 /* A row or tile that opens the expense when clicked (app.js); links and buttons inside it keep their own action. */
 .expense-table tr[data-expense] { cursor: pointer; }
 .expense-table tr[data-expense]:hover td { background: var(--hover, rgba(127, 127, 127, .08)); }
-dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.25rem; margin: 0; }
-dl.facts dt { color: var(--muted); }
-dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+dl.facts.pairs { grid-template-columns: max-content 1fr; }        /* bare label and value pairs, not one box each */
 a.plain-link { color: inherit; text-decoration: none; }
 a.plain-link:hover { text-decoration: underline; }
 
