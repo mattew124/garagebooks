@@ -47,7 +47,7 @@ def create_app(connect=None, onedrive_transport=None, release_fetch=None, icon_f
     logs.configure(app.logger, os.environ.get("LOG_LEVEL"))
     ctx = Context(app=app, log=app.logger, tz=os.environ.get("APP_TZ", "UTC"),
                   # this worker's access tokens, per sign-in: {"key": the stored refresh token it came with, "token", "until"}
-                  kept={"drive": {}, "mail": {}, "tesla": {}},
+                  kept={"drive": {}, "mail": {}, "send": {}, "tesla": {}},
                   send_notice=notify_send or notify.send)
     real_start = connect is None      # not a test handing in its own database
     ctx.connect = wiring.open_database(app, connect, ctx.tz)

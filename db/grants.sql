@@ -97,3 +97,6 @@ GRANT SELECT, INSERT, UPDATE ON garagebooks.map_download TO :"app_role";
 GRANT SELECT, INSERT, UPDATE ON garagebooks.claims_schedule TO :"app_role";
 -- The claims connector's kept provider session (encrypted).
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.claims_session TO :"app_role";
+-- Odometer declarations: the settings (one row), each declaration and its PDFs.
+GRANT SELECT, INSERT, UPDATE ON garagebooks.declaration_setting TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.declaration, garagebooks.declaration_part TO :"app_role";

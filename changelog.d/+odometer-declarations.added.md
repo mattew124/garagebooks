@@ -1,0 +1,1 @@
+[Odometer declarations](https://mattew124.github.io/garagebooks/odometer-declarations/): GarageBooks fills your salary packaging provider's PDF form with the car's readings, signs it, saves a copy in OneDrive and emails it, every so many days. Set up on its own settings page; off until you turn it on. Sending uses a new Microsoft sign-in that only sends mail.

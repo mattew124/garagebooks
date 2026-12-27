@@ -83,6 +83,11 @@
         "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
       },
       {
+        "file": "garagebooks/declarations.py",
+        "module": "cryptography",
+        "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"
+      },
+      {
         "file": "garagebooks/claims_session.py",
         "module": "cryptography",
         "reason": "imports InvalidToken only, to catch a value that does not decrypt; the cipher is in secretbox.py"

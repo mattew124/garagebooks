@@ -352,6 +352,17 @@ It must ask the provider, not answer from a cache: GarageBooks also uses it to c
 lapsed session answers 409 with `"needs": "signin"`. A connector that doesn't offer the call answers 404: no balance
 is shown, and `/v1/transactions` from today is the check of the session instead.
 
+### `GET /v1/account` (optional)
+
+The provider's own id for your account, for [odometer declarations](odometer-declarations.md):
+
+```json
+{"ok": true, "provider": "Example Salary Packaging", "account_id": "AB12345"}
+```
+
+A lapsed session answers 409 with `"needs": "signin"`, and the id GarageBooks already holds is kept. A connector that
+doesn't offer the call answers 404: the id is then typed in on the settings page.
+
 ### Automatic sync
 
 Set at the foot of the Claims page (the [Scheduled jobs](scheduled-jobs.md) page links there):

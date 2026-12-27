@@ -1313,11 +1313,11 @@ def save_tesla_account(conn, **fields):
                  f"ON CONFLICT (id) DO UPDATE SET {sets}, updated_at = now()", fields)
 
 
-def note_signin_lost(conn, mail=False):
+def note_signin_lost(conn, mail=False, send=False):
     """Microsoft refused the saved sign-in (the mailbox's, with mail=True): remember when it was first
     noticed (the notifications job tells the owner once). Cleared by connecting again, new credentials,
     disconnecting or a refresh that works."""
-    p = "mail_" if mail else ""
+    p = "send_" if send else "mail_" if mail else ""
     conn.execute(f"UPDATE garagebooks.onedrive_account SET {p}signin_lost_at = COALESCE({p}signin_lost_at, now()), "
                  f"{p}signin_checked_at = now() WHERE {p}refresh_token IS NOT NULL")
 
@@ -2046,3 +2046,100 @@ def begin_sync(conn, since):
 def end_sync(conn, outcome, message=None):
     conn.execute("UPDATE garagebooks.provider_sync SET state = 'idle', finished_at = now(), outcome = %s, message = %s"
                  " WHERE id = 1", (outcome, message))
+
+
+# ---- odometer declarations (declarations.py) ----------------------------------------------------------------
+
+DECLARATION_OPEN = ("prepared", "uploaded", "sending", "failed")
+DECLARATION_LOCK = 7_265_172      # held while a declaration is being made and sent: one process at a time
+
+
+def declaration_settings(conn):
+    return conn.execute("SELECT * FROM garagebooks.declaration_setting").fetchone()
+
+
+def save_declaration_settings(conn, **fields):
+    """Save the columns named, and no others."""
+    columns = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in fields)
+    values = [Jsonb(v) if isinstance(v, dict) else v for v in fields.values()]
+    conn.execute(sql.SQL("UPDATE garagebooks.declaration_setting SET {}").format(columns), values)
+
+
+def note_declaration_problem(conn, problem):
+    """Why the job can't go ahead (None: it can). problem_at stays the time this same problem was first seen."""
+    conn.execute("UPDATE garagebooks.declaration_setting SET problem_at = CASE WHEN %(p)s::text IS NULL THEN NULL "
+                 "WHEN problem IS NOT DISTINCT FROM %(p)s THEN problem_at ELSE now() END, problem = %(p)s",
+                 {"p": problem})
+
+
+def open_declaration(conn):
+    return conn.execute("SELECT * FROM garagebooks.declaration WHERE status = ANY(%s)",
+                        (list(DECLARATION_OPEN),)).fetchone()
+
+
+def get_declaration(conn, declaration_id):
+    return conn.execute("SELECT * FROM garagebooks.declaration WHERE id = %s", (declaration_id,)).fetchone()
+
+
+def last_declared(conn, car_id):
+    """(date, odometer) the car's newest sent declaration closed at, or None."""
+    row = conn.execute("SELECT closing_date, closing_odometer FROM garagebooks.declaration "
+                       "WHERE car_id = %s AND status = 'sent' ORDER BY closing_date DESC, id DESC LIMIT 1",
+                       (car_id,)).fetchone()
+    return (row["closing_date"], row["closing_odometer"]) if row else None
+
+
+def add_declaration(conn, values, parts):
+    """A prepared declaration with its PDFs -> its id. The unique index refuses a second unfinished one."""
+    columns = ", ".join(values)
+    row = conn.execute(f"INSERT INTO garagebooks.declaration ({columns}) VALUES "
+                       f"({', '.join(f'%({c})s' for c in values)}) RETURNING id", values).fetchone()
+    for seq, part in enumerate(parts):
+        part = {**part, "declaration_id": row["id"], "seq": seq}
+        conn.execute(f"INSERT INTO garagebooks.declaration_part ({', '.join(part)}) VALUES "
+                     f"({', '.join(f'%({c})s' for c in part)})", part)
+    return row["id"]
+
+
+def move_declaration(conn, declaration_id, to, from_states, error=None, **fields):
+    """Change a declaration's state, only from one of `from_states` -> whether it was in one."""
+    extra = "".join(f", {name} = %({name})s" for name in fields)
+    sent = ", sent_at = now()" if to == "sent" else ""
+    return conn.execute(
+        f"UPDATE garagebooks.declaration SET status = %(to)s, error = %(error)s, updated_at = now(){sent}{extra} "
+        "WHERE id = %(id)s AND status = ANY(%(from)s)",
+        {"to": to, "error": error, "id": declaration_id, "from": list(from_states), **fields}).rowcount == 1
+
+
+def declaration_parts(conn, declaration_id):
+    return conn.execute("SELECT * FROM garagebooks.declaration_part WHERE declaration_id = %s ORDER BY seq",
+                        (declaration_id,)).fetchall()
+
+
+def declaration_part(conn, part_id):
+    return conn.execute("SELECT filename, pdf FROM garagebooks.declaration_part WHERE id = %s", (part_id,)).fetchone()
+
+
+def note_upload(conn, part_id, url=None):
+    """An upload of this part is about to be tried (url None), or gave this address."""
+    conn.execute("UPDATE garagebooks.declaration_part SET upload_tried = true, uploaded_url = %s WHERE id = %s",
+                 (url, part_id))
+
+
+def recent_declarations(conn, limit=50):
+    """Newest first, each with its parts (without their PDFs)."""
+    rows = conn.execute("SELECT * FROM garagebooks.declaration ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
+    parts = conn.execute(
+        "SELECT id, declaration_id, opening_date, opening_odometer, closing_date, closing_odometer, filename, "
+        "uploaded_url FROM garagebooks.declaration_part WHERE declaration_id = ANY(%s) ORDER BY seq",
+        ([r["id"] for r in rows],)).fetchall()
+    return [{**r, "parts": [p for p in parts if p["declaration_id"] == r["id"]]} for r in rows]
+
+
+def declaration_news(conn):
+    """What a notice is made from: declarations of the last 14 days that were sent or that have a problem."""
+    return conn.execute(
+        "SELECT d.*, (SELECT string_agg(p.filename, ', ' ORDER BY p.seq) FROM garagebooks.declaration_part p "
+        " WHERE p.declaration_id = d.id) AS files FROM garagebooks.declaration d "
+        "WHERE d.updated_at > now() - interval '14 days' "
+        "AND (d.status = 'sent' OR (d.status IN ('failed', 'sending') AND d.error IS NOT NULL)) ORDER BY d.id").fetchall()

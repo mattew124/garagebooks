@@ -41,6 +41,9 @@ SCOPES = "Files.ReadWrite offline_access"
 # The mailbox (outlook.py) is a second sign-in on the same app registration, asking only to read mail
 # (and the account's name, to show who is connected). It never shares a token with the drive.
 MAIL_SCOPES = "Mail.Read User.Read offline_access"
+# A third sign-in, for sending odometer declarations (declarations.py): it may send mail and nothing else, and it can
+# be a different Microsoft account from the other two.
+SEND_SCOPES = "Mail.Send User.Read offline_access"
 BUSY_STATUSES = (429, 503)   # Microsoft throttling or a brief outage: worth a short wait
 RETRY_WAITS = (1, 3)         # seconds between tries; requests are bounded by gunicorn's timeout
 MAX_PAGES = 20   # of 200 children each, when listing a folder
@@ -77,6 +80,10 @@ class NotConnected(OneDriveError):
     @classmethod
     def mailbox(cls):
         return cls("Connect the mailbox first (Invoice storage page), then try again.")
+
+    @classmethod
+    def sender(cls):
+        return cls("Connect the sending account first (Odometer declarations settings page).")
 
 
 class QuickConnection(HTTPSConnection):
@@ -225,16 +232,17 @@ class OneDrive:
         raise OneDriveError("Microsoft didn't complete the sign-in: "
                             + (body.get("error_description") or body.get("error") or f"HTTP {status}"))
 
-    def refresh(self, client_id, secret, refresh_token, scopes=SCOPES, what="OneDrive"):
+    def refresh(self, client_id, secret, refresh_token, scopes=SCOPES, what="OneDrive",
+                where="the Invoice storage page"):
         """-> {access_token, refresh_token}. Microsoft rotates the refresh token:
-        the caller must store the new one. `what` names the sign-in in messages (OneDrive, the mailbox)."""
+        the caller must store the new one. `what` names the sign-in in messages (OneDrive, the mailbox) and `where` the page it is connected on."""
         status, body = self._token(client_id, secret, {
             "grant_type": "refresh_token", "refresh_token": refresh_token, "scope": scopes,
         })
         if status == 200 and "access_token" in body:
             return body
         if body.get("error") in ("invalid_grant", "interaction_required"):
-            raise SignInExpired(f"The {what} sign-in has expired: sign in again on the Invoice storage page.")
+            raise SignInExpired(f"The {what} sign-in has expired: sign in again on {where}.")
         if body.get("error") in ("invalid_client", "unauthorized_client"):
             raise SignInExpired("Microsoft refused the client secret (expired?): enter a new one "
                                 "on the Invoice storage page.")
@@ -378,6 +386,21 @@ class OneDrive:
             log.warning("upload folder=%s name=%r refused: %s", folder_id, filename, graph_error(status, body))
             raise OneDriveError("OneDrive refused the upload: " + graph_error(status, body))
         return body["webUrl"]
+
+    def child(self, access_token, folder_id, name):
+        """The file called `name` directly inside a folder -> {size, web_url}, or None when there is none."""
+        url = f"{GRAPH}/me/drive/items/{quote(folder_id, safe='')}:/{quote(name, safe='')}?$select=size,webUrl"
+        try:
+            item = self._get(access_token, url)
+        except NotFound:
+            return None
+        return {"size": item.get("size"), "web_url": str(item.get("webUrl", ""))}
+
+    def send_mail(self, access_token, message):
+        """One POST to /me/sendMail, never repeated here -> (status, body). 202 means Microsoft accepted it."""
+        return self.transport("POST", f"{GRAPH}/me/sendMail",
+                              json.dumps({"message": message, "saveToSentItems": True}).encode(),
+                              {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"})
 
     def pdfs(self, access_token, folder_id):
         """Every PDF in a folder and the folders below it (MAX_DEPTH deep), oldest

@@ -2185,3 +2185,90 @@ CREATE TABLE IF NOT EXISTS garagebooks.claims_schedule (
     balance         numeric(12, 2),
     balance_at      timestamptz
 );
+
+-- ---- odometer declarations (declarations.py): a signed PDF form, filed and emailed every so often ------------
+
+-- The sign-in that sends the mail: a third one on the Microsoft app registration, with its own account and token.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_refresh_token text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_account text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_signin_lost_at timestamptz;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_signin_checked_at timestamptz;
+
+-- The one row of settings. signing_key is encrypted (secretbox.py).
+CREATE TABLE IF NOT EXISTS garagebooks.declaration_setting (
+    id                   boolean PRIMARY KEY DEFAULT true CHECK (id),
+    enabled              boolean NOT NULL DEFAULT false,
+    car_id               smallint REFERENCES garagebooks.car (id) ON DELETE SET NULL,
+    every_days           integer NOT NULL DEFAULT 14 CHECK (every_days BETWEEN 1 AND 366),
+    send_after           time NOT NULL DEFAULT '09:00',
+    email_on             boolean NOT NULL DEFAULT true,
+    recipient            text,
+    subject              text NOT NULL DEFAULT 'Odometer declaration',
+    body                 text NOT NULL DEFAULT 'Please find my odometer declaration attached.',
+    template             bytea,
+    template_name        text,
+    template_at          timestamptz,
+    fields               jsonb NOT NULL DEFAULT '{}',     -- {field name: {"source": ..., "text": ...}}
+    signature_field      text,
+    date_format          text NOT NULL DEFAULT '%d/%m/%y',
+    account_id           text,
+    account_id_at        timestamptz,
+    account_id_override  text,
+    sign_on              boolean NOT NULL DEFAULT true,
+    signer_name          text,
+    stamp_text           text NOT NULL DEFAULT E'Signed by {signer}\n{time}',
+    signing_cert         text,
+    signing_key          text,
+    folder_id            text,
+    folder_path          text,
+    name_format          text,
+    year_end_name_format text,
+    split_on             boolean NOT NULL DEFAULT true,
+    split_day            integer NOT NULL DEFAULT 31 CHECK (split_day BETWEEN 1 AND 31),
+    split_month          integer NOT NULL DEFAULT 3 CHECK (split_month BETWEEN 1 AND 12),
+    previous_date        date,
+    previous_odometer    integer CHECK (previous_odometer >= 0),
+    problem              text,                            -- why the scheduled job couldn't go ahead, until it can
+    problem_at           timestamptz
+);
+INSERT INTO garagebooks.declaration_setting (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+
+-- One row for each email (or filing). prepared -> uploaded -> sending -> sent; failed = known not to have left, tried
+-- again; sending and never finished = unknown whether it was delivered, so never tried again by itself.
+CREATE TABLE IF NOT EXISTS garagebooks.declaration (
+    id               bigserial PRIMARY KEY,
+    car_id           smallint REFERENCES garagebooks.car (id) ON DELETE SET NULL,
+    car_name         text NOT NULL,
+    status           text NOT NULL DEFAULT 'prepared'
+                     CHECK (status IN ('prepared', 'uploaded', 'sending', 'sent', 'failed', 'discarded')),
+    closing_date     date NOT NULL,
+    closing_odometer integer NOT NULL,
+    total_km         integer NOT NULL,
+    email_on         boolean NOT NULL,
+    recipient        text,
+    subject          text,
+    error            text,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    sent_at          timestamptz
+);
+-- Only one declaration may be unfinished at a time, whichever process asks.
+CREATE UNIQUE INDEX IF NOT EXISTS declaration_one_open_idx ON garagebooks.declaration ((true))
+    WHERE status IN ('prepared', 'uploaded', 'sending', 'failed');
+
+-- The PDFs of a declaration: one, or one for each side of a tax-year split date.
+CREATE TABLE IF NOT EXISTS garagebooks.declaration_part (
+    id               bigserial PRIMARY KEY,
+    declaration_id   bigint NOT NULL REFERENCES garagebooks.declaration (id) ON DELETE CASCADE,
+    seq              integer NOT NULL,
+    opening_date     date NOT NULL,
+    opening_odometer integer NOT NULL,
+    closing_date     date NOT NULL,
+    closing_odometer integer NOT NULL,
+    year_end         boolean NOT NULL,
+    filename         text NOT NULL,
+    pdf              bytea NOT NULL,
+    upload_tried     boolean NOT NULL DEFAULT false,
+    uploaded_url     text,
+    UNIQUE (declaration_id, seq)
+);

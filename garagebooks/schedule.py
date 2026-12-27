@@ -10,6 +10,7 @@ from . import (
     claims_schedule,
     claims_session,
     db,
+    declarations,
     invoicewatch,
     jobs,
     mapupdates,
@@ -124,6 +125,10 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "Fetches the claims provider's payments and deductions, and the status of claims not yet finalised, on the "
                   "schedule set on the Claims page, signing in first with the emailed code when needed.",
                   configure=("claims_page", "schedule") if ctx.connector is not None else None)
+    scheduler.add("declarations", timedelta(hours=1), lambda _conn: declarations.scheduled(ctx),
+                  "Makes, signs, files and emails the odometer declaration when one is due, as set on the Odometer "
+                  "declarations page, and checks the sending sign-in while none is due. Does nothing while they are off.",
+                  configure=("declarations_page", "schedule"))
     scheduler.add("claims_watch", timedelta(minutes=20), lambda conn: claims_routes.watch_claims(ctx, conn),
                   "Fetches the claims provider's history when an expense saved lately could be claimed, so the "
                   "Expense ready to claim notice is only sent for one the provider doesn't already hold. Does nothing "

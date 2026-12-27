@@ -4,9 +4,11 @@
 registration of your own, entered once in the **Microsoft account** card of the **Invoice storage** page. Each is then
 connected on its own, in its own card, with a sign-in that asks only for what it needs: OneDrive for its files, the
 mailbox to read mail. They can be different Microsoft accounts, and disconnecting one leaves the other connected.
-Entering a new client secret disconnects both.
+[Odometer declarations](odometer-declarations.md) add a third sign-in on the same registration, made on their own
+settings page, which asks only to send mail (`Mail.Send` and `User.Read`) and can be yet another account.
+Entering a new client secret disconnects all of them.
 
-It needs `GARAGEBOOKS_ENCRYPTION_KEY`, which encrypts the client secret and both sign-ins in the database (see
+It needs `GARAGEBOOKS_ENCRYPTION_KEY`, which encrypts the client secret and the sign-ins in the database (see
 [Turning it on](onedrive.md#turning-it-on)).
 
 ## Registering the app
@@ -30,9 +32,10 @@ sign in as the account whose OneDrive gets the invoices, and at
     makes Microsoft treat the app as a public client, and every token refresh then fails with
     `AADSTS90023: Public clients can't send a client secret`.
 6. **API permissions** (optional): **Add a permission** → **Microsoft Graph** →
-    **Delegated permissions** → `Files.ReadWrite`, `Mail.Read`, `User.Read` and `offline_access`. If you
+    **Delegated permissions** → `Files.ReadWrite`, `Mail.Read`, `Mail.Send` (only for odometer declarations),
+   `User.Read` and `offline_access`. If you
     skip this, you're asked to consent at the first sign-in: OneDrive asks for `Files.ReadWrite`, the
-    mailbox for `Mail.Read` and `User.Read`.
+    mailbox for `Mail.Read` and `User.Read`, the sending account for `Mail.Send` and `User.Read`.
 7. **Certificates & secrets** → **Client secrets** → **New client secret**. Copy its **Value**
     straight away; it's shown only once, and the **Secret ID** next to it is not the secret.
     Secrets last at most 24 months, so note the **Expires** date. With [notifications](notifications.md)

@@ -21,6 +21,7 @@ PAGES = [
     ("/settings", "Grafana dashboard URL"),
     ("/settings/invoices", "Invoice file name"),
     ("/settings/tax", "Cost after tax"),
+    ("/settings/declarations", "Odometer declarations"),
     ("/settings/notifications", "Notification address"),
     ("/settings/ai", "Reading with AI"),
     ("/settings/jobs", "Scheduled jobs"),

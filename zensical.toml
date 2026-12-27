@@ -17,6 +17,7 @@ nav = [
   { "Invoices by email" = "mailbox.md" },
   { "Tesla invoices and service history" = "tesla.md" },
   { "Reminders" = "reminders.md" },
+  { "Odometer declarations" = "odometer-declarations.md" },
   { "Notifications" = "notifications.md" },
   { "Scheduled jobs" = "scheduled-jobs.md" },
   { "Backup and restore" = "backup.md" },

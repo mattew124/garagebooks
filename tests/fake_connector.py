@@ -71,6 +71,7 @@ def defaults():
         "override": {},
         "code": "123456",
         "balance": 500.0,        # what GET /v1/balance says can be reimbursed
+        "account_id": "AB12345",  # what GET /v1/account answers with
         "signin": {"state": "idle"},
         "statuses": {},          # provider_id -> a status entry to answer with
         "transactions": [],      # what POST /v1/transactions answers with (rows as in docs/claims-connector.md)
@@ -109,6 +110,12 @@ class Fake:
         if (method, path) == ("GET", "/v1/health"):
             return 200, {"ok": True, "provider": PROVIDER, "session_saved": cfg["signed_in"],
                          "signin": cfg["signin"], **{k: cfg[k] for k in ("session_valid", "session_checked_at", "session_expires") if k in cfg}}
+        if (method, path) == ("GET", "/v1/account"):
+            if "account" in cfg["override"]:
+                return cfg["override"]["account"]
+            if not cfg["signed_in"]:
+                return 409, {"ok": False, "error": "Not signed in to the provider.", "needs": "signin"}
+            return 200, {"ok": True, "provider": PROVIDER, "account_id": cfg["account_id"]}
         if (method, path) == ("GET", "/v1/balance"):
             if "balance" in cfg["override"]:
                 return cfg["override"]["balance"]

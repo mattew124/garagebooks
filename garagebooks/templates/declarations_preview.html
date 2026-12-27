@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Declaration preview{% endblock %}
+{% block main_attrs %} class="narrow"{% endblock %}
+{% block content %}
+<h1>Declaration preview</h1>
+<p>{{ plan.car_name }}: what would be sent today, {{ plan.total_km|km }} in all. Nothing has been saved, filed or sent.</p>
+<ul>
+  {% for p in parts %}
+  <li><a href="{{ url_for('declarations_preview_pdf', number=loop.index0) }}">{{ p.filename }}</a><br>
+    <small>{{ p.opening_date|day }} ({{ p.opening_odometer|km }}) to {{ p.closing_date|day }} ({{ p.closing_odometer|km }})</small></li>
+  {% endfor %}
+</ul>
+<p><a href="{{ url_for('declarations_page') }}">Back to Odometer declarations</a></p>
+{% endblock %}

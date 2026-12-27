@@ -51,6 +51,8 @@ KINDS = {
     "map_downloaded": ("Map downloaded", "A map download on the Reminders page finishes."),
     "new_invoice": ("New invoice found", "The scheduled scan finds a new invoice in a car's mailbox or OneDrive folder: "
                     "what was read from it, Accept to import it as it is, and Open to check it first."),
+    "declarations": ("Odometer declarations", "A declaration is sent, can't be made or sent, may or may not have been "
+                     "delivered, or its sending sign-in stops working."),
     "claimable": ("Expense ready to claim", "A new expense can be claimed from the salary packaging provider and its "
                   "history shows no claim for it yet. Only with a claims connector. Nothing is sent: Review claim opens "
                   "the page where you submit it."),
@@ -261,6 +263,37 @@ def claimable_notices(conn, tz):
     return found
 
 
+DECLARATIONS = ("Open declarations", "/settings/declarations")
+
+
+def declaration_notices(conn, tz_now):
+    """Each declaration sent or in trouble (once each), why the next one can't be made, and the sending sign-in lost."""
+    found = []
+    for d in db.declaration_news(conn):
+        if d["status"] == "sent":
+            done = "sent" if d["email_on"] else "filed"
+            found.append(Notice(f"declaration:{d['id']}:sent", f"Odometer declaration {done} ({d['car_name']})",
+                                f"{d['files']}: {d['total_km']:,} km, odometer now {d['closing_odometer']:,} km.",
+                                "info", DECLARATIONS))
+        else:
+            unknown = d["status"] == "sending"
+            found.append(Notice(f"declaration:{d['id']}:{d['status']}",
+                                "Odometer declaration may not have been delivered" if unknown
+                                else "Odometer declaration not sent",
+                                f"{d['car_name']}: {d['error']}", "error", DECLARATIONS))
+    row = db.declaration_settings(conn)
+    if row and row["enabled"] and row["problem"]:
+        found.append(Notice(f"declaration_problem:{row['problem_at']:%Y%m%dT%H%M%S}",
+                            "Odometer declaration can't be made", row["problem"], "error", DECLARATIONS))
+    account = db.onedrive_account(conn)
+    lost = account and account["send_signin_lost_at"]
+    if lost and row and row["enabled"]:
+        found.append(Notice(f"send_signin:{lost.astimezone(tz_now.tzinfo).date()}", "Sending sign-in lost",
+                            "Microsoft no longer accepts the sign-in that emails odometer declarations. Connect the "
+                            "sending account again.", "error", DECLARATIONS))
+    return found
+
+
 def teslamate_notices(teslamate):
     """TeslaMate has moved past what this release was tested with, so its figures are held back."""
     if teslamate.state != "untested" or teslamate.migration is None:
@@ -303,6 +336,8 @@ def run(conn, send, teslamate, now, onedrive=False, signin_check=None, claiming=
             wanted += invoice_notices(conn, heard=fmt == "ntfy" and db.get_notify_accept(conn))
         elif "mail_waiting" not in off:      # each new invoice is told itself while that is on
             wanted += mail_notices(conn)
+    if "declarations" not in off:
+        wanted += declaration_notices(conn, now)
     if claiming and "claimable" not in off:
         wanted += claimable_notices(conn, now.tzinfo)
     if db.get_notify_teslamate(conn):

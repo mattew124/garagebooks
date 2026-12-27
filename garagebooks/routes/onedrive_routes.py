@@ -10,7 +10,8 @@ from .. import db, docinfo, drivestore, onedrive, validation
 from ..constants import MESSAGES, STORES
 from .registry import Routes
 from .common import name_example, or_404
-from .stores import store_for
+from .declarations import render_declarations
+from .stores import SIGN_INS, store_for
 
 routes = Routes()
 
@@ -96,7 +97,9 @@ def onedrive_credentials(ctx):
         db.save_onedrive_account(conn, client_secret=ctx.drive.encrypt(secret), refresh_token=None,
                                  account=None, auth_state=None, auth_expires_at=None,
                                  signin_lost_at=None, signin_checked_at=None, mail_refresh_token=None,
-                                 mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None, **fields)
+                                 mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None,
+                                 send_refresh_token=None, send_account=None, send_signin_lost_at=None,
+                                 send_signin_checked_at=None, **fields)
     return redirect(url_for("storage_page", msg="credentials"), 303)
 
 
@@ -111,7 +114,8 @@ def mail_connect(ctx):
 
 
 def start_sign_in(ctx, purpose):
-    """Send the browser to Microsoft to sign in, for OneDrive ("drive") or the mailbox ("mail"). Both use
+    """Send the browser to Microsoft to sign in, for OneDrive ("drive"), the mailbox ("mail") or sending mail
+    ("send"). All use
     the one app registration and come back to the one callback address; the pending sign-in remembers
     which it was for."""
     need_drive(ctx)
@@ -124,7 +128,7 @@ def start_sign_in(ctx, purpose):
         db.save_onedrive_account(
             conn, auth_state=ctx.drive.encrypt(f"{state} {verifier} {purpose}"),
             auth_expires_at=datetime.now(timezone.utc) + timedelta(minutes=SIGN_IN_MINUTES))
-    scopes = onedrive.MAIL_SCOPES if purpose == "mail" else onedrive.SCOPES
+    scopes = SIGN_INS[purpose][1]
     # Not a redirect: Chrome applies form-action to a form POST's redirect.
     # A link (followed by app.js) is a plain navigation, as n8n does it.
     resp = make_response(render_template(
@@ -155,32 +159,43 @@ def microsoft_callback(ctx):
             f"{SIGN_IN_MINUTES} minutes. Press Connect OneDrive to try again."))
     with ctx.connect() as conn:
         db.save_onedrive_account(conn, auth_state=None, auth_expires_at=None)
-    mail = pending[2:] == ["mail"]       # a sign-in started before the mailbox existed has no third part
-    what = "the mailbox" if mail else "OneDrive"
+    purpose = (pending[2:] or ["drive"])[0]     # a sign-in started before the mailbox existed has no third part
+    purpose = purpose if purpose in SIGN_INS else "drive"
+    p, scopes = SIGN_INS[purpose][:2]
+    what = {"drive": "OneDrive", "mail": "the mailbox", "send": "the sending account"}[purpose]
+
+    def refused(notice):
+        if purpose == "send":
+            return render_declarations(ctx, status=400, notice=notice)
+        return render_storage(ctx, status=400, notice=notice)
+
     if request.args.get("error"):
         ctx.log.warning("Microsoft didn't connect %s: %s", what, docinfo.quote(request.args["error"]))
-        return render_storage(ctx, status=400, notice=f"Microsoft didn't connect {what}: "
-                               + (request.args.get("error_description") or request.args["error"]))
+        return refused(f"Microsoft didn't connect {what}: "
+                       + (request.args.get("error_description") or request.args["error"]))
     try:
         tokens = ctx.drive.redeem_code(account["client_id"], ctx.drive.decrypt(account["client_secret"]),
-                                   request.args.get("code", ""), callback_url(), pending[1],
-                                   onedrive.MAIL_SCOPES if mail else onedrive.SCOPES)
+                                       request.args.get("code", ""), callback_url(), pending[1], scopes)
     except onedrive.OneDriveError as exc:
         ctx.log.warning("%s sign-in failed: %s", what, exc)
-        return render_storage(ctx, status=400, notice=exc.user_message)
-    p = "mail_" if mail else ""
-    name = (ctx.mailbox if mail else ctx.drive).account_name(tokens["access_token"]) or "your Microsoft account"
+        return refused(exc.user_message)
+    # OneDrive names its owner from the drive; the other two ask who is signed in (User.Read).
+    name = ((ctx.drive if purpose == "drive" else ctx.mailbox).account_name(tokens["access_token"])
+            or "your Microsoft account")
+    fields = {f"{p}refresh_token": ctx.drive.encrypt(tokens["refresh_token"]), f"{p}account": name,
+              f"{p}signin_lost_at": None, f"{p}signin_checked_at": None}
+    if purpose != "send":      # the listings are kept by when the sign-in was made
+        fields[f"{p}signed_in_at"] = datetime.now(timezone.utc)
     with ctx.connect() as conn:
-        db.save_onedrive_account(conn, **{f"{p}refresh_token": ctx.drive.encrypt(tokens["refresh_token"]),
-                                          f"{p}account": name, f"{p}signin_lost_at": None,
-                                          f"{p}signin_checked_at": None,
-                                          f"{p}signed_in_at": datetime.now(timezone.utc)})
-        if mail:
+        db.save_onedrive_account(conn, **fields)
+        if purpose == "mail":
             drivestore.MailFolderStore.wipe(conn)
-        else:
+        elif purpose == "drive":
             drivestore.wipe(conn)
     ctx.log.info("%s connected", what)
-    resp = redirect(url_for("storage_page", msg="mail_connected" if mail else "connected"), 303)
+    page, said = {"drive": ("storage_page", "connected"), "mail": ("storage_page", "mail_connected"),
+                  "send": ("declarations_page", "send_connected")}[purpose]
+    resp = redirect(url_for(page, msg=said), 303)
     resp.delete_cookie(STATE_COOKIE, path=request.script_root or "/")
     return resp
 
