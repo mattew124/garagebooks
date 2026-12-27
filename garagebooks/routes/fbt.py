@@ -46,6 +46,31 @@ def home_charging(ctx, conn, car, leases, year, today):
     return {"km": km, "rate": ev, "result": lease.charging_reimbursement(km, ev and ev[1], rate)}
 
 
+def per_km_pool(ctx, conn, car, leases, year, today):
+    """What lease.fbt_report needs for a year with a lease claimed by the kilometre, or None for any other year."""
+    reimbursement = home_charging(ctx, conn, car, leases, year, today)
+    if reimbursement is None:
+        return None
+    personal = {}
+    for row in db.after_tax_facts(conn, ctx.tz, car_id=car["id"], year=year):
+        if row["per_km"]:
+            personal[row["category"]] = personal.get(row["category"], Decimal(0)) + row["amount"]
+    zone, inside = ZoneInfo(ctx.tz), None
+    for first, last in lease.reimbursed_spans([row for row, _ in leases], year, today):
+        answer = sources.charging_cost(conn, ctx.teslamate(conn), car["id"], datetime.combine(first, dtime.min, zone),
+                                       datetime.combine(last + timedelta(days=1), dtime.min, zone), include_manual=False)
+        if answer is None:
+            continue
+        if inside is None or answer.value is None:
+            inside = answer
+        elif inside.value is not None:
+            inside = sources.Answer(inside.value + answer.value, "")
+    km, rate = reimbursement["km"], reimbursement["rate"]
+    worked = lease.charging_reimbursement(km, rate and rate[1], 0)      # the amount itself needs no tax bracket
+    reason = "" if worked else ("the distance driven isn't known" if km is None else "there is no cents-per-km rate for the year")
+    return {"amount": worked and worked["amount"], "reason": reason, "personal": personal, "charging": inside}
+
+
 def fbt_after_tax(ctx, conn, car, leases, report, year, today, budgets_on):
     """The report's "After tax" part: each line the report has with its invoice total and what it costs after
     tax, TeslaMate's charging (paid personally), the reimbursement, and the year's after-tax cost. With no
@@ -102,7 +127,8 @@ def car_fbt(ctx, car_id):
         # TeslaMate's charging for the year (only its part: what was entered by hand is already in the costs)
         charging = sources.charging_cost(conn, ctx.teslamate(conn), car_id, datetime(year, 4, 1, tzinfo=zone),
                                          datetime(year + 1, 4, 1, tzinfo=zone), include_manual=False)
-        report = lease.fbt_report(leases, costs, charging, year, today)
+        per_km = per_km_pool(ctx, conn, car, leases, year, today) if budgets_on else None
+        report = lease.fbt_report(leases, costs, charging, year, today, per_km)
         after = fbt_after_tax(ctx, conn, car, leases, report, year, today, budgets_on)
         # An associate lease's household figures for the income years this FBT year runs across (L7).
         associate = [r for r in db.lease_years(conn, car_id) if r["associate"] and r["income_year"] in (year - 1, year)]

@@ -4,8 +4,9 @@
 registration of your own, entered once in the **Microsoft account** card of the **Invoice storage** page. Each is then
 connected on its own, in its own card, with a sign-in that asks only for what it needs: OneDrive for its files, the
 mailbox to read mail. They can be different Microsoft accounts, and disconnecting one leaves the other connected.
-[Odometer declarations](odometer-declarations.md) add a third sign-in on the same registration, made on their own
-settings page, which asks only to send mail (`Mail.Send` and `User.Read`) and can be yet another account.
+[Odometer declarations](odometer-declarations.md) send by email: from the connected mailbox, whose sign-in then also
+asks for `Mail.Send` (connect it again once), or from a third sign-in on the same registration, made under Settings →
+Claims, which asks only to send mail and can be yet another account.
 Entering a new client secret disconnects all of them.
 
 It needs `GARAGEBOOKS_ENCRYPTION_KEY`, which encrypts the client secret and the sign-ins in the database (see
@@ -35,7 +36,8 @@ sign in as the account whose OneDrive gets the invoices, and at
     **Delegated permissions** → `Files.ReadWrite`, `Mail.Read`, `Mail.Send` (only for odometer declarations),
    `User.Read` and `offline_access`. If you
     skip this, you're asked to consent at the first sign-in: OneDrive asks for `Files.ReadWrite`, the
-    mailbox for `Mail.Read` and `User.Read`, the sending account for `Mail.Send` and `User.Read`.
+    mailbox for `Mail.Read` and `User.Read` (and `Mail.Send` when declarations are sent from it), a different sending
+    account for `Mail.Send` and `User.Read`.
 7. **Certificates & secrets** → **Client secrets** → **New client secret**. Copy its **Value**
     straight away; it's shown only once, and the **Secret ID** next to it is not the secret.
     Secrets last at most 24 months, so note the **Expires** date. With [notifications](notifications.md)

@@ -927,12 +927,12 @@ def test_claims(page):
         page.get_by_role("button", name="Check again").click()
         expect(page.get_by_role("button", name="Submit claim")).to_be_visible()
 
-        # The automatic sync is set at the foot of the Claims page: saved, shown again, then put back.
+        # The automatic sync is set under Settings, Claims: saved, shown again, then put back.
         preview = page.url.split("?")[0]
-        page.goto(UI + "claims#schedule")
+        page.goto(UI + "settings/claims#schedule")
         for days in ("7", "14"):
             page.fill("#schedule [name=sync_days]", days)
-            page.get_by_role("button", name="Save").click()
+            page.locator("#schedule").get_by_role("button", name="Save").click()
             expect(page.locator("main")).to_contain_text("Automatic sync saved.")
             expect(page.locator("#schedule [name=sync_days]")).to_have_value(days)
         shot(page, "claim-schedule")

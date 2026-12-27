@@ -2,13 +2,17 @@
 
 Some salary packaging providers ask for a signed odometer declaration every few weeks: their own PDF form, with the
 reading at the start and end of the period. GarageBooks fills the form in, signs it, keeps a copy in OneDrive and
-emails it. It is off until you set it up, under **Settings → Odometer declarations**.
+emails it. They are how home charging **claimed per kilometre** is claimed. It is off until you set it up, under
+**Settings → Claims**; preview, sending now and the history are on the **Claims** page.
 
-<!-- screenshot: declarations-settings - The Odometer declarations settings page -->
+<!-- screenshot: claim-settings - Settings, Claims: the sync, the declaration form and what fills each field -->
 
 ## What you need
 
-* **The provider's PDF form**, with form fields (an *AcroForm*), up to 2 MB.
+* **A lease for the car with [home charging reimbursed at the ATO's cents-per-km rate](leases.md#cost-after-tax)**
+  ticked. Declarations can't be turned on without one, and one isn't made for dates no such lease covers.
+* **The provider's PDF form**, with form fields (an *AcroForm*), up to 2 MB: fetched by the
+  [claims connector](claims-connector.md#post-v1form-optional) from the address you give, or uploaded.
 * **A car whose odometer GarageBooks knows**: from [TeslaMate](reference.md#teslamate-version), or from readings you
   enter. A reading entered by hand counts only if it is newer than the last declaration: an old one says nothing
   about the distance since.
@@ -19,17 +23,33 @@ emails it. It is off until you set it up, under **Settings → Odometer declarat
 
 ## Setting it up
 
-1. **Upload the form.** Every field is listed with what the blank form already holds.
-2. **Choose what fills each field**: kept as in the template (the default), fixed text, the opening or closing date
-   or odometer, the date signed, or your provider account id. Tick boxes and option buttons stay as the form has
-   them. At least the closing date and closing odometer must be filled. Uploading a new version of the form keeps
-   your choices for fields of the same name.
+1. **Get the form.** Give its **Form address** and save, then **Fetch latest form**; or upload the PDF. **View the
+   form** shows it.
+2. **Choose what fills each field.** Each field is listed by the words printed beside it, with its own name small and
+   what the blank form holds. Choose: kept as in the template (the default), fixed text, the opening or closing date
+   or odometer, the date signed, or one of the [provider's values](claims-connector.md#get-v1profile-optional) (a
+   member number, say: whatever the connector offers). Tick boxes and option buttons can be left as the form has them,
+   cleared, or one option ticked. At least the closing date and closing odometer must be filled.
+
+    A field never chosen may come with a **suggestion** (the form already holds one of the provider's values, or the
+    words beside it match a value's name). It is marked, and applies only once you save.
 3. **Choose the signature field** from the form's signature fields, or none.
 4. Fill in the car, how often, the time of day, the email, and the last declaration, then **Save**.
-5. Under **Sending account**, **Connect sending account**. It is a sign-in of its own, which asks only to send mail
-   (`Mail.Send`), and can be a different Microsoft account from OneDrive's and the mailbox's.
+5. **Send from** is the connected mailbox unless you choose a different account:
+
+    * **The connected mailbox** (the [Invoice storage](mailbox.md) sign-in): its sign-in then asks for `Mail.Send`
+      as well as `Mail.Read`, so **connect the mailbox again** once. The page says when that is still needed.
+    * **A different Microsoft account:** **Connect sending account** under Sending account. That sign-in asks only to
+      send mail (`Mail.Send`).
 6. Optionally choose a OneDrive folder for copies (OneDrive connected on the Invoice storage page).
-7. Press **Preview** and check the PDF. Preview saves, files and sends nothing.
+7. On the **Claims** page press **Preview** and check the PDF. Preview saves, files and sends nothing.
+
+## The form, each time
+
+With a form address saved, the form is fetched again before each declaration and preview. When the connector can't
+give it (not reachable, not signed in), the stored copy is used and the page, or the job's result, says so. If the new
+form's fields differ from the ones you made your choices for, **nothing is sent**: you are notified, and saving the
+choices again (under Settings → Claims) lets it go.
 
 ## When one is sent
 
@@ -57,11 +77,11 @@ the file is unchanged, not who you are: a PDF reader will say it doesn't know th
 The visible stamp is your text, with `{signer}` and `{time}` filled in. With **None** as the signature field the
 signature is invisible.
 
-## The provider account id
+## What was claimed, and what was paid
 
-With a [claims connector](claims-connector.md#get-v1account-optional) that offers it, the id is fetched and shown
-with when it was fetched. Otherwise, or to use a different one, type it in. A field of the blank form that already
-holds the id is set to it for you.
+The Claims page sets each sent declaration's kilometres against the ATO's home charging rate of their FBT year (a
+period across 31 March is cut there), and each year's expected reimbursement beside the provider's per-kilometre
+payments from the [synced history](claims-connector.md). An unknown odometer or rate shows as *not known*.
 
 ## Never sent twice
 
@@ -72,7 +92,7 @@ time.
 |---|---|
 | Prepared, filed | Not sent yet. The next run carries on, without filing a second copy. |
 | Not sent: will be tried again | Something failed before the email left, or Microsoft refused it. |
-| **Delivery not known** | The send was under way and no clear answer came back. It is **never** sent again by itself. Look in the sending account's Sent Items, then **Mark sent** or **Discard**. |
+| **Delivery not known** | The send was under way and no clear answer came back. It is **never** sent again by itself. Look in the sending account's Sent Items, then **Mark sent** or **Discard** on the Claims page. |
 | Sent | Done. With email off: filed. |
 | Discarded | Set aside by you. The next one is made as if it had not been. |
 

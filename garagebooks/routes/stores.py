@@ -35,7 +35,7 @@ def connected(conn, kind):
 # Each sign-in on the one app registration: the columns' prefix, what it may do, what it is called, where it is made.
 SIGN_INS = {"drive": ("", onedrive.SCOPES, "OneDrive", "the Invoice storage page"),
             "mail": ("mail_", onedrive.MAIL_SCOPES, "mailbox", "the Invoice storage page"),
-            "send": ("send_", onedrive.SEND_SCOPES, "sending account", "the Odometer declarations settings page")}
+            "send": ("send_", onedrive.SEND_SCOPES, "sending account", "the Claims settings page")}
 
 
 def not_connected(purpose):
@@ -67,6 +67,8 @@ def access_token(ctx, mail=False, send=False):
         if mine.get("key") == account[f"{p}refresh_token"] and mine["until"] > time.monotonic():
             return mine["token"]
         try:
+            if purpose == "mail" and "Mail.Send" in (account["mail_scope"] or ""):
+                scopes = onedrive.MAIL_SEND_SCOPES      # only what was consented to can be asked for
             tokens = ctx.drive.refresh(account["client_id"], ctx.drive.decrypt(account["client_secret"]),
                                        ctx.drive.decrypt(account[f"{p}refresh_token"]),
                                        scopes=scopes, what=what, where=where)

@@ -267,11 +267,14 @@ def _sum(values):
     return sum(values, Decimal(0)).quantize(CENTS, ROUND_HALF_UP)
 
 
-def fbt_report(leases, costs, charging, year, today):
+def fbt_report(leases, costs, charging, year, today, per_km=None):
     """Everything the per-FBT-year report shows, worked out (no database): `leases` is a list of (lease row,
     its budgets) for the car, `costs` the year's expenses by category (db.fbt_costs), and `charging`
     TeslaMate's charging cost for the year (sources.Answer) or None when the car has none to ask for.
-    A figure that depends on something unknown is None with the reason, never a number standing in for it."""
+    A figure that depends on something unknown is None with the reason, never a number standing in for it.
+    `per_km`, when the year has a lease claimed by the kilometre, is {"amount": the reimbursement or None, "reason",
+    "personal": {category: what was paid personally instead}, "charging": TeslaMate's charging in those days, an
+    Answer or None}: the fuel or charging pool then spends the reimbursement, and what was paid personally is apart."""
     held = [(row, budgets, fbt_figures(row, year, today)) for row, budgets in sorted(leases, key=lambda x: x[0]["start_date"])
             if days_held(row, year)]
     figures = [f for _, _, f in held]
@@ -298,6 +301,10 @@ def fbt_report(leases, costs, charging, year, today):
     out["teslamate_charging"] = None
     if charging is not None and (charging.value is None or charging.value != 0):
         out["teslamate_charging"] = {"value": charging.value, "reason": charging.reason}
+    paid_yourself = None
+    if per_km is not None:
+        paid_yourself = _replace_with_reimbursement(spent, names, per_km, out["teslamate_charging"])
+    out["paid_yourself"], out["per_km"] = paid_yourself, per_km is not None
     lines = []
     for key, label in [*POOLS.items(), (NO_POOL, "Not in a pool")]:
         budget = None
@@ -306,11 +313,13 @@ def fbt_report(leases, costs, charging, year, today):
             if part is not None:
                 budget = (budget or Decimal(0)) + part
         amount, reason = spent.get(key, Decimal(0)), ""
-        if key == "fuel_charging" and out["teslamate_charging"]:
+        if key == "fuel_charging" and per_km is not None and per_km["amount"] is None:
+            amount, reason = None, per_km["reason"]
+        elif key == "fuel_charging" and out["teslamate_charging"]:
             if charging.value is None:
                 amount, reason = None, charging.reason
             else:
-                amount += Decimal(charging.value)
+                amount += Decimal(charging.value) - _charging_inside(per_km)
         if amount or amount is None or budget is not None:
             lines.append({"key": key, "label": label, "spent": amount, "reason": reason, "budget": budget,
                           "categories": names.get(key, [])})
@@ -319,6 +328,30 @@ def fbt_report(leases, costs, charging, year, today):
     out["budget_total"] = _sum(line["budget"] for line in lines if line["budget"] is not None) if any(
         line["budget"] is not None for line in lines) else None
     return out
+
+
+def _charging_inside(per_km):
+    answer = per_km and per_km["charging"]
+    return Decimal(answer.value) if answer is not None and answer.value is not None else Decimal(0)
+
+
+def _replace_with_reimbursement(spent, names, per_km, teslamate):
+    """Change the fuel or charging pool of a year claimed by the kilometre: what was paid personally comes out and the
+    reimbursement goes in. -> what was paid personally, or None when TeslaMate's part isn't known."""
+    personal, pool = per_km["personal"], "fuel_charging"
+    rows = [(name, total - personal.get(name, 0)) for name, total in names.get(pool, [])]
+    rows = [(name, total) for name, total in rows if total]
+    if per_km["amount"] is not None:
+        rows.append(("Home charging reimbursement", per_km["amount"]))
+    if rows or per_km["amount"] is None:
+        names[pool] = rows
+        spent[pool] = sum((total for _, total in rows), Decimal(0))
+    else:
+        spent.pop(pool, None)
+        names.pop(pool, None)
+    if teslamate is not None and per_km["charging"] is not None and per_km["charging"].value is None:
+        return None
+    return _sum([*personal.values(), _charging_inside(per_km)])
 
 
 def budget_for_year(lease, budgets, pool, year):
@@ -343,12 +376,14 @@ def budget_for_year(lease, budgets, pool, year):
 # whole of the rest is paid from pre-tax salary. Not tax advice. The same definition is in SQL as
 # garagebooks.expense_after_tax(); a test holds the two together.
 
-def is_packaged(choice, covered, kind):
+def is_packaged(choice, covered, kind, per_km=False):
     """Whether an expense is paid from the package. `choice` is the owner's (True, False, or None for
-    automatic); automatic means a lease covers its date and the category is not a purchase."""
+    automatic); automatic means a lease covers its date and the category is not a purchase. `per_km`: a fuel or
+    charging expense that can't be claimed because its lease is claimed by the kilometre, so it was paid personally
+    (garagebooks.per_km_personal() in SQL)."""
     if choice is not None:
         return bool(choice)
-    return bool(covered) and kind != "purchase"
+    return bool(covered) and kind != "purchase" and not per_km
 
 
 def effective_cost(amount, packaged, gst_free, rate_percent, gst_amount=None):
@@ -434,7 +469,7 @@ def after_tax_lines(rows, key):
     any of its packaged expenses has none (no bracket chosen for its year)."""
     lines = {}
     for row in rows:
-        packaged = is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"])
+        packaged = is_packaged(row["packaged"], row["lease_id"] is not None, row["kind"], row["per_km"])
         cost = effective_cost(row["amount"], packaged, row["gst_free"], row["marginal_rate"],
                               gst_amount=row["gst_amount"])
         line = lines.setdefault(key(row), {"invoice": Decimal(0), "effective": Decimal(0), "packaged": 0})

@@ -184,20 +184,21 @@ def test_a_new_expense_does_not_sign_in_when_turned_off(setup, admin, fake):
     assert fake.calls == []
 
 
-def test_the_claims_page_shows_the_balance_and_the_schedule(setup, admin, fake):
+def test_the_claims_page_shows_the_balance_and_its_settings_the_schedule(setup, admin, fake):
     client = setup()
     fake.config["signed_in"] = True
     run(client, admin)
     page = client.get("/claims").data.decode()
     assert "Available to reimburse" in page and "$500.00" in page
-    assert 'id="schedule"' in page and 'name="sync_days"' in page and 'value="14"' in page
+    settings = client.get("/settings/claims").data.decode()
+    assert 'id="schedule"' in settings and 'name="sync_days"' in settings and 'value="14"' in settings
     jobs_page = client.get("/settings/jobs").data.decode()
-    assert 'href="/claims#schedule"' in jobs_page
+    assert 'href="/settings/claims#schedule"' in jobs_page
 
 
-def test_the_schedule_is_saved_from_the_claims_page(setup, admin):
+def test_the_schedule_is_saved_from_the_claims_settings(setup, admin):
     client = setup()
-    reply = client.post("/claims/schedule", headers=ORIGIN, data={
+    reply = client.post("/settings/claims/schedule", headers=ORIGIN, data={
         "sync_days": "7", "sync_next": "2027-01-06", "status_on": "1", "status_days": "2"})
     assert reply.status_code == 303
     kept = db.get_claims_schedule(admin)
@@ -210,7 +211,7 @@ def test_the_schedule_is_saved_from_the_claims_page(setup, admin):
 def test_a_schedule_that_makes_no_sense_is_refused(setup, admin, bad):
     client = setup()
     data = {"sync_on": "1", "sync_days": "14", "status_days": "1", **bad}
-    assert client.post("/claims/schedule", headers=ORIGIN, data=data).status_code == 400
+    assert client.post("/settings/claims/schedule", headers=ORIGIN, data=data).status_code == 400
     assert db.get_claims_schedule(admin)["sync_days"] == 14
 
 

@@ -21,7 +21,7 @@ def claim_open_ids(ctx, conn, rows):
     """Ids of the listed expenses that can be claimed now (none when claiming is off)."""
     if ctx.connector is None:
         return set()
-    return claim_lib.ready_ids(rows, db.lease_spans(conn), ZoneInfo(ctx.tz))
+    return claim_lib.ready_ids(rows, db.lease_spans(conn), db.per_km_spans(conn), ZoneInfo(ctx.tz))
 
 
 OFFER_MAX = 40       # expenses one offer can name: it rides in the address

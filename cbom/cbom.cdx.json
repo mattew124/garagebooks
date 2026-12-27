@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:5c3f9b9e-2b4d-8161-adfb-8f865bb1b70d",
+  "serialNumber": "urn:uuid:b5f5e678-e35d-880b-a1f9-8c442f6fd647",
   "version": 1,
   "metadata": {
     "component": {
@@ -237,7 +237,7 @@
         "occurrences": [
           {
             "location": "garagebooks/claims.py",
-            "line": 336
+            "line": 339
           }
         ]
       },
@@ -376,7 +376,7 @@
           },
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 155
+            "line": 162
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -461,11 +461,11 @@
         "occurrences": [
           {
             "location": "garagebooks/pdfform.py",
-            "line": 138
+            "line": 160
           },
           {
             "location": "garagebooks/pdfform.py",
-            "line": 167
+            "line": 189
           }
         ]
       },
@@ -813,7 +813,7 @@
         "occurrences": [
           {
             "location": "garagebooks/declarations.py",
-            "line": 275
+            "line": 342
           }
         ]
       },
@@ -865,7 +865,7 @@
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 143
+            "line": 145
           },
           {
             "location": "garagebooks/secretbox.py",
@@ -1064,7 +1064,7 @@
         "occurrences": [
           {
             "location": "garagebooks/pdfform.py",
-            "line": 138
+            "line": 160
           }
         ]
       },
@@ -1137,13 +1137,17 @@
             "additionalContext": "RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
           },
           {
+            "location": "garagebooks/declarations.py",
+            "line": 463
+          },
+          {
             "location": "garagebooks/llm.py",
             "line": 162,
             "additionalContext": "Key of the in-memory cache of answers about one photo (not a security control)"
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 144,
+            "line": 146,
             "additionalContext": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
           }
         ]
@@ -1174,7 +1178,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1207,
+            "line": 1208,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
@@ -1184,7 +1188,7 @@
           },
           {
             "location": "garagebooks/pdfform.py",
-            "line": 147
+            "line": 169
           },
           {
             "location": "garagebooks/secretbox.py",
@@ -1193,7 +1197,7 @@
           },
           {
             "location": "garagebooks/wiring.py",
-            "line": 328,
+            "line": 329,
             "additionalContext": "Cache-busting version of a static file (not a security control)"
           }
         ]

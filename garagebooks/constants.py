@@ -73,6 +73,7 @@ MESSAGES = {
     "claims_sync_running": "A sync is already running.",
     "claims_signin": "Sign in to the provider first, then sync again.",
     "claims_schedule_saved": "Automatic sync saved.",
+    "claims_code_saved": "Sign-in code settings saved.",
     "claims_none": "No claims are waiting on the provider: nothing to refresh.",
 }
 

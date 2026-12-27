@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta, timezone
 from flask import (make_response, redirect, render_template, request,
                    url_for)
 
-from .. import db, docinfo, drivestore, onedrive, validation
+from .. import declarations, db, docinfo, drivestore, onedrive, validation
 from ..constants import MESSAGES, STORES
 from .registry import Routes
 from .common import name_example, or_404
-from .declarations import render_declarations
+from .declarations import render_settings
 from .stores import SIGN_INS, store_for
 
 routes = Routes()
@@ -97,7 +97,7 @@ def onedrive_credentials(ctx):
         db.save_onedrive_account(conn, client_secret=ctx.drive.encrypt(secret), refresh_token=None,
                                  account=None, auth_state=None, auth_expires_at=None,
                                  signin_lost_at=None, signin_checked_at=None, mail_refresh_token=None,
-                                 mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None,
+                                 mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None, mail_scope=None,
                                  send_refresh_token=None, send_account=None, send_signin_lost_at=None,
                                  send_signin_checked_at=None, **fields)
     return redirect(url_for("storage_page", msg="credentials"), 303)
@@ -128,7 +128,7 @@ def start_sign_in(ctx, purpose):
         db.save_onedrive_account(
             conn, auth_state=ctx.drive.encrypt(f"{state} {verifier} {purpose}"),
             auth_expires_at=datetime.now(timezone.utc) + timedelta(minutes=SIGN_IN_MINUTES))
-    scopes = SIGN_INS[purpose][1]
+    scopes = sign_in_scopes(ctx, purpose)
     # Not a redirect: Chrome applies form-action to a form POST's redirect.
     # A link (followed by app.js) is a plain navigation, as n8n does it.
     resp = make_response(render_template(
@@ -138,6 +138,13 @@ def start_sign_in(ctx, purpose):
     resp.set_cookie(STATE_COOKIE, state, max_age=SIGN_IN_MINUTES * 60, httponly=True,
                     samesite="Lax", secure=request.is_secure, path=request.script_root or "/")
     return resp
+
+
+def sign_in_scopes(ctx, purpose):
+    """What a sign-in asks for. The mailbox asks to send too only where declarations are set to send from it."""
+    if purpose == "mail" and declarations.mailbox_sends(declarations.settings(ctx)):
+        return onedrive.MAIL_SEND_SCOPES
+    return SIGN_INS[purpose][1]
 
 
 @routes.get("/microsoft/callback")
@@ -161,12 +168,12 @@ def microsoft_callback(ctx):
         db.save_onedrive_account(conn, auth_state=None, auth_expires_at=None)
     purpose = (pending[2:] or ["drive"])[0]     # a sign-in started before the mailbox existed has no third part
     purpose = purpose if purpose in SIGN_INS else "drive"
-    p, scopes = SIGN_INS[purpose][:2]
+    p, scopes = SIGN_INS[purpose][0], sign_in_scopes(ctx, purpose)
     what = {"drive": "OneDrive", "mail": "the mailbox", "send": "the sending account"}[purpose]
 
     def refused(notice):
         if purpose == "send":
-            return render_declarations(ctx, status=400, notice=notice)
+            return render_settings(ctx, status=400, notice=notice)
         return render_storage(ctx, status=400, notice=notice)
 
     if request.args.get("error"):
@@ -186,6 +193,8 @@ def microsoft_callback(ctx):
               f"{p}signin_lost_at": None, f"{p}signin_checked_at": None}
     if purpose != "send":      # the listings are kept by when the sign-in was made
         fields[f"{p}signed_in_at"] = datetime.now(timezone.utc)
+    if purpose == "mail":
+        fields["mail_scope"] = tokens.get("scope") or scopes
     with ctx.connect() as conn:
         db.save_onedrive_account(conn, **fields)
         if purpose == "mail":
@@ -194,8 +203,8 @@ def microsoft_callback(ctx):
             drivestore.wipe(conn)
     ctx.log.info("%s connected", what)
     page, said = {"drive": ("storage_page", "connected"), "mail": ("storage_page", "mail_connected"),
-                  "send": ("declarations_page", "send_connected")}[purpose]
-    resp = redirect(url_for(page, msg=said), 303)
+                  "send": ("settings_claims", "send_connected")}[purpose]
+    resp = redirect(url_for(page, msg=said, _anchor="declarations-sender" if purpose == "send" else None), 303)
     resp.delete_cookie(STATE_COOKIE, path=request.script_root or "/")
     return resp
 
@@ -216,7 +225,7 @@ def mail_disconnect(ctx):
     need_drive(ctx)
     with ctx.connect() as conn:
         db.save_onedrive_account(conn, mail_refresh_token=None, mail_account=None, mail_signin_lost_at=None,
-                                 mail_signin_checked_at=None)
+                                 mail_signin_checked_at=None, mail_scope=None)
         drivestore.MailFolderStore.wipe(conn)
     ctx.log.info("mailbox disconnected")
     return redirect(url_for("storage_page", msg="mail_disconnected"), 303)

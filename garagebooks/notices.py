@@ -251,7 +251,7 @@ def claimable_notices(conn, tz):
     if looked is None:
         return []
     rows = [r for r in db.recent_unclaimed(conn, CLAIMABLE_DAYS) if r["created_at"] < looked]
-    ready = claims.ready_ids(rows, db.lease_spans(conn), tz)
+    ready = claims.ready_ids(rows, db.lease_spans(conn), db.per_km_spans(conn), tz)
     found = []
     for r in reversed([r for r in rows if r["id"] in ready]):
         what = " ".join(x for x in (r["vendor"], _money(r["amount"])) if x)
@@ -263,7 +263,7 @@ def claimable_notices(conn, tz):
     return found
 
 
-DECLARATIONS = ("Open declarations", "/settings/declarations")
+DECLARATIONS = ("Open declarations", "/claims")
 
 
 def declaration_notices(conn, tz_now):
@@ -287,7 +287,7 @@ def declaration_notices(conn, tz_now):
                             "Odometer declaration can't be made", row["problem"], "error", DECLARATIONS))
     account = db.onedrive_account(conn)
     lost = account and account["send_signin_lost_at"]
-    if lost and row and row["enabled"]:
+    if lost and row and row["enabled"] and row["send_from"] == "other":   # the mailbox's is told as its own
         found.append(Notice(f"send_signin:{lost.astimezone(tz_now.tzinfo).date()}", "Sending sign-in lost",
                             "Microsoft no longer accepts the sign-in that emails odometer declarations. Connect the "
                             "sending account again.", "error", DECLARATIONS))

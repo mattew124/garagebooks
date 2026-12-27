@@ -199,6 +199,10 @@ by FBT year are listed under **Settings → Tax**, with where each came from and
 [scheduled job](scheduled-jobs.md) reads them from the ATO each week, so there is nothing to type. The distance needs the odometer, so with no
 reading it says *not known* rather than counting it as nothing.
 
+Ticking it means home charging is **claimed per kilometre**, with [odometer declarations](odometer-declarations.md):
+that car's charging expenses in the lease's dates are not offered for claiming and count as paid personally (see
+[the calculations](lease-calculations.md)).
+
 The formulas, their simplifications and a worked example are on
 [Novated lease calculations](lease-calculations.md#cost-after-tax-l5).
 

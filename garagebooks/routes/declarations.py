@@ -1,5 +1,5 @@
-"""The Odometer declarations settings page: its settings and form template, the preview, sending now, and the history.
-What a declaration says and how it is sent is declarations.py."""
+"""Odometer declarations: what is set on Settings, Claims (with the claim sign-in's and schedule's settings), and the
+preview, sending now and history on the Claims page. What a declaration says and how it is sent is declarations.py."""
 
 import io
 import re
@@ -7,7 +7,8 @@ from datetime import date, time
 
 from flask import redirect, render_template, request, send_file, url_for
 
-from .. import db, declarations, onedrive, pdfform, storage, validation
+from .. import claims as claim_lib
+from .. import db, declarations, formtext, onedrive, pdfform, storage, validation
 from ..constants import MESSAGES
 from .common import or_404, today_here
 from .registry import Routes
@@ -19,7 +20,8 @@ EMAIL = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+")
 STATUS = {"prepared": "Prepared, not sent yet", "uploaded": "Filed, not sent yet", "sending": "Delivery not known",
           "sent": "Sent", "failed": "Not sent: will be tried again", "discarded": "Discarded"}
 PICK = {"title": "Folder for declaration copies", "browse": "declarations_browse",
-        "choose": "declarations_folder", "cancel": "declarations_page"}
+        "choose": "declarations_folder", "cancel": "settings_claims"}
+SENDERS = ("mailbox", "other")
 
 
 def register(app, ctx):
@@ -32,31 +34,76 @@ def status_label(row):
     return STATUS[row["status"]]
 
 
-def render_declarations(ctx, status=200, errors=None, notice=None, sent=None):
-    """The settings page. `sent` is a refused form, shown back as it was typed."""
+def in_use(row):
+    """Are declarations set up at all (so that the Claims page is worth having without a claims connector)?"""
+    return row["template"] is not None or row["enabled"]
+
+
+def _form_view(row, sent):
+    """The form's fields as the page lists them: the words beside each, what can fill it and what is selected."""
+    fields = declarations.template_fields(row)
+    if not fields:
+        return []
+    labels, state_labels = formtext.labels(bytes(row["template"]))
+    chosen = declarations.mapping(row, fields)
+    suggested = declarations.suggestions(row, fields, labels)
+    out = []
+    for f in declarations.fillable(fields):
+        options = declarations.choices(row, f)
+        for state in f.options:
+            said = state_labels.get((f.name, state))
+            options[declarations.STATE + state] = f"Tick: {said or state}"
+        source = sent.get(f"source:{f.name}") if sent else suggested.get(f.name, chosen[f.name]["source"])
+        if source and source not in options and source.startswith(declarations.PROFILE):
+            options[source] = f"{source[len(declarations.PROFILE):]} (not in the provider's profile now)"
+        out.append({"name": f.name, "label": labels.get(f.name, ""), "value": f.value, "button": f.kind == pdfform.BUTTON,
+                    "options": options, "source": source, "suggested": not sent and f.name in suggested,
+                    "text": sent.get(f"text:{f.name}", "") if sent else chosen[f.name]["text"]})
+    return out
+
+
+def render_settings(ctx, status=200, errors=None, notice=None, sent=None):
+    """Settings, Claims. `sent` is a refused declaration form, shown back as it was typed."""
     with ctx.connect() as conn:
         row = db.declaration_settings(conn)
         cars = db.cars(conn)
         account = db.onedrive_account(conn) if ctx.drive is not None else None
-        history = db.recent_declarations(conn)
-        last = declarations.previous(conn, row) if row["car_id"] else None
-        recorded = bool(row["car_id"] and db.last_declared(conn, row["car_id"]))
-    fields = declarations.template_fields(row)
+    reconnect = bool(declarations.mailbox_sends(row) and account and account["mail_refresh_token"]
+                     and not declarations.may_send(account))
     return render_template(
-        "settings_declarations.html", row=row, sent=sent, errors=errors or {}, notice=notice, cars=cars,
+        "settings_claims.html", row=row, sent=sent, errors=errors or {}, notice=notice, cars=cars,
         message=MESSAGES.get(request.args.get("msg", "")), fetched=request.args.get("fetched"),
-        fields=fields, mapping=declarations.mapping(row, fields), signatures=declarations.signature_fields(fields),
-        choices=declarations.SOURCES, today=today_here(ctx),
-        date_formats=declarations.DATE_FORMATS, default_name=declarations.DEFAULT_NAME,
-        default_year_end=declarations.DEFAULT_YEAR_END_NAME, history=history, status_label=status_label,
-        last=last, recorded=recorded, due=last and declarations.due_on(last[0], row["every_days"]),
-        account=account, can_encrypt=ctx.secret_box is not None,
+        fields=_form_view(row, sent), signatures=declarations.signature_fields(declarations.template_fields(row)),
+        profile=declarations.profile_values(row), today=today_here(ctx), date_formats=declarations.DATE_FORMATS,
+        default_name=declarations.DEFAULT_NAME, default_year_end=declarations.DEFAULT_YEAR_END_NAME,
+        account=account, reconnect=reconnect, send_from=row["send_from"] or "mailbox",
+        can_encrypt=ctx.secret_box is not None, in_use=in_use(row),
         registered=bool(account and account["client_id"]), connector=ctx.connector is not None), status
 
 
-@routes.get("/settings/declarations")
-def declarations_page(ctx):
-    return render_declarations(ctx)
+def claims_view(ctx, conn):
+    """What the Claims page shows of declarations."""
+    row = db.declaration_settings(conn)
+    last = declarations.previous(conn, row) if row["car_id"] else None
+    return {"row": row, "last": last, "recorded": bool(row["car_id"] and db.last_declared(conn, row["car_id"])),
+            "due": last and declarations.due_on(last[0], row["every_days"]), "history": db.recent_declarations(conn),
+            "status_label": status_label, "in_use": in_use(row), "report": declarations.per_km_report(ctx, conn)}
+
+
+@routes.get("/settings/claims")
+def settings_claims(ctx):
+    return render_settings(ctx)
+
+
+@routes.post("/settings/claims/code")
+def claims_code_save(ctx):
+    or_404(ctx.connector)
+    channel, mail_from = request.form.get("channel"), request.form.get("mail_from", "").strip()
+    if channel not in ("sms", "email") or len(mail_from) > 200:
+        return render_settings(ctx, 400, notice="Choose SMS or email, and give the word in 200 characters or fewer.")
+    with ctx.connect() as conn:
+        db.save_claims_code(conn, channel, mail_from or claim_lib.mail_word(None))
+    return redirect(url_for("settings_claims", msg="claims_code_saved", _anchor="signin-code"), 303)
 
 
 def _whole(low, high, what):
@@ -109,6 +156,19 @@ def _stamp(raw):
     return value
 
 
+def _form_url(raw):
+    value = (raw or "").strip()
+    if value and (len(value) > 2000 or not re.fullmatch(r"https?://[^\s]+", value)):
+        raise ValueError("Enter a web address starting with https://.")
+    return value or None
+
+
+def _send_from(raw):
+    if raw not in SENDERS:
+        raise ValueError("Choose which account sends.")
+    return raw
+
+
 def _date_format(raw):
     if raw not in declarations.DATE_FORMATS:
         raise ValueError("Choose a date format from the list.")
@@ -145,7 +205,8 @@ def _parsers(today, row):
         "subject": keeping("subject", _line(200, "Odometer declaration")),
         "body": keeping("body", _words(5000, "Please find my odometer declaration attached.")),
         "date_format": keeping("date_format", _date_format),
-        "account_id_override": keeping("account_id_override", _line(100)),
+        "form_url": keeping("form_url", _form_url),
+        "send_from": keeping("send_from", _send_from),
         "signer_name": keeping("signer_name", _line(64)),
         "stamp_text": keeping("stamp_text", _stamp),
         "name_format": keeping("name_format", lambda raw: declarations.parse_name_pattern(raw, declarations.DEFAULT_NAME)),
@@ -169,18 +230,21 @@ def _car(raw, row, cars):
 
 
 def _field_choices(row):
-    """What each form field takes, from source:<field name> and text:<field name>."""
-    chosen, errors = dict(row["fields"]), {}
-    for f in declarations.template_fields(row):
+    """What each form field takes, from source:<field name> and text:<field name>. -> (the choices, errors, was any
+    posted)."""
+    chosen, errors, posted = dict(row["fields"]), {}, False
+    for f in declarations.fillable(declarations.template_fields(row)):
         source = request.form.get(f"source:{f.name}")
         if source is None:
             continue
+        posted = True
         text = request.form.get(f"text:{f.name}", "").strip()
-        if source not in declarations.SOURCES or len(text) > 500:
+        known = source in declarations.choices(row, f) or source == chosen.get(f.name, {}).get("source")
+        if not known or len(text) > 500:
             errors["fields"] = "Choose what fills each field, with fixed text of at most 500 characters."
             continue
         chosen[f.name] = {"source": source, "text": text}
-    return chosen, errors
+    return chosen, errors, posted
 
 
 def _read_settings(ctx, row, cars):
@@ -196,8 +260,10 @@ def _read_settings(ctx, row, cars):
         errors["car_id"] = str(exc)
     for box in ("enabled", "email_on", "sign_on", "split_on"):
         values[box] = bool(request.form.get(box))
-    values["fields"], field_errors = _field_choices(row)
+    values["fields"], field_errors, posted = _field_choices(row)
     errors.update(field_errors)
+    if posted:       # the fields these choices were made for: a form with others isn't sent until looked at
+        values["mapped_fields"] = declarations.field_set(declarations.template_fields(row))
     signature = request.form.get("signature_field", row["signature_field"] or "")
     if signature and signature not in declarations.signature_fields(declarations.template_fields(row)):
         errors["signature_field"] = "Choose a signature field from the list."
@@ -226,24 +292,32 @@ def _cross_check(ctx, values):
             errors["car_id"] = "Choose the car the declarations are for."
         if values["email_on"] and not values["recipient"]:
             errors["recipient"] = "Enter the address to send to, or turn email off."
+        if values["car_id"] is not None:
+            with ctx.connect() as conn:
+                per_km = declarations.per_km_on(conn, values["car_id"], today_here(ctx))
+            if not per_km:
+                errors["enabled"] = ("Declarations need a current lease for this car with home charging reimbursed at "
+                                     "the ATO's cents-per-km rate: tick it on the lease first.")
     return errors
 
 
-@routes.post("/settings/declarations")
+@routes.post("/settings/claims/declaration")
 def declarations_save(ctx):
     with ctx.connect() as conn:
         row, cars = db.declaration_settings(conn), db.cars(conn)
     values, errors = _read_settings(ctx, row, cars)
+    if values.get("enabled") and not values.get("send_from"):
+        values["send_from"] = "mailbox"      # turned on without choosing: the default, and asked for as such
     if errors:
-        return render_declarations(ctx, 400, errors, sent=request.form)
+        return render_settings(ctx, 400, errors, sent=request.form)
     with ctx.connect() as conn:
         db.save_declaration_settings(conn, **values)
         db.note_declaration_problem(conn, None)       # it is looked at afresh
     ctx.log.info("odometer declaration settings saved")
-    return redirect(url_for("declarations_page", msg="settings"), 303)
+    return redirect(url_for("settings_claims", msg="settings", _anchor="declarations"), 303)
 
 
-@routes.post("/settings/declarations/template")
+@routes.post("/settings/claims/declaration/template")
 def declarations_template(ctx):
     upload = request.files.get("template")
     data = upload.read(pdfform.MAX_TEMPLATE_BYTES + 1) if upload else b""
@@ -260,26 +334,43 @@ def declarations_template(ctx):
         except pdfform.FormError as exc:
             error = str(exc)
     if error:
-        return render_declarations(ctx, 400, {"template": error})
-    declarations.fetch_account_id(ctx)        # so a field already holding it is recognised
-    return redirect(url_for("declarations_page", msg="declaration_template"), 303)
+        return render_settings(ctx, 400, {"template": error})
+    if ctx.connector is not None:
+        declarations.fetch_profile(ctx)        # so that fields can be suggested
+    return redirect(url_for("settings_claims", msg="declaration_template", _anchor="form-fields"), 303)
 
 
-@routes.post("/settings/declarations/account")
-def declarations_account(ctx):
-    said = declarations.fetch_account_id(ctx)
-    return redirect(url_for("declarations_page", fetched=said, _anchor="account"), 303)
+@routes.post("/settings/claims/declaration/profile")
+def declarations_profile(ctx):
+    said = declarations.fetch_profile(ctx)
+    return redirect(url_for("settings_claims", fetched=said, _anchor="form"), 303)
+
+
+@routes.post("/settings/claims/declaration/form")
+def declarations_form(ctx):
+    said = declarations.fetch_form(ctx)
+    if ctx.connector is not None:
+        declarations.fetch_profile(ctx)
+    return redirect(url_for("settings_claims", fetched=said, _anchor="form"), 303)
+
+
+@routes.get("/settings/claims/declaration/form.pdf")
+def declarations_form_pdf(ctx):
+    """The form as stored, to look at beside its fields."""
+    row = declarations.settings(ctx)
+    or_404(row["template"])
+    return send_file(io.BytesIO(bytes(row["template"])), mimetype="application/pdf", download_name=row["template_name"])
 
 
 # ---- the sending account ----------------------------------------------------------------------------------------
 
-@routes.post("/settings/declarations/connect")
+@routes.post("/settings/claims/declaration/connect")
 def declarations_connect(ctx):
     from .onedrive_routes import start_sign_in      # it imports this module
     return start_sign_in(ctx, "send")
 
 
-@routes.post("/settings/declarations/disconnect")
+@routes.post("/settings/claims/declaration/disconnect")
 def declarations_disconnect(ctx):
     or_404(ctx.drive)
     with ctx.connect() as conn:
@@ -287,7 +378,7 @@ def declarations_disconnect(ctx):
                                  send_signin_checked_at=None)
     ctx.kept["send"].clear()
     ctx.log.info("sending account disconnected")
-    return redirect(url_for("declarations_page", msg="send_disconnected"), 303)
+    return redirect(url_for("settings_claims", msg="send_disconnected", _anchor="declarations-sender"), 303)
 
 
 # ---- the folder for copies --------------------------------------------------------------------------------------
@@ -296,7 +387,7 @@ def _onedrive(ctx):
     return or_404(store_for(ctx, "onedrive"))
 
 
-@routes.get("/settings/declarations/browse")
+@routes.get("/settings/claims/declaration/browse")
 def declarations_browse(ctx):
     store = _onedrive(ctx)
     wanted = request.args.get("folder")
@@ -306,12 +397,12 @@ def declarations_browse(ctx):
     try:
         here, children, _ = store.browse(folder_id, fresh=wanted is None)
     except storage.StorageError as exc:
-        return render_declarations(ctx, 400, notice=exc.user_message)
+        return render_settings(ctx, 400, notice=exc.user_message)
     return render_template("browse.html", kind="onedrive", pick=PICK, car=None, here=here, children=children,
                            is_root=folder_id is None or here["is_root"], error=None, new_name="")
 
 
-@routes.post("/settings/declarations/folder")
+@routes.post("/settings/claims/declaration/folder")
 def declarations_folder(ctx):
     if request.form.get("clear"):
         chosen = {"id": None, "path": None}
@@ -319,50 +410,56 @@ def declarations_folder(ctx):
         try:
             chosen = _onedrive(ctx).folder(request.form.get("folder_id") or None)
         except storage.StorageError as exc:
-            return render_declarations(ctx, 400, notice=exc.user_message)
+            return render_settings(ctx, 400, notice=exc.user_message)
     with ctx.connect() as conn:
         db.save_declaration_settings(conn, folder_id=chosen["id"], folder_path=chosen["path"])
-    return redirect(url_for("declarations_page", msg="declaration_folder"), 303)
+    return redirect(url_for("settings_claims", msg="declaration_folder", _anchor="folder"), 303)
 
 
 # ---- preview, send now, history ---------------------------------------------------------------------------------
 
+def _refused(ctx, notice, status=400):
+    from .claims import render_claims      # it imports this module
+    return render_claims(ctx, status=status, notice=notice)
+
+
 def _preview(ctx):
-    """Today's PDFs, made and thrown away: nothing is saved, sent or uploaded."""
+    """Today's PDFs, made and thrown away: nothing is saved, sent or uploaded. -> (plan, parts, why the stored copy of
+    the form was used, or None)."""
     now = declarations.now_here(ctx)
+    row, stored, _new = declarations.latest_form(ctx, declarations.settings(ctx))
     with ctx.connect() as conn:
-        row = db.declaration_settings(conn)
         what = declarations.plan(ctx, conn, row, now)
-        return what, declarations.render(ctx, conn, row, what, now, keep_certificate=False)
+        return what, declarations.render(ctx, conn, row, what, now, keep_certificate=False), stored
 
 
-@routes.get("/settings/declarations/preview")
+@routes.get("/claims/declarations/preview")
 def declarations_preview(ctx):
     try:
-        what, parts = _preview(ctx)
+        what, parts, stored = _preview(ctx)
     except (declarations.Refused, pdfform.FormError) as exc:
-        return render_declarations(ctx, 400, notice=str(exc))
-    return render_template("declarations_preview.html", plan=what, parts=parts)
+        return _refused(ctx, str(exc))
+    return render_template("declarations_preview.html", plan=what, parts=parts, stored=stored)
 
 
-@routes.get("/settings/declarations/preview/<int:number>.pdf")
+@routes.get("/claims/declarations/preview/<int:number>.pdf")
 def declarations_preview_pdf(ctx, number):
     try:
-        _what, parts = _preview(ctx)
+        _what, parts, _stored = _preview(ctx)
     except (declarations.Refused, pdfform.FormError) as exc:
-        return render_declarations(ctx, 400, notice=str(exc))
+        return _refused(ctx, str(exc))
     part = or_404(parts[number] if number < len(parts) else None)
     return send_file(io.BytesIO(part["pdf"]), mimetype="application/pdf", download_name=part["filename"])
 
 
-@routes.post("/settings/declarations/send")
+@routes.post("/claims/declarations/send")
 def declarations_send(ctx):
     """Without `confirm`, what would be sent; with it (the value that page carried), send it."""
     expect = request.form.get("confirm")
     try:
         if expect:
             said = declarations.send(ctx, expect=expect)
-            return redirect(url_for("declarations_page", fetched=said[:1].upper() + said[1:] + "."), 303)
+            return redirect(url_for("claims_page", declared=said[:1].upper() + said[1:] + ".", _anchor="declarations"), 303)
         now = declarations.now_here(ctx)
         with ctx.connect() as conn:
             row, unfinished = db.declaration_settings(conn), db.open_declaration(conn)
@@ -376,9 +473,9 @@ def declarations_send(ctx):
                 declarations.check_form(ctx, row)
                 parts, token = what.parts, what.fingerprint
     except (declarations.Refused, pdfform.FormError) as exc:
-        return render_declarations(ctx, 400, notice=str(exc))
+        return _refused(ctx, str(exc))
     except onedrive.OneDriveError as exc:
-        return render_declarations(ctx, 400, notice=exc.user_message)
+        return _refused(ctx, exc.user_message)
     return render_template("declarations_confirm.html", row=row, parts=parts, token=token, resume=unfinished)
 
 
@@ -388,24 +485,25 @@ def _resolve(ctx, declaration_id, sent):
     try:
         done = declarations.resolve(ctx, declaration_id, sent)
     except declarations.Refused as exc:
-        return render_declarations(ctx, 409, notice=str(exc))
+        return _refused(ctx, str(exc), 409)
     if not done:
-        return render_declarations(ctx, 409, notice="That declaration has moved on: check its status below.")
+        return _refused(ctx, "That declaration has moved on: check its status below.", 409)
     ctx.log.info("declaration %d %s by the owner", declaration_id, "marked sent" if sent else "discarded")
-    return redirect(url_for("declarations_page", msg="declaration_marked" if sent else "declaration_discarded"), 303)
+    return redirect(url_for("claims_page", msg="declaration_marked" if sent else "declaration_discarded",
+                            _anchor="declarations"), 303)
 
 
-@routes.post("/settings/declarations/<int:declaration_id>/sent")
+@routes.post("/claims/declarations/<int:declaration_id>/sent")
 def declarations_mark_sent(ctx, declaration_id):
     return _resolve(ctx, declaration_id, True)
 
 
-@routes.post("/settings/declarations/<int:declaration_id>/discard")
+@routes.post("/claims/declarations/<int:declaration_id>/discard")
 def declarations_discard(ctx, declaration_id):
     return _resolve(ctx, declaration_id, False)
 
 
-@routes.get("/settings/declarations/file/<int:part_id>.pdf")
+@routes.get("/claims/declarations/file/<int:part_id>.pdf")
 def declarations_file(ctx, part_id):
     with ctx.connect() as conn:
         part = or_404(db.declaration_part(conn, part_id))

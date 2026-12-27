@@ -22,7 +22,7 @@ PAGES = (
     Page("Connections", "Tesla invoices and service history", "tesla_page", ("tesla",)),
     Page("Connections", "Linkt toll import", "linkt_import_page", ("linkt_",)),
     Page("Connections", "Bank statement check", "statement_page", ("statement_",)),
-    Page("Connections", "Odometer declarations", "declarations_page", ("declarations_",)),
+    Page("Connections", "Claims", "settings_claims", ("declarations_", "claims_code")),
     Page("Connections", "Notifications", "settings_notifications", ("notifications_",)),
     Page("Connections", "Reading with AI", "settings_ai", ("ai_",)),
     Page("System", "Scheduled jobs", "settings_jobs"),

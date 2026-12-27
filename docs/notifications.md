@@ -137,7 +137,7 @@ tap the notice or its button. Other services get the address as the last line of
 |---|---|
 | Reminders, registration and lease end | Reminders |
 | Map downloaded | Reminders, at the map updates |
-| Odometer declarations | Settings → Odometer declarations |
+| Odometer declarations | The Claims page |
 | New invoice | **Accept**: imports it, then the expense list (or [opens nothing](#accept-without-opening-the-browser)); **Open** (and the tap): that car's import page, for that invoice alone |
 | Emails waiting to import | That car's mailbox import page |
 | Microsoft client secret and sign-ins | Invoice storage |

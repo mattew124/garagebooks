@@ -27,6 +27,7 @@ MAX_TEMPLATE_BYTES = 2 * 1024 * 1024       # it goes out again as an email attac
 MAX_FIELDS = 300
 MAX_DEPTH = 10
 READ_ONLY = 1                              # the field flag (/Ff, bit 1)
+PUSH_BUTTON = 1 << 16                      # a button that does something, and holds no choice
 CERTIFICATE_DAYS = 3650
 
 
@@ -39,6 +40,7 @@ class Field:
     name: str          # fully qualified: parent.child
     kind: str          # TEXT, CHOICE, BUTTON or SIGNATURE
     value: str         # what the template holds now ("" for nothing)
+    options: tuple = ()   # a tick box's or option group's "on" states
 
 
 def _open(data):
@@ -82,14 +84,26 @@ def _terminals(pdf):
         yield from walk(top, "", None, None, 0)
 
 
+def on_states(widget):
+    """The states that show a button widget as chosen (the names of its drawings, but for Off)."""
+    drawings = widget.get("/AP")
+    normal = None if drawings is None else drawings.get("/N")
+    if not isinstance(normal, pikepdf.Dictionary):
+        return ()
+    return tuple(str(key)[1:] for key, _drawing in normal.items() if str(key) != "/Off")
+
+
 def fields(data):
     """The form's fields, in the form's own order, one for each name. Raises FormError."""
     with _open(data) as pdf:
         found = {}
-        for name, kind, value, _obj, _widgets in _terminals(pdf):
+        for name, kind, value, obj, widgets in _terminals(pdf):
             if kind == SIGNATURE and value is not None:
                 raise FormError("That PDF is already signed. Use a blank copy of the form.")
-            found.setdefault(name, Field(name, kind, "" if kind == SIGNATURE else _value(value)))
+            options = ()
+            if kind == BUTTON and not int(obj.get("/Ff", 0)) & PUSH_BUTTON:
+                options = tuple(dict.fromkeys(s for w in widgets for s in on_states(w)))
+            found.setdefault(name, Field(name, kind, "" if kind == SIGNATURE else _value(value), options))
     if not found:
         raise FormError("That PDF has no form fields to fill in.")
     if len(found) > MAX_FIELDS:
@@ -97,8 +111,9 @@ def fields(data):
     return list(found.values())
 
 
-def fill(template, values, signature_field=None):
-    """`template` with each text or choice field named in `values` set to its text, everything else as it was, and
+def fill(template, values, signature_field=None, states=None):
+    """`template` with each text or choice field named in `values` set to its text, each tick box or option group named
+    in `states` set to that state ("Off" for none), everything else as it was, and
     `signature_field` read-only. Viewers are asked to draw the values (NeedAppearances), and the filled fields get
     their own drawing too, for the viewers that don't."""
     with _open(template) as pdf:
@@ -118,6 +133,13 @@ def fill(template, values, signature_field=None):
                     if "/AP" in widget:
                         del widget["/AP"]
                 continue
+            if states and name in states and kind == BUTTON:
+                state = states[name]
+                if state != "Off" and not any(state in on_states(w) for w in widgets):
+                    raise FormError(f"The form field {name} has no option {state}.")
+                obj.V = pikepdf.Name("/" + state)
+                for widget in widgets:
+                    widget["/AS"] = pikepdf.Name("/" + (state if state in on_states(widget) else "Off"))
             if name == signature_field and kind == SIGNATURE:
                 obj["/Ff"] = int(obj.get("/Ff", 0)) | READ_ONLY
             untouched += [(widget, widget.get("/AP")) for widget in widgets]

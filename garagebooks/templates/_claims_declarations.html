@@ -1,0 +1,67 @@
+<section class="card stack" id="declarations">
+  <h2 class="card-title">Odometer declarations</h2>
+  {% if declared.last %}<p>{{ 'Last declared' if declared.recorded else 'Carries on from' }} {{ declared.last[0]|day }} at {{ declared.last[1]|km }}. Due from <strong>{{ declared.due|day }}</strong>.</p>
+  {% else %}<p>Choose the car, and enter the last declaration made before GarageBooks, under <a href="{{ url_for('settings_claims', _anchor='declarations') }}">Claim settings</a>.</p>{% endif %}
+  {% if declared.in_use %}
+  <div class="row">
+    <a class="button secondary" href="{{ url_for('declarations_preview') }}">Preview</a>
+    <form method="post" action="{{ url_for('declarations_send') }}"><button type="submit" class="button">Send now…</button></form>
+  </div>
+  <small>Preview makes today's PDF to look at: nothing is saved, filed or sent.</small>
+  {% endif %}
+</section>
+{% set report = declared.report %}
+{% if report %}
+<section class="card stack" id="per-km">
+  <h2 class="card-title">Claimed per kilometre</h2>
+  <p><small>Each sent declaration's distance at the ATO's home charging rate for its FBT year, beside the provider's per-kilometre payments.</small></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>FBT year</th><th>Expected</th><th>Paid</th><th>Difference</th></tr></thead>
+    <tbody>
+    {% for y in report.years %}
+      <tr><td>{{ y.label }}</td><td>{{ y.expected|money if y.expected is not none else 'not known' }}</td><td>{{ y.paid|money }}</td>
+        <td>{{ y.difference|money if y.difference is not none else 'not known' }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td>All years</td><td>{{ report.expected|money if report.expected is not none else 'not known' }}</td>
+      <td>{{ report.paid|money }}</td><td>{{ (report.paid - report.expected)|money if report.expected is not none else 'not known' }}</td></tr></tfoot>
+  </table></div>
+  {% if report.lines %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Period</th><th>Distance</th><th>Cents per km</th><th>Expected</th></tr></thead>
+    <tbody>
+    {% for line in report.lines %}
+      <tr><td>{{ line.from|day }} to {{ line.to|day }}<br><small>{{ line.car_name }}</small></td>
+        <td>{{ line.km|km if line.km is not none else 'not known' }}</td>
+        <td>{{ '%.2f'|format(line.cents) if line.cents is not none else 'not known' }}</td>
+        <td>{{ line.expected|money if line.expected is not none else 'not known' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
+<section class="card stack" id="history">
+  <h2 class="card-title">Declarations sent</h2>
+  {% if not declared.history %}<p class="empty">No declarations yet.</p>{% else %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Made</th><th>Files and periods</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for d in declared.history %}
+      <tr>
+        <td>{{ d.created_at|when }}<br><small>{{ d.car_name }}</small></td>
+        <td>{% for p in d.parts %}<a href="{{ url_for('declarations_file', part_id=p.id) }}">{{ p.filename }}</a><br>
+          <small>{{ p.opening_date|day }} ({{ p.opening_odometer|km }}) to {{ p.closing_date|day }} ({{ p.closing_odometer|km }})</small><br>{% endfor %}</td>
+        <td>{{ declared.status_label(d) }}{% if d.recipient %}<br><small>{{ d.recipient }}</small>{% endif %}
+          {% if d.error %}<br><small class="error">{{ d.error }}</small>{% endif %}
+          {% if d.status == 'sending' %}<form method="post" action="{{ url_for('declarations_mark_sent', declaration_id=d.id) }}"
+              data-confirm="Mark it sent? The next declaration carries on from it."><button type="submit" class="secondary">Mark sent</button></form>{% endif %}
+          {% if d.status not in ('sent', 'discarded') %}<form method="post" action="{{ url_for('declarations_discard', declaration_id=d.id) }}"
+              data-confirm="Discard this declaration? A new one is made when next due."><button type="submit" class="linklike">Discard</button></form>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>

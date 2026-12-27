@@ -1,5 +1,6 @@
 """Odometer declarations: every so often, fill the provider's PDF form with the car's readings, sign it, file a copy in
-OneDrive and email it (Settings, Odometer declarations; docs/odometer-declarations.md).
+OneDrive and email it (Settings, Claims; docs/odometer-declarations.md). They are how a lease claimed by the
+kilometre is claimed: the form, and the values that describe the person, can come from the claims connector.
 
 The same email is never sent twice. A declaration is recorded, with its PDFs, before anything leaves the app, and
 each step is committed on a connection of its own:
@@ -14,6 +15,8 @@ web app and the job) from making or sending at once.
 
 import base64
 import contextlib
+import difflib
+import hashlib
 import logging
 import re
 import string
@@ -24,29 +27,33 @@ from zoneinfo import ZoneInfo
 from cryptography.fernet import InvalidToken
 
 from . import claims as claim_lib
-from . import db, jobs, pdfform, sources, storage
+from . import db, jobs, lease, pdfform, sources, storage
 from .onedrive import NotConnected, OneDriveError, SignInExpired, graph_error
 from .routes.stores import access_token
 
 log = logging.getLogger("garagebooks.declarations")
 
-KEEP, FIXED, ACCOUNT = "keep", "text", "account_id"
+KEEP, FIXED = "keep", "text"
+PROFILE, STATE = "profile:", "state:"       # a value of the connector's profile; a tick box's or option's state
 SOURCES = {KEEP: "Keep as in the template", FIXED: "Fixed text", "opening_date": "Opening date",
            "opening_odometer": "Opening odometer", "closing_date": "Closing date",
-           "closing_odometer": "Closing odometer", "date_signed": "Date signed", ACCOUNT: "Provider account id"}
+           "closing_odometer": "Closing odometer", "date_signed": "Date signed"}
 NEEDED = ("closing_date", "closing_odometer")      # a form sent without them declares nothing
 DATE_FORMATS = ("%d/%m/%y", "%d/%m/%Y", "%d-%m-%Y", "%d %b %Y", "%d %B %Y", "%Y-%m-%d")
 DEFAULT_NAME = "{closing_date:%y%m%d} - {closing_odo} Form.pdf"
-DEFAULT_YEAR_END_NAME = "{run_date:%y%m%d} - 31 Mar ({closing_odo}).pdf"
+DEFAULT_YEAR_END_NAME = "{run_date:%y%m%d} - {closing_date:%d %b} ({closing_odo}).pdf"
 NAME_DATES = ("closing_date", "opening_date", "run_date")
 NAME_NUMBERS = ("closing_odo", "opening_odo")
 NAME_DATE_CODES = "yYmdbBaAjHM%"             # none of these can put a slash or a colon in a name
 NAME_FORBIDDEN = '"*:<>?/\\|'
 NAME_LENGTH = 120
 MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024       # sendMail takes about 4 MB with the files written out as text
-ACCOUNT_ID_AGE = timedelta(days=1)
+PROFILE_AGE = timedelta(days=1)
 SENDER_CHECK_EVERY = timedelta(days=1)
 
+CHANGED = ("The form's fields have changed since you chose what fills them, so nothing was sent. Check the mapping "
+           "under Settings, Claims, and save it.")
+STORED = "The stored copy of the form was used"
 UNKNOWN = ("It isn't known whether this declaration was delivered, so it won't be sent again. Check the sending "
            "account's Sent Items, then mark it sent or discard it.")
 
@@ -98,8 +105,19 @@ def now_here(ctx):
     return datetime.now(ZoneInfo(ctx.tz))
 
 
-def account_id(row):
-    return row["account_id_override"] or row["account_id"]
+def mailbox_sends(row):
+    """Was the mailbox chosen to send from? (Until something is saved it is only the default, and not asked for.)"""
+    return row["send_from"] == "mailbox" and row["email_on"]
+
+
+def sender(row):
+    """The sign-in that sends: "mail" (the connected mailbox) or "send" (a different account)."""
+    return "send" if row["send_from"] == "other" else "mail"
+
+
+def may_send(account):
+    """Was the mailbox's sign-in granted Mail.Send?"""
+    return bool(account and account["mail_refresh_token"] and "Mail.Send" in (account["mail_scope"] or ""))
 
 
 # ---- dates -----------------------------------------------------------------------------------------------------
@@ -155,6 +173,17 @@ def _reading(ctx, conn, car_id, when, since):
     return round(found.km)
 
 
+def per_km_on(conn, car_id, day):
+    return claim_lib.covered(db.per_km_spans(conn), car_id, day)
+
+
+def _check_per_km(conn, car, day):
+    if not per_km_on(conn, car["id"], day):
+        raise Refused(f"{car['name']} has no lease covering {day:%d/%m/%Y} with home charging reimbursed at the ATO's "
+                      "cents-per-km rate, and declarations are only for claiming by the kilometre. Tick it on the lease, "
+                      "or turn declarations off.")
+
+
 def plan(ctx, conn, row, now):
     """What today's declaration would say. Raises Refused."""
     car = next((c for c in db.cars(conn) if c["id"] == row["car_id"]), None)
@@ -175,6 +204,7 @@ def plan(ctx, conn, row, now):
         if km < odometer:
             raise Refused(f"The odometer on {closing:%d/%m/%Y} ({km:,} km) is lower than the opening reading "
                           f"({odometer:,} km). Correct the readings, then try again.")
+        _check_per_km(conn, car, closing)
         parts.append(Part(opening, odometer, closing, km, year_end))
         odometer = km
     return Plan(car["id"], car["name"], tuple(parts))
@@ -186,17 +216,54 @@ def template_fields(row):
     return pdfform.fields(bytes(row["template"])) if row["template"] else []
 
 
+def field_set(fields):
+    """What a mapping is made for: the form's fields, as stored in mapped_fields."""
+    return sorted([f.name, f.kind, list(f.options)] for f in fields)
+
+
+def profile_values(row):
+    """{key: {label, value}} of the connector's last profile."""
+    return {v["key"]: v for v in (row["profile"] or {}).get("values", [])}
+
+
+def choices(row, field):
+    """What can fill this field -> {source: label}, given the state labels too by the caller."""
+    if field.kind == pdfform.BUTTON:
+        return {KEEP: SOURCES[KEEP], STATE + "Off": "Nothing ticked",
+                **{STATE + s: f"Tick: {s}" for s in field.options}}
+    return {**SOURCES, **{PROFILE + key: f"{v['label']} ({v['value']})" for key, v in profile_values(row).items()}}
+
+
+def fillable(fields):
+    return [f for f in fields if f.kind in (pdfform.TEXT, pdfform.CHOICE) or (f.kind == pdfform.BUTTON and f.options)]
+
+
 def mapping(row, fields):
-    """What fills each text and choice field -> {name: {"source", "text"}}: what the owner chose, and for one never
-    chosen, the provider account id where the template already holds it, else left as it is."""
-    out = {}
+    """What fills each field -> {name: {"source", "text"}}: what the owner saved, else kept as it is."""
+    return {f.name: row["fields"].get(f.name) or {"source": KEEP, "text": ""} for f in fillable(fields)}
+
+
+def _words_of(label):
+    return frozenset(w for w in re.findall(r"[a-z0-9]+", label.lower()) if w not in ("of", "the", "a", "your"))
+
+
+def _alike(label, other):
+    mine, theirs = _words_of(label), _words_of(other)
+    return bool(mine) and (mine == theirs or difflib.SequenceMatcher(
+        None, " ".join(sorted(mine)), " ".join(sorted(theirs))).ratio() >= 0.85)
+
+
+def suggestions(row, fields, labels):
+    """For each text field never chosen, a profile value it probably takes -> {name: source}: the template already
+    holds that value, or the words beside the field are close to the value's label. Offered only: saving applies it."""
+    values, out = profile_values(row), {}
     for f in fields:
-        if f.kind not in (pdfform.TEXT, pdfform.CHOICE):
+        if f.kind not in (pdfform.TEXT, pdfform.CHOICE) or f.name in row["fields"]:
             continue
-        chosen = row["fields"].get(f.name)
-        if chosen is None:
-            chosen = {"source": ACCOUNT if account_id(row) and f.value == account_id(row) else KEEP, "text": ""}
-        out[f.name] = chosen
+        found = next((k for k, v in values.items() if f.value and f.value == v["value"]), None) or next(
+            (k for k, v in values.items() if _alike(labels.get(f.name, ""), v["label"])), None)
+        if found:
+            out[f.name] = PROFILE + found
     return out
 
 
@@ -205,7 +272,7 @@ def signature_fields(fields):
 
 
 def save_template(conn, row, name, data):
-    """Keep an uploaded form. Choices made for fields of the same name stay. Raises pdfform.FormError."""
+    """Keep a form. Choices made for fields of the same name stay. Raises pdfform.FormError."""
     fields = pdfform.fields(data)
     signatures = signature_fields(fields)
     signature = row["signature_field"] if row["signature_field"] in signatures else (
@@ -280,13 +347,18 @@ def check_form(ctx, row):
     """Raise Refused unless the form can be filled and signed. -> its field mapping."""
     if not row["template"]:
         raise Refused("Upload the provider's PDF form first.")
-    chosen = mapping(row, template_fields(row))
+    fields = template_fields(row)
+    if row["mapped_fields"] is not None and row["mapped_fields"] != field_set(fields):
+        raise Refused(CHANGED)
+    chosen = mapping(row, fields)
     used = {c["source"] for c in chosen.values()}
     missing = [SOURCES[s].lower() for s in NEEDED if s not in used]
     if missing:
         raise Refused(f"Choose which form field takes the {' and the '.join(missing)}.")
-    if ACCOUNT in used and not account_id(row):
-        raise Refused("A field takes the provider account id, which isn't known. Enter it under Provider account id.")
+    for source in sorted(used):
+        if source.startswith(PROFILE) and source[len(PROFILE):] not in profile_values(row):
+            raise Refused(f"A field takes \"{source[len(PROFILE):]}\" from the provider's profile, which isn't known. "
+                          "Fetch the profile under Settings, Claims, or choose something else.")
     if row["sign_on"]:
         if ctx.secret_box is None:
             raise Refused("Signing needs GARAGEBOOKS_ENCRYPTION_KEY, which keeps the signing key encrypted.")
@@ -305,14 +377,19 @@ def render(ctx, conn, row, what, now, keep_certificate):
     for part in what.parts:
         figures = {"opening_date": part.opening_date, "opening_odometer": part.opening_odometer,
                    "closing_date": part.closing_date, "closing_odometer": part.closing_odometer}
-        values = {**figures, "date_signed": today, ACCOUNT: account_id(row)}
-        texts = {}
+        values = {**figures, "date_signed": today,
+                  **{PROFILE + key: v["value"] for key, v in profile_values(row).items()}}
+        texts, states = {}, {}
         for name, choice in chosen.items():
-            if choice["source"] == KEEP:
+            source = choice["source"]
+            if source == KEEP:
                 continue
-            value = choice["text"] if choice["source"] == FIXED else values[choice["source"]]
+            if source.startswith(STATE):
+                states[name] = source[len(STATE):]
+                continue
+            value = choice["text"] if source == FIXED else values[source]
             texts[name] = value.strftime(row["date_format"]) if isinstance(value, date) else str(value)
-        pdf = pdfform.fill(form, texts, signature)
+        pdf = pdfform.fill(form, texts, signature, states)
         if signing:
             stamp = row["stamp_text"].replace("{signer}", row["signer_name"]).replace("{time}", f"{now:%d/%m/%Y %H:%M}")
             pdf = pdfform.sign(pdf, *signing, signature, stamp)
@@ -328,36 +405,100 @@ def render(ctx, conn, row, what, now, keep_certificate):
     return out
 
 
-# ---- the provider account id -----------------------------------------------------------------------------------
+# ---- what the claims connector gives: the profile and the form ---------------------------------------------------
 
-def fetch_account_id(ctx):
-    """Ask the claims connector for the provider's account id and keep it -> what happened, in words. Whatever goes
-    wrong, the one already kept stays."""
+def fetch_profile(ctx):
+    """Ask the connector for the provider's values and keep them -> what happened, in words. Whatever goes wrong,
+    the ones already kept stay."""
     if ctx.connector is None:
         return "No claims connector is set up."
     try:
-        reply = ctx.connector.account()
+        reply = ctx.connector.profile()
     except claim_lib.ConnectorError as exc:
         return exc.user_message
     if reply.needs_signin:
-        return "The provider needs signing in (Claims page) before the account id can be fetched."
+        return "The provider needs signing in (Claims page) before its values can be fetched."
     if reply.status == 404:
-        return "This claims connector can't give the account id."
-    found = claim_lib.text(reply.body.get("account_id"), 100) if reply.ok else None
-    if not found:
-        return "The claims connector didn't give an account id."
+        return "This claims connector can't give the provider's values."
+    items = reply.body.get("values") if reply.ok else None
+    if not isinstance(items, list):
+        return "The claims connector didn't give the provider's values."
+    values = {}
+    for item in items[:50]:
+        if not isinstance(item, dict):
+            continue
+        key, value = claim_lib.text(item.get("key"), 60), claim_lib.text(item.get("value"), 500)
+        if key and value:
+            values[key] = {"key": key, "label": claim_lib.text(item.get("label"), 100) or key, "value": value}
     with ctx.connect() as conn:
-        db.save_declaration_settings(conn, account_id=found, account_id_at=datetime.now(timezone.utc))
-    return "Account id fetched."
+        db.save_declaration_settings(conn, profile={"provider": claim_lib.text(reply.body.get("provider"), 100),
+                                                    "values": list(values.values())},
+                                     profile_at=datetime.now(timezone.utc))
+    return "Provider's values fetched."
 
 
-def _keep_account_id_fresh(ctx, row):
-    if ctx.connector is None or row["account_id_override"]:
+def _keep_profile_fresh(ctx, row):
+    if ctx.connector is None or (row["profile_at"] and datetime.now(timezone.utc) - row["profile_at"] < PROFILE_AGE):
         return row
-    if row["account_id_at"] and datetime.now(timezone.utc) - row["account_id_at"] < ACCOUNT_ID_AGE:
-        return row
-    log.debug("provider account id: %s", fetch_account_id(ctx))
+    log.debug("provider profile: %s", fetch_profile(ctx))
     return settings(ctx)
+
+
+def _form_from_connector(ctx, url):
+    """-> (name, PDF bytes), or a ValueError saying why there is none."""
+    try:
+        reply = ctx.connector.form(url)
+    except claim_lib.ConnectorError as exc:
+        raise ValueError(exc.user_message) from None
+    if reply.needs_signin:
+        raise ValueError("The provider needs signing in (Claims page).")
+    if reply.status == 404:
+        raise ValueError("The connector has no form for that address, or can't fetch forms.")
+    if not reply.ok:
+        raise ValueError(reply.error)
+    try:
+        data = base64.b64decode(str(reply.body.get("data_base64") or ""), validate=True)
+    except ValueError:
+        data = b""
+    if not data or hashlib.sha256(data).hexdigest() != reply.body.get("sha256") or len(data) > pdfform.MAX_TEMPLATE_BYTES:
+        raise ValueError("The connector's copy of the form is damaged or too large.")
+    pdfform.fields(data)       # a FormError is a ValueError
+    name = re.sub(r"[\x00-\x1f\\/]", "-", claim_lib.text(reply.body.get("name"), 120) or "form.pdf")
+    return name, data
+
+
+def latest_form(ctx, row):
+    """The form as the connector has it now -> (the settings with that form, None, whether it differs from the stored
+    one), or the stored settings and why the stored copy is used."""
+    if ctx.connector is None or not row["form_url"]:
+        return row, None, False
+    try:
+        name, data = _form_from_connector(ctx, row["form_url"])
+    except ValueError as exc:
+        log.warning("the latest form wasn't fetched: %s", exc)
+        return row, f"{STORED}: {exc}", False
+    new = row["template"] is None or bytes(row["template"]) != data
+    if not new:
+        return row, None, False
+    signatures = signature_fields(pdfform.fields(data))
+    signature = row["signature_field"] if row["signature_field"] in signatures else (
+        signatures[0] if len(signatures) == 1 else None)
+    return {**row, "template": data, "template_name": name, "signature_field": signature}, None, True
+
+
+def fetch_form(ctx):
+    """Fetch the form from the saved address and keep it -> what happened, in words."""
+    row = settings(ctx)
+    if ctx.connector is None or not row["form_url"]:
+        return "Save the form's address first." if ctx.connector is not None else "No claims connector is set up."
+    found, why, new = latest_form(ctx, row)
+    if why:
+        return why + (" Nothing changed." if row["template"] else "")
+    if not new:
+        return "The form is unchanged."
+    with ctx.connect() as conn:
+        save_template(conn, row, found["template_name"], found["template"])
+    return "Latest form fetched. Check what fills each field, then save."
 
 
 # ---- making and sending ----------------------------------------------------------------------------------------
@@ -383,8 +524,14 @@ def _ready_to_email(ctx, conn, row):
     if not row["recipient"]:
         raise Refused("Enter the address the declarations are emailed to, or turn email off.")
     account = db.onedrive_account(conn) if ctx.drive is not None else None
-    if not (account and account["send_refresh_token"]):
-        raise Refused("Connect the sending account first (Odometer declarations settings page).")
+    if sender(row) == "send":
+        if not (account and account["send_refresh_token"]):
+            raise Refused("Connect the sending account first (Settings, Claims).")
+    elif not (account and account["mail_refresh_token"]):
+        raise Refused("Connect the mailbox (Settings, Invoice storage), or choose a different account to send from.")
+    elif not may_send(account):
+        raise Refused("Connect the mailbox again (Settings, Invoice storage): it was connected to read mail only, and "
+                      "sending needs Mail.Send.")
 
 
 def send(ctx, now=None, expect=None):
@@ -406,19 +553,25 @@ def _send(ctx, now, expect=None):
         if expect and expect != f"open:{unfinished['id']}":
             raise Refused("The figures have changed since you looked: check them and confirm again.")
         return deliver(ctx, unfinished["id"])
-    row = _keep_account_id_fresh(ctx, row)
+    row = _keep_profile_fresh(ctx, row)
+    fetched, stored, new = latest_form(ctx, row)
+    if new:           # kept before anything is checked, so a changed form can be mapped on the settings page
+        with ctx.connect() as conn:
+            save_template(conn, row, fetched["template_name"], fetched["template"])
+    row = {**fetched}
     with ctx.connect() as conn:
         what = plan(ctx, conn, row, now)
         if expect and expect != what.fingerprint:
             raise Refused("The figures have changed since you looked: check them and confirm again.")
         _ready_to_email(ctx, conn, row)
         parts = render(ctx, conn, row, what, now, keep_certificate=True)
-        new = db.add_declaration(conn, {
+        new_id = db.add_declaration(conn, {
             "car_id": what.car_id, "car_name": what.car_name, "closing_date": parts[-1]["closing_date"],
             "closing_odometer": parts[-1]["closing_odometer"], "total_km": what.total_km, "email_on": row["email_on"],
             "recipient": row["recipient"] if row["email_on"] else None, "subject": row["subject"]}, parts)
-    log.info("declaration %d prepared: %d file(s)", new, len(parts))
-    return deliver(ctx, new)
+    log.info("declaration %d prepared: %d file(s)", new_id, len(parts))
+    said = deliver(ctx, new_id)
+    return f"{said} ({STORED.lower()})" if stored else said
 
 
 def _move(ctx, declaration_id, to, from_states, **fields):
@@ -490,7 +643,7 @@ def _message(ctx, row, declaration_id):
                "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": p["filename"],
                                 "contentType": "application/pdf",
                                 "contentBytes": base64.b64encode(bytes(p["pdf"])).decode()} for p in parts]}
-    return access_token(ctx, send=True), message
+    return access_token(ctx, **{sender(row): True}), message
 
 
 def _email(ctx, row, declaration_id, token, message):
@@ -535,6 +688,47 @@ def resolve(ctx, declaration_id, sent):
         return _move(ctx, declaration_id, "discarded", db.DECLARATION_OPEN)
 
 
+# ---- what was declared against what the provider paid -------------------------------------------------------------
+
+def per_km_report(ctx, conn):
+    """For the Claims page: each sent declaration's kilometres at the ATO's rate of their FBT year (cut at 31 March),
+    and each year's expected reimbursement beside the provider's per-kilometre payments in it."""
+    rates, lines = db.ev_charging_rates(conn), []
+    zone = ZoneInfo(ctx.tz)
+    for part in db.sent_declaration_parts(conn):
+        first, last = lease.fbt_year(part["opening_date"]), lease.fbt_year(part["closing_date"])
+        start = part["opening_odometer"]
+        for year in range(first, last + 1):
+            since = max(part["opening_date"], lease.fbt_start(year))
+            until = min(part["closing_date"], lease.fbt_end(year))
+            if year == last:
+                end = part["closing_odometer"]
+            else:
+                found = sources.odometer_at(conn, ctx.teslamate(conn), part["car_id"],
+                                            datetime.combine(until, time(23, 59, 59), zone))
+                end = None if found is None else round(found.km)
+            km = None if start is None or end is None else end - start
+            rate = lease.ev_rate(rates, year)
+            worked = lease.charging_reimbursement(km, rate and rate[1], 0)
+            lines.append({"car_name": part["car_name"], "from": since, "to": until, "year": year, "km": km,
+                          "cents": rate and rate[1], "expected": worked and worked["amount"]})
+            start = end
+    paid = {}
+    for row in db.per_km_payments(conn):
+        year = lease.fbt_year(row["occurred_on"])
+        paid[year] = paid.get(year, 0) + row["amount"]
+    years = []
+    for year in sorted({line["year"] for line in lines} | set(paid), reverse=True):
+        mine = [line["expected"] for line in lines if line["year"] == year]
+        expected = None if any(x is None for x in mine) else sum(mine)
+        years.append({"year": year, "label": lease.fbt_label(year), "expected": expected, "paid": paid.get(year, 0),
+                      "difference": None if expected is None else paid.get(year, 0) - expected})
+    lines.sort(key=lambda line: line["to"], reverse=True)
+    expected = [y["expected"] for y in years]
+    total = None if any(x is None for x in expected) else sum(expected)
+    return {"lines": lines, "years": years, "expected": total, "paid": sum(paid.values())} if lines or paid else None
+
+
 # ---- the scheduled job -----------------------------------------------------------------------------------------
 
 def _check_sender(ctx, row):
@@ -545,14 +739,15 @@ def _check_sender(ctx, row):
     with ctx.connect() as conn:
         _ready_to_email(ctx, conn, {**row, "recipient": row["recipient"] or "-"})
         account = db.onedrive_account(conn)
-    if account["send_signin_lost_at"]:
+    who = sender(row)
+    if account[f"{who}_signin_lost_at"]:
         raise NotSent("The sending account's sign-in has stopped working: connect it again.")
-    checked = account["send_signin_checked_at"]
+    checked = account[f"{who}_signin_checked_at"]
     if checked and datetime.now(timezone.utc) - checked < SENDER_CHECK_EVERY:
         return
-    ctx.kept["send"].clear()
+    ctx.kept[who].clear()
     try:
-        access_token(ctx, send=True)
+        access_token(ctx, **{who: True})
     except SignInExpired as exc:
         raise NotSent(exc.user_message) from None
     except OneDriveError as exc:          # Microsoft out of reach: asked again next time

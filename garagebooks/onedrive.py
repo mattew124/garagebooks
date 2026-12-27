@@ -41,6 +41,8 @@ SCOPES = "Files.ReadWrite offline_access"
 # The mailbox (outlook.py) is a second sign-in on the same app registration, asking only to read mail
 # (and the account's name, to show who is connected). It never shares a token with the drive.
 MAIL_SCOPES = "Mail.Read User.Read offline_access"
+# What the mailbox's sign-in asks for instead when it also sends the odometer declarations.
+MAIL_SEND_SCOPES = "Mail.Read Mail.Send User.Read offline_access"
 # A third sign-in, for sending odometer declarations (declarations.py): it may send mail and nothing else, and it can
 # be a different Microsoft account from the other two.
 SEND_SCOPES = "Mail.Send User.Read offline_access"

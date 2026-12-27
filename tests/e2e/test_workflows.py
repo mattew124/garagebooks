@@ -253,7 +253,11 @@ def test_the_odometer_is_estimated_from_recent_readings_for_a_car_teslamate_does
 
 
 def test_set_up_an_odometer_declaration_preview_and_file_it(page, demo, live_server, admin):
-    page.goto(live_server + "/settings/declarations")
+    admin.execute("DELETE FROM garagebooks.lease WHERE car_id = 1")
+    admin.execute("INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, pay_frequency,"
+                  " charging_reimbursed) VALUES (1, 'Example Finance', current_date - 365, current_date + 365, 24,"
+                  " 'weekly', true)")
+    page.goto(live_server + "/settings/claims")
     page.set_input_files("input[name=template]",
                          files=[{"name": "declaration.pdf", "mimeType": "application/pdf", "buffer": form()}])
     page.click("button:has-text('Upload form')")
@@ -272,10 +276,11 @@ def test_set_up_an_odometer_declaration_preview_and_file_it(page, demo, live_ser
     page.click("button:has-text('Save declarations')")
     expect(page.locator("main")).to_contain_text("Settings saved")
 
+    page.goto(live_server + "/claims")
     page.click("a:has-text('Preview')")
     expect(page.locator("main")).to_contain_text("Form.pdf")
     expect(page.locator("main")).to_contain_text("Nothing has been saved")
-    page.goto(live_server + "/settings/declarations")
+    page.goto(live_server + "/claims")
     page.click("button:has-text('Send now')")
     expect(page.locator("main h1")).to_have_text("Send this declaration?")
     page.click("button:has-text('File it')")

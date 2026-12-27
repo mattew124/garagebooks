@@ -352,20 +352,40 @@ It must ask the provider, not answer from a cache: GarageBooks also uses it to c
 lapsed session answers 409 with `"needs": "signin"`. A connector that doesn't offer the call answers 404: no balance
 is shown, and `/v1/transactions` from today is the check of the session instead.
 
-### `GET /v1/account` (optional)
+### `GET /v1/profile` (optional)
 
-The provider's own id for your account, for [odometer declarations](odometer-declarations.md):
+What the provider holds about you that its forms ask for, to fill [odometer declarations](odometer-declarations.md):
 
 ```json
-{"ok": true, "provider": "Example Salary Packaging", "account_id": "AB12345"}
+{"ok": true, "provider": "Example Salary Packaging",
+ "values": [{"key": "member_no", "label": "Member number", "value": "AB12345"}]}
 ```
 
-A lapsed session answers 409 with `"needs": "signin"`, and the id GarageBooks already holds is kept. A connector that
-doesn't offer the call answers 404: the id is then typed in on the settings page.
+The keys and labels are whatever the connector says: each value can be chosen for a form field, by its label. The last
+answer is kept. A lapsed session answers 409 with `"needs": "signin"`; a connector that doesn't offer the call answers
+404.
+
+### `POST /v1/form` (optional)
+
+The provider's blank form at an address the owner gave, fetched with the connector's sign-in where it needs one:
+
+```json
+{"url": "https://provider.example/forms/declaration.pdf"}
+```
+
+```json
+{"ok": true, "name": "declaration.pdf", "data_base64": "JVBERi0…", "sha256": "…",
+ "fetched_at": "2026-05-20T10:00:00+10:00", "cached": false}
+```
+
+`sha256` is of the PDF's bytes, in hex; `cached` says the connector answered from a copy it keeps. 400 for an address
+it won't fetch, 404 for none there (or no such call), 409 with `"needs": "signin"`. GarageBooks checks the hash and
+size, and uses its stored copy whenever no good form comes back. The connector should fetch only from the provider's
+own addresses.
 
 ### Automatic sync
 
-Set at the foot of the Claims page (the [Scheduled jobs](scheduled-jobs.md) page links there):
+Set under **Settings → Claims** (the [Scheduled jobs](scheduled-jobs.md) page links there):
 
 | Setting | Default | What happens |
 | --- | --- | --- |

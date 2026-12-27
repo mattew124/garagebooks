@@ -755,6 +755,7 @@ _SELECT = """
 _AFTER_TAX_SELECT = """
     SELECT e.id, e.car_id, e.category_id, cat.name AS category, cat.kind, cat.budget_pool, cat.gst_free, e.amount,
            e.gst_amount, e.occurred_at, e.packaged, l.id AS lease_id,
+           garagebooks.per_km_personal(e.id, %(tz)s) AS per_km,
            garagebooks.marginal_rate('employee', (e.occurred_at AT TIME ZONE %(tz)s)::date) AS marginal_rate
     FROM garagebooks.expense e
     JOIN garagebooks.category cat ON cat.id = e.category_id
@@ -1809,6 +1810,16 @@ def history(conn, car_id=None, table=None, operation=None, page=1):
 
 # ---- claims (roadmap L3: what was sent to the salary packaging provider) ------------------------------
 
+def per_km_spans(conn):
+    """-> {car_id: [(start_date, end_date)]} of the leases claimed by the kilometre: an electric car's lease with home
+    charging reimbursed at the ATO's rate. Fuel and charging expenses dated in them aren't claimed."""
+    spans = {}
+    for row in conn.execute("SELECT l.car_id, l.start_date, l.end_date FROM garagebooks.lease l "
+                            "JOIN garagebooks.car c ON c.id = l.car_id AND c.kind = 'BEV' WHERE l.charging_reimbursed"):
+        spans.setdefault(row["car_id"], []).append((row["start_date"], row["end_date"]))
+    return spans
+
+
 def lease_spans(conn):
     """-> {car_id: [(start_date, end_date)]} of every lease, both ends included: which days a lease covers."""
     spans = {}
@@ -2061,7 +2072,7 @@ def declaration_settings(conn):
 def save_declaration_settings(conn, **fields):
     """Save the columns named, and no others."""
     columns = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in fields)
-    values = [Jsonb(v) if isinstance(v, dict) else v for v in fields.values()]
+    values = [Jsonb(v) if isinstance(v, (dict, list)) else v for v in fields.values()]
     conn.execute(sql.SQL("UPDATE garagebooks.declaration_setting SET {}").format(columns), values)
 
 
@@ -2087,6 +2098,19 @@ def last_declared(conn, car_id):
                        "WHERE car_id = %s AND status = 'sent' ORDER BY closing_date DESC, id DESC LIMIT 1",
                        (car_id,)).fetchone()
     return (row["closing_date"], row["closing_odometer"]) if row else None
+
+
+def sent_declaration_parts(conn):
+    """Every part of every sent declaration, newest first, with its car."""
+    return conn.execute("SELECT d.car_id, d.car_name, p.* FROM garagebooks.declaration d "
+                        "JOIN garagebooks.declaration_part p ON p.declaration_id = d.id WHERE d.status = 'sent' "
+                        "ORDER BY p.closing_date DESC, p.id DESC").fetchall()
+
+
+def per_km_payments(conn):
+    """The provider's per-kilometre charging payments, from the synced history."""
+    return conn.execute("SELECT car_id, occurred_on, amount FROM garagebooks.provider_transaction "
+                        "WHERE kind = 'per_km_charging' ORDER BY occurred_on").fetchall()
 
 
 def add_declaration(conn, values, parts):
