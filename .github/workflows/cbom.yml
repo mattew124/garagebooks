@@ -18,8 +18,9 @@ on:
         type: string
         required: true
   pull_request:
-    # check a change to the code the CBOM describes, to its declarations, or to this workflow, before it merges
-    paths: [.github/workflows/cbom.yml, cbom/**, garagebooks/**, requirements.txt, Dockerfile]
+    # Only a change to the CBOM's own files. Ordinary code changes are checked weekly by the maintainer's scheduled
+    # job (`make cbom-check` on main) and by every release: it takes minutes and the answer rarely changes.
+    paths: [.github/workflows/cbom.yml, cbom/**]
   workflow_dispatch:
 
 permissions:

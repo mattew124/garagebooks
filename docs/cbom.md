@@ -65,7 +65,8 @@ gate then flags it, either fix the code or accept it in the baseline with a reas
 
 ## In CI and releases
 
-`cbom.yml` runs on pull requests that touch the code or these files, by hand, and from the release. The release's
+`cbom.yml` runs on pull requests that touch these files, by hand, and from the release. `main` is also checked
+weekly on the maintainer's machine with `make cbom-check`. The release's
 image gets its CBOM attached to the GitHub release and attested (signed provenance, same as the
 [SBOM](workflow.md)). It uses standard GitHub-hosted runners only.
 
