@@ -1,5 +1,7 @@
 """On a TeslaMate newer than the one it was tested with, the app runs, and holds TeslaMate's figures back."""
 
+import json
+
 import psycopg
 import pytest
 
@@ -91,3 +93,13 @@ def test_the_least_privilege_role_can_read_the_version(pg):
     with psycopg.connect(pg.app_url) as conn:
         newest = compat.newest_migration(conn)   # older than recorded when run on an older TeslaMate
     assert newest is not None and newest <= compat.TESTED_MIGRATION
+
+
+@pytest.mark.parametrize(("ahead", "held"), [(1, False), (2, True)], ids=["confirmed", "newer-than-confirmed"])
+def test_a_teslamate_confirmed_for_this_release_uses_its_figures(env, monkeypatch, ahead, held):
+    record = {"0.7.0": {"teslamate": "9.0.0", "migration": compat.TESTED_MIGRATION + 1}}
+    monkeypatch.setenv("APP_VERSION", "0.7.0")
+    monkeypatch.setattr("garagebooks.confirmed.fetch_record", lambda version: json.dumps(record).encode())
+    set_newest(env, compat.TESTED_MIGRATION + ahead)
+    create_app(release_fetch=list)
+    assert (held_back(env) == (None, None)) is held

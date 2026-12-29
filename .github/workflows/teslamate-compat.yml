@@ -1,14 +1,14 @@
 # TeslaMate has no stable database schema, so a new TeslaMate release can break this app
-# without any change here. Every day, look for a TeslaMate release newer than the one recorded in
-# garagebooks/compat.py (nothing runs when there is none), run the suite against its real schema and:
-#   - fails: open (or update) one issue;
-#   - passes: record it (compat.py, README, CHANGELOG) in a pull request, run CI on it, merge it and tag
-#     the next release candidate, which the Release workflow builds. scripts/auto_rc.py decides the tag,
-#     and only when it is unambiguous (see there); otherwise the pull request is left for the owner.
-# A stable release is never tagged here: the owner tests the candidate and tags it.
-# Needs Settings > Actions > "Allow GitHub Actions to create pull requests". The pull request's CI runs wait
-# for approval (the bot is a first-time contributor), so the workflow approves them; a tag pushed with the
-# workflow token doesn't start the Release workflow, so that is started by dispatch.
+# without any change here. Every day, against the latest TeslaMate release:
+#   - main: nothing runs when garagebooks/compat.py already records it. Otherwise the suite runs
+#     against its real schema and a pass is recorded (compat.py, README, CHANGELOG);
+#   - the current releases (scripts/confirm_releases.py): those not yet covered run their own suite, and a
+#     pass is recorded in compatibility.json, which the running app reads, so nobody has to upgrade.
+# What was recorded goes in a pull request that is merged once CI passes (scripts/merge-bot-pr.sh). A
+# candidate is tagged only when main passes and a current release does not, and only when the next tag is
+# unambiguous (scripts/auto_rc.py). A failure opens (or updates) one issue. A stable release is never tagged here.
+# Needs Settings > Actions > "Allow GitHub Actions to create pull requests". The tag pushed with the workflow
+# token doesn't start the Release workflow, so that is started by dispatch.
 name: TeslaMate compatibility
 on:
   schedule:
@@ -47,51 +47,49 @@ jobs:
           set +e
           scripts/teslamate-compat.sh latest --if-new --record 2>&1 | tee compat.log
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-      - name: Merge the recorded release and tag a candidate
-        if: steps.compat.outputs.status == '2'
+      # The releases people run, not main: each runs its own tests, and a pass is recorded in
+      # compatibility.json, which the running app reads. No new release is then needed.
+      - name: Confirm the current releases
+        id: confirm
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(gh api repos/teslamate-org/teslamate/releases/latest --jq .tag_name)"
+          version="${version#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          status=0
+          python scripts/confirm_releases.py "$version" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Merge what was recorded, and tag a candidate if a release needs one
+        if: ${{ !cancelled() && steps.confirm.outputs.status != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMPAT: ${{ steps.compat.outputs.status }}
+          CONFIRMED: ${{ steps.confirm.outputs.status }}
+          VERSION: ${{ steps.confirm.outputs.version }}
         run: |
           set -e
-          version="$(.venv/bin/python -c 'from garagebooks import compat; print(compat.TESTED_TESLAMATE)')"
-          branch="compat/teslamate-$version"
-          tag="$(.venv/bin/python scripts/auto_rc.py prepare)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git add changelog.d      # a new fragment, which commit -a would leave out
-          git commit -am "Record TeslaMate $version as tested"
-          git push --force-with-lease origin "$branch"
-          if [ -n "$tag" ]; then
-              next="Once CI passes this is merged and $tag is tagged, which builds the candidate."
-          else
-              next="The next release number isn't clear from the tags and the CHANGELOG, so merge it and tag a candidate yourself."
-          fi
+          mv compat.log "$RUNNER_TEMP/compat.log"
+          [ -n "$(git status --porcelain --untracked-files=all -- compatibility.json garagebooks README.md changelog.d)" ] || exit 0
+          # A candidate only when main works with this TeslaMate and a current release does not.
+          tag=""
+          if [ "$COMPAT" = 2 ] && [ "$CONFIRMED" != 0 ]; then tag="$(.venv/bin/python scripts/auto_rc.py prepare)"; fi
           cat > "$RUNNER_TEMP/pr-body.md" <<BODY
-          The test suite passed against TeslaMate $version's own schema in $RUN_URL. This records it in
-          \`garagebooks/compat.py\`, the README and the CHANGELOG. $next
+          What passed against TeslaMate $VERSION in $RUN_URL: \`compatibility.json\` for releases already out,
+          and \`garagebooks/compat.py\`, the README and the CHANGELOG for main.
           BODY
-          gh pr create --base main --head "$branch" --title "Record TeslaMate $version as tested" \
-              --body-file "$RUNNER_TEMP/pr-body.md" || gh pr view "$branch" --json url --jq .url
+          branch="compat/teslamate-$VERSION-$GITHUB_RUN_ID"
+          scripts/merge-bot-pr.sh "$branch" "Record TeslaMate $VERSION as tested" "$RUNNER_TEMP/pr-body.md"
           [ -n "$tag" ] || exit 0
-          # The pull request's own CI runs wait for approval, as a first-time contributor's do (the workflow's
-          # bot is one), and main requires them. Approve them: this branch holds only what this run made.
-          for _ in $(seq 12); do
-              ids="$(gh run list --branch "$branch" --event pull_request --json databaseId,conclusion --jq '.[]|select(.conclusion=="action_required")|.databaseId')"
-              [ -n "$ids" ] && break
-              sleep 10
-          done
-          for id in $ids; do gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve" --silent; done
-          sleep 30
-          gh pr checks "$branch" --watch --required
-          gh pr merge "$branch" --squash --delete-branch
-          sha="$(gh pr view "$branch" --json mergeCommit --jq .mergeCommit.oid)"
+          sha="$(gh pr list --head "$branch" --state merged --json mergeCommit --jq '.[0].mergeCommit.oid')"
+          git fetch -q origin main
           git tag -a "$tag" -m "$tag" "$sha"
           git push origin "$tag"
           gh workflow run release.yml --ref "$tag"
       - name: Open or update the issue
-        if: failure() || (steps.compat.outputs.status != '0' && steps.compat.outputs.status != '2')
+        if: failure() || (steps.compat.outputs.status != '0' && steps.compat.outputs.status != '2') || steps.confirm.outputs.status != '0'
         env:
           GH_TOKEN: ${{ github.token }}
           STATUS: ${{ steps.compat.outputs.status }}
@@ -104,7 +102,7 @@ jobs:
           Run: $RUN_URL
 
           \`\`\`
-          $(tail -n 40 compat.log)
+          $(tail -n 40 "$RUNNER_TEMP/compat.log" 2>/dev/null || tail -n 40 compat.log)
           \`\`\`"
           existing="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
           if [ -n "$existing" ]; then

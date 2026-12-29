@@ -56,7 +56,7 @@ exactly what they say. This page explains them, and a test fails when its table 
 | Release, `release.yml` | Calls CI, publishes the image and the GitHub release, then calls SBOM and CBOM | | | yes | | yes | |
 | SBOM, `sbom.yml` | Lists every component of the image and source, reports which flagged packages the app loads and the VEX statements against the findings, and attaches the lists and the VEX file to the release. On a pull request only if this file, the VEX file or the scripts it runs change | yes | | | | yes | yes |
 | Scorecard, `scorecard.yml` | OpenSSF's rating of the repository's security practices | | | | yes | yes | |
-| TeslaMate compatibility, `teslamate-compat.yml` | Tests the newest TeslaMate release, and tags a candidate if it passes | | | | yes | yes | |
+| TeslaMate compatibility, `teslamate-compat.yml` | Tests the newest TeslaMate release: confirms the current releases that pass, and tags a candidate only if one does not | | | | yes | yes | |
 
 ### The jobs in CI
 

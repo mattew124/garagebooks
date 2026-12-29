@@ -15,8 +15,8 @@ import psycopg
 from flask import abort, has_request_context, jsonify, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from . import (claims as claim_lib, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, secretbox, sources,
-               storage, tesla, updates, validation, settings_nav)
+from . import (claims as claim_lib, confirmed, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, secretbox,
+               sources, storage, tesla, updates, validation, settings_nav)
 from .routes.stores import access_token
 
 TESLAMATE_RECHECK_SECONDS = 60   # how often the app looks again at whether TeslaMate is there and readable
@@ -63,8 +63,8 @@ class TeslaMateWatch:
     """What is known about TeslaMate, looked at again every so often: it may be installed, upgraded
     or repaired while the app runs. `view` is the form the ownership view was last put in."""
 
-    def __init__(self, log, allow_untested):
-        self.log, self.allow_untested = log, allow_untested
+    def __init__(self, log, allow_untested, confirmed=None):
+        self.log, self.allow_untested, self.confirmed = log, allow_untested, confirmed
         self.found = sources.TeslaMate(sources.UNAVAILABLE, "The database has not been looked at yet.")
         self.at = self.view = self.logged = None
 
@@ -77,7 +77,7 @@ class TeslaMateWatch:
         in the form that fits."""
         if conn is None or not (fresh or self.is_due()):
             return self.found
-        found = sources.detect(conn, self.allow_untested)
+        found = sources.detect(conn, self.allow_untested, self.confirmed)
         self.found, self.at = found, time.monotonic()
         self.say(found)
         sources.sync_cars(conn, found)
@@ -102,7 +102,9 @@ class TeslaMateWatch:
 
 
 def start_teslamate(ctx):
-    ctx.teslamate = TeslaMateWatch(ctx.log, os.environ.get("ALLOW_UNTESTED_TESLAMATE") == "1")
+    record = confirmed.Confirmed(os.environ.get("APP_VERSION", ""),
+                                 enabled=os.environ.get("UPDATE_CHECK", "1").strip() != "0")
+    ctx.teslamate = TeslaMateWatch(ctx.log, os.environ.get("ALLOW_UNTESTED_TESLAMATE") == "1", record.migration)
     try:
         with ctx.connect() as conn:
             ctx.teslamate(conn, fresh=True)
