@@ -25,6 +25,7 @@ nav = [
   { "Dashboard" = "dashboard.md" },
   { "Reference" = "reference.md" },
   { "Development" = "development.md" },
+  { "Project layout" = "project-layout.md" },
   { "Development and release workflow" = "workflow.md" },
   { "Roadmap" = "roadmap.md" },
   { "Leases" = "leases.md" },

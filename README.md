@@ -71,6 +71,24 @@ docker compose up -d    # localhost:8088/garagebooks/
 Then add the dashboard to TeslaMate's Grafana, and optionally turn on OneDrive uploads:
 see [Setup](https://mattew124.github.io/garagebooks/setup/).
 
+## Project layout
+
+| Path | What is in it |
+|---|---|
+| `garagebooks/` | The app: `routes/` (pages), `templates/`, `static/`, the logic modules and `schema.sql` |
+| `tests/` | pytest tests, with browser tests in `tests/e2e/` and `tests/browser/` |
+| `scripts/` | Developer, release and maintenance scripts, mostly run through `make` |
+| `docs/` | The documentation site |
+| `grafana/` | The dashboards and their provisioning |
+| `db/` | Optional least-privilege database grants |
+| `changelog.d/` | One file per change, gathered into `CHANGELOG.md` at release |
+| `cbom/`, `vex/` | Cryptographic bill of materials and vulnerability statements |
+| `.github/` | CI workflows, issue and pull request templates |
+| `.claude/` | Claude Code settings, hooks and skills |
+| `docker-compose*.yml`, `Dockerfile` | The install, its optional overrides, the developer stack and the image |
+
+[Project layout](https://mattew124.github.io/garagebooks/project-layout/) says what every file is for.
+
 ## TeslaMate version
 
 Tested with TeslaMate 4.5.0. TeslaMate has no stable database schema, so on a database from a
