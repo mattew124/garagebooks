@@ -41,6 +41,7 @@ case "$1 $2" in
       if [ "$n" -le "${FIND_AFTER:-0}" ]; then echo ""; else echo "4242"; fi ;;
   "run watch") exit 0 ;;
   "run view")
+      case "$*" in *jobs*) echo "${IMAGE_JOB:-success}"; exit 0 ;; esac
       n=$(($(cat "$STUB_DIR/v" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STUB_DIR/v"
       if [ "$n" -le "${VIEW_FAILS:-0}" ]; then echo "failed to get run: HTTP 503: No server is available" >&2; exit 1; fi
       if [ "$n" -le $((${VIEW_FAILS:-0} + ${VIEW_PENDING:-0})) ]; then echo ""; else echo "${RUN_CONCLUSION:-success}"; fi ;;
@@ -195,13 +196,24 @@ def test_wait_mode_skips_the_merge(tmp_path):
     assert any(c.startswith("make ") and c.endswith("sha-" + SHA[:7]) for c in calls)
 
 
+def test_a_merge_with_no_new_image_moves_the_checkout_and_leaves_the_stack_running(tmp_path):
+    """A docs-only merge: the edge workflow tests it and skips the image job, so there is nothing to deploy."""
+    main, new = behind(tmp_path)
+    r, calls = run(tmp_path, "--wait", new, SHIP_MAIN=str(main), IMAGE_JOB="skipped")
+    assert r.returncode == 0, r.stderr
+    assert not any(c.startswith(("make ", "notify error")) for c in calls)
+    assert git(main, "rev-parse", "HEAD") == new
+    # Not recorded as deployed: an older merge's waiter, finishing later, must still deploy its image.
+    assert not (tmp_path / "state" / "last").exists()
+
+
 # ---- bursts of merges and a flaky GitHub: nothing is skipped silently, and deploys never overlap ------------------
 
 def test_a_github_error_while_reading_the_run_is_retried(tmp_path):
     """The waiter used to die silently on one HTTP 503 (set -e), leaving the stack on the old image."""
     r, calls = run(tmp_path, "--wait", SHA, VIEW_FAILS="2")
     assert r.returncode == 0, r.stderr
-    assert len([c for c in calls if c.startswith("gh run view")]) == 3
+    assert len([c for c in calls if c.startswith("gh run view") and "conclusion --jq .conclusion" in c]) == 3
     assert any(c.startswith("make ") for c in calls) and not any(c.startswith("notify error") for c in calls)
 
 

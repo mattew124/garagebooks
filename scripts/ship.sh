@@ -22,7 +22,8 @@
 # two must match. A checkout that can't move (another branch, or edits in the way) is reported, left as it is, and
 # nothing is deployed. Merges close together
 # queue on a lock, and the images can finish in either order: a commit is skipped when a descendant of it was
-# already deployed, so the newest image is the one left running.
+# already deployed, so the newest image is the one left running. A merge that needs no image (docs, tests: the
+# workflow skips its image job) only moves the main checkout forward; the stack is not touched.
 #
 # Environment (all optional; dev.env is read if there is one):
 #   SHIP_NOTIFY_CMD    run as `CMD info|error "message"` when a deploy finishes or fails
@@ -95,7 +96,7 @@ move_main_checkout() {
 }
 
 wait_and_deploy() {
-    local sha="$1" short image run waited=0 conclusion last name
+    local sha="$1" short image run waited=0 conclusion last name built
     short="${sha:0:7}"
     # Anything this function cannot recover from is told, once: `notified` stops a second message after a reported one.
     trap '[ -n "$notified" ] || notify error "the waiter for $short stopped unexpectedly (line $LINENO); the dev stack may be unchanged"' ERR
@@ -133,6 +134,8 @@ wait_and_deploy() {
         notify error "the edge image of $short did not publish ($conclusion); the dev stack is unchanged"
         return 1
     fi
+    built="$(gh_retry run view "$run" --json jobs --jq '.jobs[] | select(.name == "image") | .conclusion')" || {
+        notify error "could not read the edge image run of $short; the dev stack is unchanged"; return 1; }
     mkdir -p "$(dirname "$lock")" "$(dirname "$state")"
     (
         flock -w "$lock_seconds" 9 || { notify error "the deploy of $short waited ${lock_seconds}s for the lock ($lock) and gave up; the dev stack is unchanged"; exit 1; }
@@ -145,6 +148,11 @@ wait_and_deploy() {
         if ! move_main_checkout "$sha"; then
             notify error "the main checkout ($main) can't move to $short (another branch, or edits in the way), so it was not deployed; the dev stack is unchanged"
             exit 1
+        fi
+        if [ "$built" = skipped ]; then
+            # Not written to $state: an older merge's waiter that finishes later must still deploy its image.
+            notify info "$short needed no new image (docs or tests only); the dev stack keeps running as it is"
+            exit 0
         fi
         say "deploying $image"
         if make -C "$main" up IMAGE="$image"; then
