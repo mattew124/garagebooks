@@ -13,7 +13,7 @@ ORIGIN = {"Origin": "http://localhost"}
 def app_with(pg, monkeypatch, state):
     monkeypatch.delenv("BASE_PATH", raising=False)
     monkeypatch.setenv("APP_TZ", "Australia/Brisbane")
-    monkeypatch.setattr(sources, "detect", lambda conn, allow_untested=False: sources.TeslaMate(state=state))
+    monkeypatch.setattr(sources, "detect", lambda conn, *args: sources.TeslaMate(state=state))
     app = create_app(connect=lambda: psycopg.connect(pg.app_url, row_factory=dict_row))
     app.testing = True
     return app.test_client()
