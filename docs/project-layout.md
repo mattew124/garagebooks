@@ -289,6 +289,7 @@ Mostly run through `make`.
 |---|---|
 | `dev.sh` | The developer stack on its own test database: the engine behind `make`. |
 | `ship.sh` | Merges pull requests, waits for the image and deploys it to the main developer stack. |
+| `image-needed.sh` | Whether a merge needs a new `edge` image (not for docs or tests only). |
 | `merged.sh` | Shared check for whether work is already in `main`. |
 | `sweep.sh` | Removes what merged work leaves behind: worktrees, branches, Docker volumes. |
 | `upgrade-dev-db.sh` | Moves a developer database to a newer PostgreSQL major. |
@@ -373,6 +374,7 @@ Mostly run through `make`.
 | `test_history.py` | Change history. |
 | `test_icons.py` | Provider icons. |
 | `test_images.py` | Photos as invoices. |
+| `test_image_needed.py` | `image-needed.sh`. |
 | `test_import.py` | Importing from a folder. |
 | `test_import_identical.py` | Recognising a file already imported. |
 | `test_import_lease.py` | Lease forms during import. |

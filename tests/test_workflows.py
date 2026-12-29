@@ -56,8 +56,12 @@ def test_the_edge_workflow_publishes_a_dev_build_and_never_a_release_tag():
     # Merges close together make one image: a newer push cancels the run still building an older one.
     assert workflow["concurrency"] == {"group": "edge-image", "cancel-in-progress": True}
     job = jobs["image"]
-    assert job["needs"] == "test"
-    assert job["if"] == "github.ref_name == github.event.repository.default_branch"
+    assert job["needs"] == ["test", "changes"]
+    assert job["if"] == ("github.ref_name == github.event.repository.default_branch"
+                         " && needs.changes.outputs.image == 'true'")
+    decide = jobs["changes"]["steps"]
+    assert decide[0]["with"]["fetch-depth"] == 0            # the last image's commit may be many merges back
+    assert "scripts/image-needed.sh" in decide[-1]["run"] and ":edge" in decide[-1]["run"]
     assert job["permissions"]["packages"] == "write"
     for forbidden in (":latest", "value=latest", "latest=true", "type=semver", "value=rc"):
         assert forbidden not in text
