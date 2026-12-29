@@ -37,6 +37,30 @@ trademark of Microsoft Corporation; Grafana is a trademark of Grafana Labs.
 An installation on a release candidate (`0.3.0-rc1`) is told about newer candidates and the stable
 release that replaces them. One on a stable release is only told about stable releases.
 
+## Outbound connections
+
+If a firewall limits what the server can reach, these are the outside addresses the app uses, all over HTTPS (port
+443). Allow the ones for the features you use. A blocked address only stops its own feature.
+
+| Address | Used for | When |
+|---|---|---|
+| `api.github.com` | Checking for a newer release. | Released images, unless `UPDATE_CHECK=0`. |
+| `raw.githubusercontent.com` | Reading the [compatibility record](#teslamate-version) (`/mattew124/garagebooks/main/compatibility.json`). | Only while TeslaMate is newer than this release was tested with, unless `UPDATE_CHECK=0`. |
+| `cdn.jsdelivr.net` | OneDrive's and Grafana's icons. | When first shown, unless `PROVIDER_ICONS=0`. |
+| `nominatim.openstreetmap.org` | [Address lookup](#address-lookup). | Unless `ADDRESS_LOOKUP=0`. |
+| `www.ato.gov.au` | Tax rates. | Every 7 days ([scheduled jobs](scheduled-jobs.md)). |
+| `login.microsoftonline.com`, `graph.microsoft.com` | OneDrive invoice storage. Files are also transferred through other addresses that Microsoft chooses at the time, so a list of names may not be enough. | Once OneDrive is connected. |
+| `fleet-auth.prd.vn.cloud.tesla.com`, `fleet-api.prd.na.vn.cloud.tesla.com`, `fleet-api.prd.eu.vn.cloud.tesla.com` | Tesla charging invoices and service history (your region's API). | Once Tesla is connected. |
+| `generativelanguage.googleapis.com` | Reading invoices with Google Gemini. | Only if turned on in Settings. |
+| `updateportal.skoda-auto.com` | Checking for new Škoda maps. | Only for a car you switch it on for. |
+| `download.updateportal.skoda-auto.com`, `infotainment-cdn.skoda-auto.com` | Downloading map packages. | Only when you download one. |
+
+The app also connects to addresses you give it: your notification service and your
+[claims connector](#claims-connector).
+
+Your **browser**, not the server, loads map tiles from `tile.openstreetmap.org` and goes to `auth.tesla.com` and
+`login.microsoftonline.com` to sign in. Pulling a new image needs `ghcr.io` from the machine that runs Docker.
+
 ## Address lookup
 
 The app asks OpenStreetMap's public search (`nominatim.openstreetmap.org`) where a place is, in two cases: when a
