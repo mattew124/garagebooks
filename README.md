@@ -102,6 +102,13 @@ PostgreSQL 16 to 19, the versions TeslaMate supports. The tests run on 19, and a
 TeslaMate itself is optional: the app keeps its own list of cars, and a car TeslaMate doesn't
 track works from the odometer on its expenses and charging or fuel costs entered by hand.
 
+## Firewalls
+
+The app needs no internet access to run, but several features use it. If you limit outbound traffic, see
+[Outbound connections](docs/reference.md#outbound-connections) for the full list. To use a newer TeslaMate that was
+confirmed after your release came out, allow `raw.githubusercontent.com` (the file is
+`/mattew124/garagebooks/main/compatibility.json`; a firewall that doesn't inspect HTTPS can only allow the host).
+
 ## License
 
 MIT. No TeslaMate code or schema is included: the tests pull the real [TeslaMate](https://github.com/teslamate-org/teslamate)

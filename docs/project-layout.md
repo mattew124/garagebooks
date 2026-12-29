@@ -415,6 +415,7 @@ Mostly run through `make`.
 | `test_mapupdates.py` | Detecting new maps. |
 | `test_merge_bot_pr.py` | Merging a workflow's own pull request. |
 | `test_name_races.py` | Two people adding the same name. |
+| `test_outbound_docs.py` | Every outside address in the code is in the firewall list. |
 | `test_no_network.py` | The tests never reach the internet. |
 | `test_notice_accept.py` | The Accept button on notices. |
 | `test_notice_links.py` | Notices link to the right page. |
