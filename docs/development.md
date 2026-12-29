@@ -27,6 +27,8 @@ odometer?", "what did charging cost?") and handles "no answer".
 
 ## Where the pages are
 
+[Project layout](project-layout.md) says what every file in the repository is for.
+
 `create_app` (`garagebooks/__init__.py`) only wires things together. `wiring.py` sets up the database, TeslaMate,
 the invoice storages, the template helpers and the request hooks; `schedule.py` adds the scheduled jobs. Each area's
 pages are one module of `garagebooks/routes/` with a `register(app, ctx)`. A view takes the application context

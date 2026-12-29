@@ -9,7 +9,7 @@ describing the problem is welcome before a large pull request.
 - **No installation-specific data** in anything you commit or post: no hostnames, IP
   addresses, personal data or real invoices. Redact logs and screenshots first.
 - The app has no login of its own. It must only ever be published behind forward-auth.
-- It only touches `expenses.*` and reads TeslaMate's `cars`, `positions` and
+- It only touches `garagebooks.*` and reads TeslaMate's `cars`, `positions` and
   `charging_processes`. Never write to a real TeslaMate database while developing.
 
 ## Set up
@@ -44,7 +44,9 @@ elevation when it copies positions. Don't copy more than that.
 7. Update the pages in `docs/` that your change affects. A new or changed screen needs a
    screenshot marker (see "Documentation and screenshots" in `docs/development.md`), and no
    screenshot or example may show real data.
-8. Australian English in docs and UI.
+8. A new, renamed or removed file gets its row changed in [docs/project-layout.md](docs/project-layout.md)
+   (a test checks).
+9. Australian English in docs and UI.
 
 ## Things not to edit by hand
 
