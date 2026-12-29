@@ -124,12 +124,15 @@ newest migration with the recorded one. Exit status 0 means tested, 1 means a fa
 recorded one. A daily *TeslaMate compatibility* workflow runs it with `--if-new` against the latest release
 (so nothing runs unless there is a new one). On a failure (exit 1) it opens an issue. When the tests pass on a
 newer release (exit 2) it has already run `--record` in that same run, which updated `compat.py`, the README line and added a `changelog.d/` fragment, opens a
-pull request and runs CI on it. When the next tag is clear (`scripts/auto_rc.py`: the next `-rcN` of a version that
-has only had candidates, or `-rc1` of a PATCH after a stable release when the only unreleased change is the
-compatibility entry), it then merges the pull request, builds the CHANGELOG entry, tags that candidate and
-starts the Release workflow, so the image is built for you to test. It never tags a stable release. If the tag
-isn't clear, the pull request is left open. It needs *Allow GitHub Actions to create pull requests* turned on in
-the repository's Actions settings.
+pull request and merges it once CI passes (`scripts/merge-bot-pr.sh`).
+
+Releases already out need no new release when they work. The same workflow runs `scripts/confirm_releases.py`,
+which checks out the newest stable release and the newest candidate, runs each one's own suite against the latest
+TeslaMate, and records a pass in `compatibility.json`, which the running app reads (`garagebooks/confirmed.py`).
+Only when `main` passes and one of those releases does not is a candidate tagged, and only when the next tag is
+clear (`scripts/auto_rc.py`: the next `-rcN` of a version that has only had candidates, or `-rc1` of a PATCH after
+a stable release when the only unreleased change is the compatibility entry). It never tags a stable release. It
+needs *Allow GitHub Actions to create pull requests* turned on in the repository's Actions settings.
 
 
 ## Tax rates for the lease workbook

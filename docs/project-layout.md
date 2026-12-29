@@ -25,6 +25,7 @@ fails otherwise. Two folders are described as a whole rather than file by file: 
 | `CHANGELOG.md` | What changed in each release. Built from `changelog.d/` at release time, not edited by hand. |
 | `CLAUDE.md` | The rules and standards Claude Code follows here. Worth reading for anyone contributing. |
 | `LICENSE` | The MIT licence. |
+| `compatibility.json` | TeslaMate versions that released GarageBooks versions have been confirmed with after they shipped. Running installs read it. |
 | `Makefile` | The front door to the developer tooling: `make help` lists every target. |
 | `Dockerfile` | Builds the app's image. |
 | `gunicorn.conf.py` | Settings for the web server inside the image: log level and request timeout. |
@@ -60,6 +61,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 | `schema.sql` | The `garagebooks` database schema, applied on every start. |
 | `sources.py` | Where a car's figures come from: the car list, odometer and charging costs. The only module that queries TeslaMate's tables. |
 | `compat.py` | Which TeslaMate and PostgreSQL versions are tested, and holding TeslaMate's figures back on a newer one. |
+| `confirmed.py` | Reads `compatibility.json`: whether this release was confirmed with a newer TeslaMate after it shipped. |
 | `constants.py` | Fixed texts and settings the pages share. |
 | `validation.py` | Turns a submitted form into clean values, or errors for each field. |
 | `logs.py` | Logging set-up (`LOG_LEVEL`). |
@@ -303,6 +305,8 @@ Mostly run through `make`.
 | `filter-schema-dump.awk` | Makes that dump loadable and stable. |
 | `teslamate-compat.sh` | Tests the project against a given TeslaMate release. |
 | `auto_rc.py` | Decides which release candidate the compatibility workflow may tag by itself. |
+| `confirm_releases.py` | Tests the current releases against a TeslaMate release and records those that pass. |
+| `merge-bot-pr.sh` | Opens a workflow's own pull request, approves its runs, and merges it once CI passes. |
 | `changelog.py` | Builds a release's changelog entry from `changelog.d/`. |
 | `changelog-entry.sh` | Prints one release's changelog entry. |
 | `release_prep.sh` | Prepares a release pull request: changelog and documentation screenshots. |
@@ -352,6 +356,8 @@ Mostly run through `make`.
 | `test_claims_signing.py` | Signed tokens for the connector. |
 | `test_compat.py` | Behaviour on an untested TeslaMate. |
 | `test_compat_script.py` | `teslamate-compat.sh`. |
+| `test_confirm_releases.py` | `confirm_releases.py`. |
+| `test_confirmed.py` | Reading the compatibility record. |
 | `test_dashboard.py` | Writing the dashboards. |
 | `test_debug_keep.py` | Keeping documents at debug level. |
 | `test_declarations.py` | Odometer declarations. |
@@ -407,6 +413,7 @@ Mostly run through `make`.
 | `test_map_card.py` | Copying maps to an SD card. |
 | `test_mapdownload.py` | Downloading maps. |
 | `test_mapupdates.py` | Detecting new maps. |
+| `test_merge_bot_pr.py` | Merging a workflow's own pull request. |
 | `test_name_races.py` | Two people adding the same name. |
 | `test_no_network.py` | The tests never reach the internet. |
 | `test_notice_accept.py` | The Accept button on notices. |

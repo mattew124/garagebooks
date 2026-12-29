@@ -17,8 +17,8 @@ import logging
 import psycopg
 from psycopg.rows import tuple_row
 
-TESTED_TESLAMATE = "4.5.0"
-TESTED_MIGRATION = 20261102130000
+TESTED_TESLAMATE = "4.6.0"
+TESTED_MIGRATION = 20261208120000
 
 # The PostgreSQL major versions supported: TeslaMate's own range (its docs list 16.7 and later, to 19).
 # The suite runs on the newest by default and CI runs it again on the oldest; when TeslaMate adds a
@@ -49,5 +49,5 @@ def untested(newest):
     return (f"This TeslaMate database is newer than GarageBooks has been tested with "
             f"(TeslaMate {TESTED_TESLAMATE}, migration {TESTED_MIGRATION}; this database is at "
             f"{newest}). TeslaMate's tables can change without notice, so its odometer and charging "
-            f"figures are left out until you upgrade GarageBooks to a release that lists a newer "
-            f"TeslaMate, or set ALLOW_UNTESTED_TESLAMATE=1 to use them anyway.")
+            f"figures are left out until this GarageBooks release is confirmed with it or you upgrade "
+            f"to one that lists a newer TeslaMate. ALLOW_UNTESTED_TESLAMATE=1 uses them anyway.")

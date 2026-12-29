@@ -71,7 +71,7 @@ def _probe(conn, sql):
         return exc
 
 
-def detect(conn, allow_untested=False):
+def detect(conn, allow_untested=False, confirmed=None):
     """Look at this database and say what state TeslaMate is in. Cheap: four queries that return no rows."""
     cars = _probe(conn, "SELECT id, name, vin, model FROM public.cars LIMIT 0")
     if isinstance(cars, psycopg.errors.UndefinedTable | psycopg.errors.InvalidSchemaName):
@@ -83,6 +83,9 @@ def detect(conn, allow_untested=False):
     charging = _probe(conn, "SELECT car_id, start_date, cost FROM public.charging_processes LIMIT 0") is None
     newest = compat.newest_migration(conn)
     held = compat.untested(newest)
+    # Asked only when this image's own record falls short: a release can be confirmed after it is out.
+    if held and confirmed and (record := confirmed()) is not None and newest <= record:
+        held = None
     if held and not allow_untested:
         return TeslaMate(UNTESTED, held, charging, newest)
     return TeslaMate(OK, held or "", charging)

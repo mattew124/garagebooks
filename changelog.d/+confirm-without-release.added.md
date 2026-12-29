@@ -1,0 +1,1 @@
+A new TeslaMate release no longer needs a new GarageBooks release. When the release you run passes its own tests against it, that is recorded in the repository, and the app reads the record and uses TeslaMate's figures. It asks only while TeslaMate is newer than the image was tested with; `UPDATE_CHECK=0` switches it off.
