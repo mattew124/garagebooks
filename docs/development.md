@@ -253,9 +253,10 @@ ports, `make list` shows every running dev stack, and `make destroy` removes one
 copies your `dev.env` into new Claude Code worktrees.
 
 Every green push to the default branch also publishes an image, `ghcr.io/<owner>/garagebooks:edge` (and a fixed
-`:sha-<commit>`), built by `.github/workflows/edge.yml` after CI passes. A merge that only
-changes docs, Markdown, changelog entries or tests is tested but gets no image (`scripts/image-needed.sh` has the
-list), and `make ship` then moves the main checkout forward without redeploying. `make ship PR=<number>` squash-merges a
+`:sha-<commit>`), built by `.github/workflows/edge.yml` after CI passes. A merge that
+changes nothing the image is built from (docs, tests, scripts, compose files) is tested but gets no image
+(`scripts/image-needed.sh` has the list). `make ship` then moves the main checkout forward, and restarts the stack on
+the image it has only if a file the stack reads from the checkout changed. `make ship PR=<number>` squash-merges a
 pull request once its required checks pass, then waits in the background for that commit's image and runs it on the
 main checkout's stack (`make up IMAGE=...`). Merges close together make one image: a newer push cancels the build
 of an older commit, and only the newest is deployed. Its progress is in `~/.cache/garagebooks/ship.log`. Set

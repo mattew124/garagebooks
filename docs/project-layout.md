@@ -291,7 +291,7 @@ Mostly run through `make`.
 |---|---|
 | `dev.sh` | The developer stack on its own test database: the engine behind `make`. |
 | `ship.sh` | Merges pull requests, waits for the image and deploys it to the main developer stack. |
-| `image-needed.sh` | Whether a merge needs a new `edge` image (not for docs or tests only). |
+| `image-needed.sh` | Whether a merge needs a new `edge` image (only when what it is built from changed). |
 | `merged.sh` | Shared check for whether work is already in `main`. |
 | `sweep.sh` | Removes what merged work leaves behind: worktrees, branches, Docker volumes. |
 | `upgrade-dev-db.sh` | Moves a developer database to a newer PostgreSQL major. |

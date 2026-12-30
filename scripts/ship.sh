@@ -22,8 +22,9 @@
 # two must match. A checkout that can't move (another branch, or edits in the way) is reported, left as it is, and
 # nothing is deployed. Merges close together
 # queue on a lock, and the images can finish in either order: a commit is skipped when a descendant of it was
-# already deployed, so the newest image is the one left running. A merge that needs no image (docs, tests: the
-# workflow skips its image job) only moves the main checkout forward; the stack is not touched.
+# already deployed, so the newest image is the one left running. A merge that needs no image (nothing the Dockerfile
+# copies changed, so the workflow skips its image job) moves the main checkout forward. The stack is left running,
+# unless one of the files it reads from the checkout changed: then it is brought up again on the image it has.
 #
 # Environment (all optional; dev.env is read if there is one):
 #   SHIP_NOTIFY_CMD    run as `CMD info|error "message"` when a deploy finishes or fails
@@ -50,6 +51,8 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/garagebooks"
 log="${SHIP_LOG:-$cache/ship.log}"
 lock="${SHIP_LOCK:-$cache/ship.lock}"
 state="${SHIP_STATE:-$cache/ship.last}"
+# What the dev stack reads from the checkout rather than from the image.
+stack_files=("docker-compose.dev*.yml" scripts/dev.sh grafana/provider.dev.yml tests/fake_connector.py)
 
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 notified=""
@@ -96,7 +99,7 @@ move_main_checkout() {
 }
 
 wait_and_deploy() {
-    local sha="$1" short image run waited=0 conclusion last name built
+    local sha="$1" short image run waited=0 conclusion last name built before
     short="${sha:0:7}"
     # Anything this function cannot recover from is told, once: `notified` stops a second message after a reported one.
     trap '[ -n "$notified" ] || notify error "the waiter for $short stopped unexpectedly (line $LINENO); the dev stack may be unchanged"' ERR
@@ -145,18 +148,24 @@ wait_and_deploy() {
             say "skipping $short: a newer commit (${last:0:7}) is already deployed"
             exit 0
         fi
+        before="$(git -C "$main" rev-parse HEAD)"
         if ! move_main_checkout "$sha"; then
             notify error "the main checkout ($main) can't move to $short (another branch, or edits in the way), so it was not deployed; the dev stack is unchanged"
             exit 1
         fi
         if [ "$built" = skipped ]; then
-            # Not written to $state: an older merge's waiter that finishes later must still deploy its image.
-            notify info "$short needed no new image (docs or tests only); the dev stack keeps running as it is"
-            exit 0
+            if git -C "$main" diff --quiet "$before" "$sha" -- "${stack_files[@]}"; then
+                notify info "$short needed no new image; the dev stack keeps running as it is"
+                exit 0
+            fi
+            image="${image%:*}:edge"                     # nothing recorded yet: the last published image
+            [ -z "$last" ] || image="${image%:*}:sha-${last:0:7}"
         fi
         say "deploying $image"
         if make -C "$main" up IMAGE="$image"; then
-            echo "$sha" > "$state"
+            # Not for a skipped image: $state names a commit that has one, and an older merge's waiter that finishes
+            # later must still deploy its image.
+            [ "$built" = skipped ] || echo "$sha" > "$state"
             notify info "dev stack is running $image"
         else
             notify error "deploying $image failed; see $log"

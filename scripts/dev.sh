@@ -63,6 +63,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# On the stand-in connector's container (docker-compose.dev.yml), so an edit to it is picked up by the next `up`.
+STAND_IN_HASH="$(sha256sum tests/fake_connector.py 2>/dev/null | cut -c1-12)" || STAND_IN_HASH=""
+export STAND_IN_HASH
+
 if [ -f dev.env ]; then
     set -a
     # shellcheck disable=SC1091

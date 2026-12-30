@@ -7,6 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 DEV = (ROOT / "docker-compose.dev.yml").read_text()
 DEV_PROXY = (ROOT / "docker-compose.dev.traefik.yml").read_text()
@@ -443,3 +445,10 @@ def test_test_browser_can_run_one_step_or_only_the_last_failures():
 def test_the_browser_runner_saves_its_failures_and_can_rerun_just_those():
     run = (ROOT / "tests" / "browser" / "run.py").read_text()
     assert "failed.txt" in run and "RERUN_FAILED" in run
+
+
+def test_an_edited_stand_in_connector_is_picked_up_by_the_next_up():
+    """Compose doesn't recreate a container because a mounted file changed, so the file's hash is on the service."""
+    service = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())["services"]["dev-claims-connector"]
+    assert "STAND_IN_HASH" in service["labels"]["garagebooks.stand-in"]
+    assert re.search(r"STAND_IN_HASH=.*tests/fake_connector\.py", (ROOT / "scripts" / "dev.sh").read_text())

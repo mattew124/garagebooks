@@ -1,1 +1,1 @@
-A merge that only changes docs or tests no longer builds an `edge` image, and `make ship` leaves the dev stack running.
+A merge that changes nothing the image is built from (docs, tests, scripts) no longer builds an `edge` image. `make ship` then restarts the dev stack only if a file it reads from the checkout changed.
