@@ -32,7 +32,7 @@ exactly what they say. This page explains them, and a test fails when its table 
 3. **Merge.** `make ship PR=<number>` squash-merges once the required checks have passed.
 4. **Edge image.** The merge runs the tests again, because `main` may have moved since the pull request was tested: two changes
    that each pass can fail together. Only a pass publishes an image, and the main dev stack then runs it. A merge
-   that changes only docs or tests publishes none, and the stack keeps running.
+   that changes nothing the image is built from publishes none.
 5. **Release candidate.** Run the *Docs sync* workflow and merge what it opens. Then, on a new branch,
    `make release-prep VERSION=X.Y.Z-rcN` writes the changelog entry and fetches fresh screenshots. Merge that, and tag it.
 6. **Stable release.** When a candidate has passed its testing, the same commit is tagged `vX.Y.Z`.
@@ -76,8 +76,8 @@ All six must pass before a merge.
 | Job | What it does |
 |---|---|
 | `test` | Calls CI: the six jobs above, on `main` as merged |
-| `changes` | Decides whether the merge changes anything in the image or the dev stack, compared with the last published image |
-| `image` | Skipped for a docs or tests only merge. Builds the image, scans it with Trivy, and only then publishes `:edge` and `:sha-<commit>` |
+| `changes` | Decides whether the merge changes anything the image is built from, compared with the last published image |
+| `image` | Skipped when nothing it is built from changed. Builds the image, scans it with Trivy, and only then publishes `:edge` and `:sha-<commit>` |
 
 Merges close together cancel the older run, so a burst of merges makes one image.
 

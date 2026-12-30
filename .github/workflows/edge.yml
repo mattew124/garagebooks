@@ -1,7 +1,7 @@
 # Every green push to the default branch gets an image, for the dev stack to run: :edge (moves each time) and
 # :sha-<commit> (fixed). It is built only after the tests have passed, as release.yml does, so a failing merge
-# publishes nothing. A merge that changes nothing in the image or the dev stack (docs, tests) is tested but gets
-# no image (scripts/image-needed.sh).
+# publishes nothing. A merge that changes nothing the image is built from (docs, tests, scripts) is tested but
+# gets no image (scripts/image-needed.sh).
 #
 # This is not a release. It never takes a tag an installation follows (see RELEASING.md "Following a channel"),
 # it is amd64 only, and its version is dev-<commit>, which the app reads as a development build that never asks

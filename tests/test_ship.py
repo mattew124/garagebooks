@@ -207,6 +207,20 @@ def test_a_merge_with_no_new_image_moves_the_checkout_and_leaves_the_stack_runni
     assert not (tmp_path / "state" / "last").exists()
 
 
+@pytest.mark.parametrize("changed", ["docker-compose.dev.yml", "scripts/dev.sh", "grafana/provider.dev.yml",
+                                     "tests/fake_connector.py"])
+def test_a_change_to_the_stacks_own_files_restarts_it_on_the_image_it_has(tmp_path, changed):
+    """The stack reads these from the checkout, so it is brought up again, with no new image."""
+    main, new = behind(tmp_path, changed)
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "last").write_text("1234567890abcdef\n")
+    r, calls = run(tmp_path, "--wait", new, SHIP_MAIN=str(main), IMAGE_JOB="skipped")
+    assert r.returncode == 0, r.stderr
+    (deploy,) = [c for c in calls if c.startswith("make ")]
+    assert deploy.endswith("up IMAGE=ghcr.io/mattew124/garagebooks:sha-1234567")
+    assert (tmp_path / "state" / "last").read_text().strip() == "1234567890abcdef"
+
+
 # ---- bursts of merges and a flaky GitHub: nothing is skipped silently, and deploys never overlap ------------------
 
 def test_a_github_error_while_reading_the_run_is_retried(tmp_path):
@@ -273,7 +287,7 @@ def test_two_waiters_at_once_deploy_one_after_the_other(tmp_path):
 
 # ---- the main checkout moves with the image ------------------------------------------------------------------------
 
-def behind(tmp_path):
+def behind(tmp_path, changed="app.txt"):
     """A main checkout one commit behind its origin, as it is right after a merge: -> checkout, the new commit."""
     origin, work, main = tmp_path / "origin.git", tmp_path / "work", tmp_path / "behind"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -284,8 +298,10 @@ def behind(tmp_path):
     git(work, "commit", "-q", "-m", "old")
     git(work, "push", "-q", "origin", "main")
     git(tmp_path, "clone", "-q", str(origin), str(main))
-    (work / "app.txt").write_text("new")
-    git(work, "commit", "-q", "-am", "new")
+    (work / changed).parent.mkdir(exist_ok=True)
+    (work / changed).write_text("new")
+    git(work, "add", ".")
+    git(work, "commit", "-q", "-m", "new")
     git(work, "push", "-q", "origin", "main")
     return main, git(work, "rev-parse", "HEAD")
 

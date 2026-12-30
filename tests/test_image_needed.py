@@ -32,21 +32,29 @@ def needed(repo, base, head):
 
 
 @pytest.mark.parametrize(("paths", "answer"), [
-    (["docs/setup.md", "docs/images/a.png"], "false"),
-    (["README.md", "CONTRIBUTING.md", ".claude/skills/verify/SKILL.md", "LICENSE"], "false"),
-    (["changelog.d/+x.fixed.md", "zensical.toml", "requirements-docs.txt"], "false"),
-    (["docs/project-layout.md", "tests/test_project_layout.py"], "false"),
+    (["docs/setup.md", "README.md", "changelog.d/+x.fixed.md"], "false"),
+    (["tests/test_app.py", "tests/fake_connector.py"], "false"),
+    (["scripts/dev.sh", "docker-compose.dev.yml", "grafana/provider.dev.yml", "Makefile"], "false"),
     (["docs/setup.md", "garagebooks/db.py"], "true"),
     (["garagebooks/static/leaflet/README.md"], "true"),       # copied into the image with the app
-    (["tests/fake_connector.py"], "true"),                    # the dev stack runs it from the checkout
-    (["docker-compose.dev.yml"], "true"),
-    (["scripts/dev.sh"], "true"),
-    (["something-new"], "true"),
-], ids=["docs", "markdown", "docs-tooling", "docs-and-test", "app", "in-image-markdown", "stand-in", "compose",
-        "dev-script", "unknown"])
-def test_only_a_change_that_reaches_the_image_or_the_dev_stack_needs_one(repo, paths, answer):
+    (["grafana/fuel.json"], "true"),
+    (["requirements.txt"], "true"),
+    ([".dockerignore"], "true"),
+    ([".github/workflows/edge.yml"], "true"),                 # sets the build's arguments
+], ids=["docs", "tests", "dev-stack-files", "app", "in-image-markdown", "dashboard", "packages", "ignore-file",
+        "build-workflow"])
+def test_only_what_goes_into_the_image_needs_one(repo, paths, answer):
     base = git(repo, "rev-parse", "HEAD")
     assert needed(repo, base, commit(repo, *paths)) == answer
+
+
+def test_everything_the_dockerfile_copies_needs_an_image(repo):
+    """A new COPY line must be added to the script, or its changes would never be built."""
+    copies = [line.split()[1:-1] for line in (ROOT / "Dockerfile").read_text().splitlines() if line.startswith("COPY ")]
+    for source in (path for line in copies for path in line):
+        changed = f"{source}/new.py" if (ROOT / source).is_dir() else source
+        base = git(repo, "rev-parse", "HEAD")
+        assert needed(repo, base, commit(repo, changed)) == "true", source
 
 
 def test_a_code_merge_before_a_docs_merge_still_gets_its_image(repo):
