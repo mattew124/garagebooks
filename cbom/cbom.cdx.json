@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:4b87d297-ab03-827d-8e59-d40b5daf217a",
+  "serialNumber": "urn:uuid:08524f36-e337-87d4-90f2-4d777dab2e60",
   "version": 1,
   "metadata": {
     "component": {
@@ -368,7 +368,7 @@
         "occurrences": [
           {
             "location": "garagebooks/noticeaccept.py",
-            "line": 43
+            "line": 44
           },
           {
             "location": "garagebooks/routes/new_invoices.py",
@@ -376,7 +376,7 @@
           },
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 162
+            "line": 164
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -865,7 +865,7 @@
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 145
+            "line": 151
           },
           {
             "location": "garagebooks/secretbox.py",
@@ -1147,7 +1147,7 @@
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 146,
+            "line": 152,
             "additionalContext": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
           }
         ]
@@ -1178,7 +1178,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1216,
+            "line": 1239,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
@@ -1197,7 +1197,7 @@
           },
           {
             "location": "garagebooks/wiring.py",
-            "line": 329,
+            "line": 334,
             "additionalContext": "Cache-busting version of a static file (not a security control)"
           }
         ]
@@ -1348,6 +1348,56 @@
         {
           "name": "cbom:purpose",
           "value": "Reading an invoice with the owner's AI key (sent as a header)."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-compatibility-record",
+      "name": "TLS client: GitHub raw (compatibility record)",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/confirmed.py",
+            "line": 18
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Reads which releases were confirmed with a newer TeslaMate."
         },
         {
           "name": "cbom:tls-verify",
@@ -1569,6 +1619,56 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "decl:tls-photon",
+      "name": "TLS client: Photon (komoot)",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "garagebooks/suggest.py",
+            "line": 15
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cbom:basis",
+          "value": "declared"
+        },
+        {
+          "name": "cbom:min-version",
+          "value": "1.2"
+        },
+        {
+          "name": "cbom:provided-by",
+          "value": "application"
+        },
+        {
+          "name": "cbom:purpose",
+          "value": "Addresses suggested as a Location is typed."
+        },
+        {
+          "name": "cbom:tls-verify",
+          "value": "true"
+        },
+        {
+          "name": "cbom:transport",
+          "value": "tls"
+        },
+        {
+          "name": "cbom:use",
+          "value": "in-transit"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "decl:tls-tesla",
       "name": "TLS client: Tesla Fleet API",
       "cryptoProperties": {
@@ -1765,12 +1865,14 @@
         "decl:stored-secret-kdf",
         "decl:stored-secret-key",
         "decl:tls-ato",
+        "decl:tls-compatibility-record",
         "decl:tls-gemini",
         "decl:tls-github",
         "decl:tls-icon-cdn",
         "decl:tls-map-portal",
         "decl:tls-microsoft",
         "decl:tls-nominatim",
+        "decl:tls-photon",
         "decl:tls-tesla",
         "det:116778b24f15",
         "det:4108fff011d7",
@@ -1829,6 +1931,12 @@
       ]
     },
     {
+      "ref": "decl:tls-compatibility-record",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
       "ref": "decl:tls-gemini",
       "dependsOn": [
         "decl:python-tls-defaults"
@@ -1860,6 +1968,12 @@
     },
     {
       "ref": "decl:tls-nominatim",
+      "dependsOn": [
+        "decl:python-tls-defaults"
+      ]
+    },
+    {
+      "ref": "decl:tls-photon",
       "dependsOn": [
         "decl:python-tls-defaults"
       ]

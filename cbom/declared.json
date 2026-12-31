@@ -480,6 +480,58 @@
       "use": "in-transit"
     },
     {
+      "id": "tls-photon",
+      "name": "TLS client: Photon (komoot)",
+      "purpose": "Addresses suggested as a Location is typed.",
+      "sources": [
+        {
+          "file": "garagebooks/suggest.py",
+          "contains": "photon.komoot.io",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
+      "id": "tls-compatibility-record",
+      "name": "TLS client: GitHub raw (compatibility record)",
+      "purpose": "Reads which releases were confirmed with a newer TeslaMate.",
+      "sources": [
+        {
+          "file": "garagebooks/confirmed.py",
+          "contains": "raw.githubusercontent.com",
+          "covers": [
+            "urllib.request"
+          ]
+        }
+      ],
+      "assetType": "protocol",
+      "protocol": "tls",
+      "version": "1.3",
+      "uses": [
+        "python-tls-defaults"
+      ],
+      "properties": {
+        "min-version": "1.2",
+        "tls-verify": "true",
+        "transport": "tls"
+      },
+      "use": "in-transit"
+    },
+    {
       "id": "tls-ato",
       "name": "TLS client: Australian Taxation Office",
       "purpose": "Reads published rates; refuses any other host.",

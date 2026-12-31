@@ -668,3 +668,8 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 .service-item.per-wheel:has(> label > input:checked) { display: flex; width: fit-content; margin: .2rem 0;
   border: 1px solid var(--muted); border-radius: .4rem; padding: .2rem .5rem; }
 .wheels-for { color: var(--muted); }
+
+/* Addresses suggested under a Location box (static/suggest.js). */
+.suggestions { list-style: none; margin: 0; padding: .25rem 0; border: 1px solid var(--line); border-radius: var(--r-small); background: var(--surface); }
+.suggestions li { padding: .35rem .6rem; cursor: pointer; font-weight: 400; }
+.suggestions li:hover, .suggestions li[aria-selected="true"] { text-decoration: underline; font-weight: 600; }

@@ -884,14 +884,18 @@ def mark_missed_fill(conn, car_id, after):
         (car_id, after))
 
 
-def fill_vendor_and_place(conn, expense_id, vendor, place):
-    """Give an expense the vendor and place it has none of: what it has already is kept. Blank values change nothing."""
+def fill_vendor_and_place(conn, expense_id, vendor, place, point=None):
+    """Give an expense the vendor and place it has none of: what it has already is kept. Blank values change nothing.
+    `point` (latitude, longitude) is the place's, and is saved only with it."""
     return conn.execute(
         "UPDATE garagebooks.expense SET "
         "vendor = CASE WHEN btrim(coalesce(vendor, '')) = '' THEN coalesce(%(vendor)s, vendor) ELSE vendor END, "
-        "place = CASE WHEN btrim(coalesce(place, '')) = '' THEN coalesce(%(place)s, place) ELSE place END "
+        "place = CASE WHEN btrim(coalesce(place, '')) = '' THEN coalesce(%(place)s, place) ELSE place END, "
+        "latitude = CASE WHEN btrim(coalesce(place, '')) = '' AND latitude IS NULL THEN %(lat)s::numeric ELSE latitude END, "
+        "longitude = CASE WHEN btrim(coalesce(place, '')) = '' AND latitude IS NULL THEN %(lon)s::numeric ELSE longitude END "
         "WHERE id = %(id)s AND ((btrim(coalesce(vendor, '')) = '' AND %(vendor)s::text IS NOT NULL) "
-        "OR (btrim(coalesce(place, '')) = '' AND %(place)s::text IS NOT NULL))", {"id": expense_id, "vendor": vendor or None, "place": place or None}).rowcount
+        "OR (btrim(coalesce(place, '')) = '' AND %(place)s::text IS NOT NULL))", {"id": expense_id, "vendor": vendor or None, "place": place or None,
+         "lat": point[0] if point else None, "lon": point[1] if point else None}).rowcount
 
 
 def set_points(conn, expense_ids, latitude, longitude):

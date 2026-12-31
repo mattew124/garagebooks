@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation, workrules, vendors
+from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, suggest, tesla, validation, workrules, vendors
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_offer, claim_summary, local_day, offer_args, or_404, today_here
@@ -439,11 +439,15 @@ def import_message():
     return text
 
 
-def locate(ctx, values, current=None):
+def locate(ctx, values, form, current=None):
     """Find the map point of the place typed as the Location (OpenStreetMap), unless the expense already has it for
-    this very place. A place that isn't found is kept as typed, with no point. Typed coordinates have nothing to find."""
+    this very place or it came with the suggestion picked in the `form`. A place that isn't found is kept as typed, with no point. Typed coordinates have nothing to find."""
     place = values.get("place")
     if not place:
+        return
+    picked = suggest.picked_point(form, "location", place)
+    if picked:
+        values["latitude"], values["longitude"] = picked
         return
     if current and current["place"] == place and current["latitude"] is not None:
         values["latitude"], values["longitude"] = current["latitude"], current["longitude"]
@@ -476,7 +480,7 @@ def create(ctx):
                                had_file=bool(upload and upload.filename)), 409
     if errors:
         return render_template("form.html", **form_context(ctx, form_values(request.form), errors)), 400
-    locate(ctx, values)
+    locate(ctx, values, request.form)
     with ctx.connect() as conn:
         expense_id = db.insert_expense(conn, values)
         fill_visit_odometers(ctx, conn, values["car_id"], values["visits"])
@@ -584,7 +588,7 @@ def update(ctx, expense_id):
     if errors:
         page = form_context(ctx, form_values(request.form), errors, expense_id)
         return render_template("form.html", **page), 400
-    locate(ctx, values, current)
+    locate(ctx, values, request.form, current)
     with ctx.connect() as conn:
         or_404(db.update_expense(conn, expense_id, values))
         fill_visit_odometers(ctx, conn, values["car_id"], values["visits"])

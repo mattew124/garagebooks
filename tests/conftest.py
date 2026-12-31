@@ -255,3 +255,10 @@ def empty_db(pg):
     yield url
     with pg.admin() as conn:
         conn.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+
+
+@pytest.fixture(autouse=True)
+def no_address_suggestions(monkeypatch):
+    """No test asks Photon: a Location typed in a test is offered nothing unless the test says otherwise."""
+    from garagebooks import suggest
+    monkeypatch.setattr(suggest, "_get", lambda url, headers: b'{"features": []}')

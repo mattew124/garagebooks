@@ -82,6 +82,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 | `fuel.py` | Wording for a fill-up's figures. |
 | `vendors.py` | Treats a business's several names as one. |
 | `geocode.py` | Looks an address up on OpenStreetMap. |
+| `suggest.py` | Addresses suggested while a Location is typed (Photon). |
 | `places.py` | Fills in map points for expenses saved without one. |
 | `lease.py` | Novated lease data and the figures worked out from it. |
 | `leaseform.py` | Reads a provider's lease form to prefill Add a lease. |
