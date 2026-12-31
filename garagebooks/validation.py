@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+from .errors import UserError
 from . import images, leaseform, recurrence
 
 MAX_AMOUNT = Decimal("9999999999.99")  # numeric(12,2)
@@ -27,23 +28,27 @@ GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 ONEDRIVE_FORBIDDEN = set('"*:<>?/\\|')
 
 
+class Invalid(UserError, ValueError):
+    """What was typed or uploaded can't be used."""
+
+
 def parse_amount(raw):
     """'$1,234.5' -> Decimal('1234.50'); '-$3,000' -> Decimal('-3000.00'). Raises ValueError with a user message."""
     cleaned = (raw or "").replace("$", "").replace(",", "").replace(" ", "")
     if not cleaned:
-        raise ValueError("Enter the amount paid.")
+        raise Invalid("Enter the amount paid.")
     try:
         value = Decimal(cleaned)
     except InvalidOperation:
-        raise ValueError("Amount must be a number, e.g. 1234.56.") from None
+        raise Invalid("Amount must be a number, e.g. 1234.56.") from None
     if not value.is_finite():
-        raise ValueError("Amount must be a number, e.g. 1234.56.")
+        raise Invalid("Amount must be a number, e.g. 1234.56.")
     # Negative amounts are rebates and refunds: they reduce the total.
     if value.copy_abs() > MAX_AMOUNT:  # before quantize(), which overflows on huge exponents; abs() overflows too
-        raise ValueError("Amount is too large.")
+        raise Invalid("Amount is too large.")
     value = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if abs(value) > MAX_AMOUNT:
-        raise ValueError("Amount is too large.")
+        raise Invalid("Amount is too large.")
     return value
 
 
@@ -55,11 +60,11 @@ def parse_odometer(raw):
     try:
         value = float(cleaned)
     except ValueError:
-        raise ValueError("Odometer must be a number of km.") from None
+        raise Invalid("Odometer must be a number of km.") from None
     if value != value or value in (float("inf"), float("-inf")):
-        raise ValueError("Odometer must be a number of km.")
+        raise Invalid("Odometer must be a number of km.")
     if value < 0 or value > MAX_ODOMETER:
-        raise ValueError("Odometer is out of range.")
+        raise Invalid("Odometer is out of range.")
     return round(value, 1)
 
 
@@ -71,16 +76,16 @@ def parse_litres(raw):
     try:
         value = Decimal(cleaned)
     except InvalidOperation:
-        raise ValueError("Litres must be a number, e.g. 42.5.") from None
+        raise Invalid("Litres must be a number, e.g. 42.5.") from None
     if not value.is_finite():
-        raise ValueError("Litres must be a number, e.g. 42.5.")
+        raise Invalid("Litres must be a number, e.g. 42.5.")
     if value <= 0:
-        raise ValueError("Litres must be more than 0.")
+        raise Invalid("Litres must be more than 0.")
     if value > MAX_LITRES:
-        raise ValueError("Litres is too large.")
+        raise Invalid("Litres is too large.")
     value = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if value <= 0:
-        raise ValueError("Litres must be more than 0.")
+        raise Invalid("Litres must be more than 0.")
     return value
 
 
@@ -91,15 +96,15 @@ def parse_invoice_url(raw):
     if not url:
         return None
     if len(url) > MAX_URL_LEN:
-        raise ValueError("Link is too long.")
+        raise Invalid("Link is too long.")
     if any(ch.isspace() for ch in url):
-        raise ValueError("Link must not contain spaces. Copy the share link from your storage.")
+        raise Invalid("Link must not contain spaces. Copy the share link from your storage.")
     try:
         parts = urlparse(url)
     except ValueError:
-        raise ValueError("That doesn't look like a valid link.") from None
+        raise Invalid("That doesn't look like a valid link.") from None
     if parts.scheme.lower() != "https" or not parts.hostname:
-        raise ValueError("Link must start with https:// (use your storage's Share → Copy link).")
+        raise Invalid("Link must start with https:// (use your storage's Share → Copy link).")
     return url
 
 
@@ -116,7 +121,7 @@ def parse_invoice_path(raw):
     parts = path[1:].split("/")
     if (not path.startswith("/") or len(path) > MAX_PATH_LEN or any(ord(ch) < 32 for ch in path)
             or any(part in ("", ".", "..") for part in parts) or not path.lower().endswith(".pdf")):
-        raise ValueError("That isn't a PDF in the invoice folder.")
+        raise Invalid("That isn't a PDF in the invoice folder.")
     return path
 
 
@@ -131,11 +136,11 @@ def parse_invoice_pdf(filename, data):
     if not filename and not data:
         return None
     if not data:
-        raise ValueError("That file is empty.")
+        raise Invalid("That file is empty.")
     if len(data) > MAX_PDF_BYTES:
-        raise ValueError("Invoice file is too large (max 20 MB).")
+        raise Invalid("Invoice file is too large (max 20 MB).")
     if not looks_like_pdf(data):
-        raise ValueError("Only PDF invoices can be uploaded.")
+        raise Invalid("Only PDF invoices can be uploaded.")
     return data
 
 
@@ -145,16 +150,16 @@ def parse_invoice_upload(filename, data, tidy=True):
     that take an invoice (a storage folder, Outlook, the lease) use parse_invoice_pdf and stay PDF-only."""
     if images.kind_of(data or b"") is None:
         if data and len(data) <= MAX_PDF_BYTES and not looks_like_pdf(data):
-            raise ValueError("Only a PDF or a photo (JPEG, PNG, WebP or HEIC) can be uploaded as an invoice.")
+            raise Invalid("Only a PDF or a photo (JPEG, PNG, WebP or HEIC) can be uploaded as an invoice.")
         return parse_invoice_pdf(filename, data)
     if len(data) > MAX_PDF_BYTES:
-        raise ValueError("Invoice file is too large (max 20 MB).")
+        raise Invalid("Invoice file is too large (max 20 MB).")
     try:
         pdf = images.to_pdf(data, tidy)
     except images.ImageRefused as exc:
-        raise ValueError(str(exc)) from exc
+        raise Invalid(exc.user_message) from exc
     if len(pdf) > MAX_PDF_BYTES:
-        raise ValueError("Invoice file is too large (max 20 MB).")
+        raise Invalid("Invoice file is too large (max 20 MB).")
     return pdf
 
 
@@ -173,7 +178,7 @@ def parse_tesla_client_id(raw):
     """The Client ID of an app registered at developer.tesla.com."""
     value = (raw or "").strip()
     if not TESLA_CLIENT_ID.fullmatch(value):
-        raise ValueError("Paste the Client ID from the app's page at developer.tesla.com.")
+        raise Invalid("Paste the Client ID from the app's page at developer.tesla.com.")
     return value
 
 
@@ -181,7 +186,7 @@ def parse_client_id(raw):
     """An Entra Application (client) ID: a GUID."""
     value = (raw or "").strip().lower()
     if not GUID.fullmatch(value):
-        raise ValueError("Paste the Application (client) ID from the app's Overview page: "
+        raise Invalid("Paste the Application (client) ID from the app's Overview page: "
                          "it looks like 1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f.")
     return value
 
@@ -193,20 +198,20 @@ def parse_optional_date(raw):
     try:
         return date.fromisoformat(value)
     except ValueError:
-        raise ValueError("Date isn't valid.") from None
+        raise Invalid("Date isn't valid.") from None
 
 
 def parse_folder_name(raw):
     """A new OneDrive folder's name, checked against what OneDrive refuses."""
     name = (raw or "").strip()
     if not name:
-        raise ValueError("Enter a name for the new folder.")
+        raise Invalid("Enter a name for the new folder.")
     if len(name) > MAX_FOLDER_NAME_LEN:
-        raise ValueError(f"Folder name is too long (max {MAX_FOLDER_NAME_LEN} characters).")
+        raise Invalid(f"Folder name is too long (max {MAX_FOLDER_NAME_LEN} characters).")
     if any(ch in ONEDRIVE_FORBIDDEN or ord(ch) < 32 for ch in name):
-        raise ValueError('Folder names can\'t contain \\ / : * ? " < > | or tabs.')
+        raise Invalid('Folder names can\'t contain \\ / : * ? " < > | or tabs.')
     if name.endswith("."):
-        raise ValueError("Folder names can't end with a dot.")
+        raise Invalid("Folder names can't end with a dot.")
     return name
 
 
@@ -238,7 +243,7 @@ def parse_date_pattern(raw):
         rest = rest.replace(token, "")
     if (len(pattern) > MAX_DATE_PATTERN_LEN or rest.strip("-_. ") or len(rest) == len(pattern)
             or pattern == rest):
-        raise ValueError("Use yyyy, yy, mm and dd, with - _ . or a space between, e.g. yymmdd or yyyy-mm-dd.")
+        raise Invalid("Use yyyy, yy, mm and dd, with - _ . or a space between, e.g. yymmdd or yyyy-mm-dd.")
     return pattern
 
 
@@ -267,7 +272,7 @@ MULTI_AMOUNT_CHOICES = {
 def parse_multi_amount(raw):
     choice = (raw or "").strip().lower()
     if choice not in MULTI_AMOUNT_CHOICES:
-        raise ValueError("Choose one of the options.")
+        raise Invalid("Choose one of the options.")
     return choice
 
 
@@ -279,22 +284,22 @@ def parse_name_format(raw):
         return None
     allowed = ", ".join("%" + a for a in NAME_ALIASES)
     if len(text) > MAX_NAME_FORMAT_LEN:
-        raise ValueError(f"Keep it under {MAX_NAME_FORMAT_LEN} characters.")
+        raise Invalid(f"Keep it under {MAX_NAME_FORMAT_LEN} characters.")
     used = set()
     for part in _NAME_TOKEN.split(text):
         if part == "%":
-            raise ValueError("A lone % isn't allowed: write %% for a percent sign, or use an alias (" + allowed + ").")
+            raise Invalid("A lone % isn't allowed: write %% for a percent sign, or use an alias (" + allowed + ").")
         if part.startswith("%") and part != "%%":
             if part[1:] not in NAME_ALIASES:
-                raise ValueError(f"Unknown alias {part}. Use {allowed}.")
+                raise Invalid(f"Unknown alias {part}. Use {allowed}.")
             used.add(part[1:])
         elif not part.startswith("%") and any(ch in ONEDRIVE_FORBIDDEN or ord(ch) < 32 for ch in part):
-            raise ValueError('File names can\'t contain \\ / : * ? " < > | here: remove "'
+            raise Invalid('File names can\'t contain \\ / : * ? " < > | here: remove "'
                              + next(ch for ch in part if ch in ONEDRIVE_FORBIDDEN or ord(ch) < 32) + '".')
     if "date" not in used:
-        raise ValueError("Include %date so files sort by date.")
+        raise Invalid("Include %date so files sort by date.")
     if not used & {"category", "vendor"}:
-        raise ValueError("Include %category or %vendor so files can be told apart.")
+        raise Invalid("Include %category or %vendor so files can be told apart.")
     return text
 
 
@@ -335,29 +340,29 @@ def parse_local_datetime(date_raw, time_raw, tz):
     """'2026-11-07' + '14:05' in tz -> aware datetime."""
     date_raw, time_raw = (date_raw or "").strip(), (time_raw or "").strip()
     if not date_raw:
-        raise ValueError("Enter the date.")
+        raise Invalid("Enter the date.")
     if not time_raw:
-        raise ValueError("Enter the time.")
+        raise Invalid("Enter the time.")
     try:
         parsed = datetime.strptime(f"{date_raw} {time_raw[:5]}", "%Y-%m-%d %H:%M")
     except ValueError:
-        raise ValueError("Date or time isn't valid.") from None
+        raise Invalid("Date or time isn't valid.") from None
     return parsed.replace(tzinfo=ZoneInfo(tz))
 
 
 def _text(raw, limit, label):
     value = (raw or "").strip()
     if len(value) > limit:
-        raise ValueError(f"{label} is too long (max {limit} characters).")
+        raise Invalid(f"{label} is too long (max {limit} characters).")
     return value or None
 
 
 def parse_category_name(raw):
     name = " ".join((raw or "").split())
     if not name:
-        raise ValueError("Enter a category name.")
+        raise Invalid("Enter a category name.")
     if len(name) > MAX_CATEGORY_LEN:
-        raise ValueError(f"Category name is too long (max {MAX_CATEGORY_LEN} characters).")
+        raise Invalid(f"Category name is too long (max {MAX_CATEGORY_LEN} characters).")
     return name
 
 
@@ -370,22 +375,22 @@ MAX_FUEL_TYPE_LEN = 40
 def parse_service_item_name(raw):
     name = " ".join((raw or "").split())
     if not name:
-        raise ValueError("Enter a name for the item.")
+        raise Invalid("Enter a name for the item.")
     if "\x00" in name:
-        raise ValueError("The name can't contain that character.")
+        raise Invalid("The name can't contain that character.")
     if len(name) > MAX_SERVICE_ITEM_LEN:
-        raise ValueError(f"The name is too long (max {MAX_SERVICE_ITEM_LEN} characters).")
+        raise Invalid(f"The name is too long (max {MAX_SERVICE_ITEM_LEN} characters).")
     return name
 
 
 def parse_fuel_type_name(raw):
     name = " ".join((raw or "").split())
     if not name:
-        raise ValueError("Enter a name for the fuel type.")
+        raise Invalid("Enter a name for the fuel type.")
     if "\x00" in name:
-        raise ValueError("The name can't contain that character.")
+        raise Invalid("The name can't contain that character.")
     if len(name) > MAX_FUEL_TYPE_LEN:
-        raise ValueError(f"The name is too long (max {MAX_FUEL_TYPE_LEN} characters).")
+        raise Invalid(f"The name is too long (max {MAX_FUEL_TYPE_LEN} characters).")
     return name
 
 
@@ -396,9 +401,9 @@ def parse_fuel_type(raw, valid_ids):
     try:
         chosen = int(raw)
     except ValueError:
-        raise ValueError("Choose a fuel type from the list.") from None
+        raise Invalid("Choose a fuel type from the list.") from None
     if chosen not in valid_ids:
-        raise ValueError("Choose a fuel type from the list.")
+        raise Invalid("Choose a fuel type from the list.")
     return chosen
 
 
@@ -409,7 +414,7 @@ def parse_service_at(date_raw, time_raw, tz):
     """When the work was done, apart from the invoice: a date and an optional time (noon without one). Blank -> None."""
     if not (date_raw or "").strip():
         if (time_raw or "").strip():
-            raise ValueError("Enter the service date too.")
+            raise Invalid("Enter the service date too.")
         return None
     return parse_local_datetime(date_raw, (time_raw or "").strip() or "12:00", tz)
 
@@ -436,7 +441,7 @@ def parse_visits(rows, tz):
     for row in rows:
         try:
             if not row["date"]:
-                raise ValueError("Enter the date of each further visit.")
+                raise Invalid("Enter the date of each further visit.")
             visits.append({"service_at": parse_local_datetime(row["date"], row["time"] or "12:00", tz),
                            "wheels": row["wheels"] or None, "odometer_km": parse_odometer(row["odometer_km"])})
         except ValueError as exc:
@@ -554,15 +559,15 @@ def parse_purchase(form, tz, now):
     try:
         values["amount"] = parse_amount(price_raw)
         if values["amount"] < 0:
-            raise ValueError("The purchase price can't be negative.")
+            raise Invalid("The purchase price can't be negative.")
     except ValueError as exc:
         errors["purchase_price"] = str(exc)
     try:
         if not (form.get("purchase_date") or "").strip():
-            raise ValueError("Enter the date you bought it.")
+            raise Invalid("Enter the date you bought it.")
         values["occurred_at"] = parse_local_datetime(form.get("purchase_date"), "12:00", tz)
         if values["occurred_at"].date() > now.date():
-            raise ValueError("The purchase date can't be in the future.")
+            raise Invalid("The purchase date can't be in the future.")
     except ValueError as exc:
         errors["purchase_date"] = str(exc)
     try:
@@ -584,24 +589,24 @@ def parse_sale(form, tz, now, km_required=False):
     try:
         values["sale_km"] = parse_odometer(km_raw)
         if values["sale_km"] is None and km_required:
-            raise ValueError("Enter the odometer reading when it sold.")
+            raise Invalid("Enter the odometer reading when it sold.")
     except ValueError as exc:
         errors["sold_km"] = str(exc)
     try:
         if not date_raw:
-            raise ValueError("Enter the date it sold.")
+            raise Invalid("Enter the date it sold.")
         sold_at = parse_local_datetime(date_raw, "23:59", tz).replace(second=59)
         if sold_at.date() > now.date():
-            raise ValueError("The sale date can't be in the future.")
+            raise Invalid("The sale date can't be in the future.")
         values["sold_at"] = min(sold_at, now.replace(microsecond=0))
     except ValueError as exc:
         errors["sold_date"] = str(exc)
     try:
         if not price_raw:
-            raise ValueError("Enter what it sold for (0 if it was given away).")
+            raise Invalid("Enter what it sold for (0 if it was given away).")
         price = parse_amount(price_raw)
         if price < 0:
-            raise ValueError("The sale price can't be negative.")
+            raise Invalid("The sale price can't be negative.")
         values["sale_price"] = price
     except ValueError as exc:
         errors["sold_price"] = str(exc)
@@ -615,9 +620,9 @@ def parse_url_setting(raw):
         return None
     parts = urlparse(url)
     if parts.scheme not in ("http", "https") or not parts.netloc or any(c.isspace() for c in url):
-        raise ValueError("Enter a full address starting with http:// or https://")
+        raise Invalid("Enter a full address starting with http:// or https://")
     if len(url) > MAX_URL_LEN:
-        raise ValueError("That address is too long.")
+        raise Invalid("That address is too long.")
     return url
 
 
@@ -628,7 +633,7 @@ def parse_paid_from(raw):
     """Where an expense was paid from: automatic (None), the package (True) or personally (False)."""
     key = (raw or "").strip() or "auto"
     if key not in PAID_FROM:
-        raise ValueError("Choose where this was paid from: automatic, the package or personally.")
+        raise Invalid("Choose where this was paid from: automatic, the package or personally.")
     return PAID_FROM[key]
 
 
@@ -649,9 +654,9 @@ def parse_notify_url(raw):
     except ValueError:
         usable = False
     if not usable or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
-        raise ValueError("Enter a full address starting with http:// or https://")
+        raise Invalid("Enter a full address starting with http:// or https://")
     if len(url) > MAX_NOTIFY_URL_LEN:
-        raise ValueError("That address is too long (500 characters at most).")
+        raise Invalid("That address is too long (500 characters at most).")
     return url
 
 
@@ -660,7 +665,7 @@ def parse_notify_server(raw):
     its trailing slash."""
     url = parse_notify_url(raw)
     if url and ("?" in url or "#" in url):
-        raise ValueError("Enter the server's address only, such as https://ntfy.example")
+        raise Invalid("Enter the server's address only, such as https://ntfy.example")
     return url and url.rstrip("/")
 
 
@@ -668,7 +673,7 @@ def parse_notify_topic(raw):
     """An ntfy topic name, as ntfy allows them. Blank -> None."""
     topic = (raw or "").strip()
     if topic and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic):
-        raise ValueError("A topic is up to 64 letters, digits, _ and - only.")
+        raise Invalid("A topic is up to 64 letters, digits, _ and - only.")
     return topic or None
 
 
@@ -676,7 +681,7 @@ def parse_notify_token(raw):
     """An ntfy access token. Blank -> None."""
     token = (raw or "").strip()
     if token and not re.fullmatch(r"[\x21-\x7e]{1,200}", token):
-        raise ValueError("Paste the access token on its own, without spaces.")
+        raise Invalid("Paste the access token on its own, without spaces.")
     return token or None
 
 
@@ -684,7 +689,7 @@ def parse_notify_format(raw):
     """The Settings notification format: 'ntfy' or 'json'. Blank means ntfy."""
     choice = (raw or "").strip(" ").lower() or "ntfy"      # only spaces are forgiven, not a newline
     if choice not in NOTIFY_FORMATS:
-        raise ValueError("Choose ntfy or JSON.")
+        raise Invalid("Choose ntfy or JSON.")
     return choice
 
 
@@ -698,9 +703,9 @@ def parse_payment_ref(raw, label):
     if not text:
         return None
     if len(text) > MAX_PAYMENT_REF_LEN:
-        raise ValueError(f"{label} is too long (max {MAX_PAYMENT_REF_LEN} characters).")
+        raise Invalid(f"{label} is too long (max {MAX_PAYMENT_REF_LEN} characters).")
     if not _PAYMENT_REF.fullmatch(text):
-        raise ValueError(f"{label} can only hold letters, digits, spaces and . - /")
+        raise Invalid(f"{label} can only hold letters, digits, spaces and . - /")
     return text
 
 
@@ -710,7 +715,7 @@ def parse_gst_amount(raw, amount):
         return None
     gst = parse_amount(raw)
     if amount is not None and not (min(Decimal(0), amount) <= gst <= max(Decimal(0), amount)):
-        raise ValueError("GST must be between nothing and the amount.")
+        raise Invalid("GST must be between nothing and the amount.")
     return gst
 
 
@@ -722,9 +727,9 @@ def parse_unit_price(raw):
     try:
         value = Decimal(cleaned)
     except InvalidOperation:
-        raise ValueError("The price per litre must be a number, e.g. 1.899.") from None
+        raise Invalid("The price per litre must be a number, e.g. 1.899.") from None
     if not value.is_finite() or not Decimal("0.001") <= value < 10000:
-        raise ValueError("The price per litre must be more than nothing, e.g. 1.899.")
+        raise Invalid("The price per litre must be more than nothing, e.g. 1.899.")
     return value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
@@ -739,7 +744,7 @@ def parse_place(raw):
     if not cleaned:
         return None, None, None
     if len(cleaned) > MAX_PLACE:
-        raise ValueError(f"The location is too long (at most {MAX_PLACE} characters).")
+        raise Invalid(f"The location is too long (at most {MAX_PLACE} characters).")
     try:
         lat, lon = (Decimal(part) for part in cleaned.strip("()").replace(",", " ").split())
     except (InvalidOperation, ValueError):
@@ -831,7 +836,7 @@ def _non_negative_money(raw, label):
         return None
     value = parse_amount(raw)
     if value < 0:
-        raise ValueError(f"{label[0].upper() + label[1:]} can't be negative.")
+        raise Invalid(f"{label[0].upper() + label[1:]} can't be negative.")
     return value
 
 
@@ -842,13 +847,13 @@ def parse_setup_fee(form, lease_ids):
     try:
         values["fee_date"] = parse_optional_date(form.get("fee_date"))
         if values["fee_date"] is None:
-            raise ValueError("Enter the date of the invoice.")
+            raise Invalid("Enter the date of the invoice.")
     except ValueError as exc:
         errors["fee_date"] = str(exc)
     try:
         values["amount"] = parse_amount(form.get("amount"))
         if values["amount"] <= 0:
-            raise ValueError("The fee must be more than nothing.")
+            raise Invalid("The fee must be more than nothing.")
     except ValueError as exc:
         errors["amount"] = str(exc)
     values["note"] = " ".join((form.get("note") or "").split())[:200] or None
@@ -873,9 +878,9 @@ def _percent(raw, label, places):
     try:
         value = Decimal(cleaned)
     except InvalidOperation:
-        raise ValueError(f"{label} must be a number, e.g. 20.") from None
+        raise Invalid(f"{label} must be a number, e.g. 20.") from None
     if not value.is_finite() or value < 0 or value > 100:
-        raise ValueError(f"{label} must be between 0 and 100.")
+        raise Invalid(f"{label} must be between 0 and 100.")
     return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
@@ -1077,7 +1082,7 @@ def _whole(raw, lo, hi, message, default=None):
     if not text:
         return default
     if not text.isdigit() or not lo <= int(text) <= hi:
-        raise ValueError(message)
+        raise Invalid(message)
     return int(text)
 
 
@@ -1086,7 +1091,7 @@ def _km_figure(raw, message):
     try:
         return parse_odometer(raw)
     except ValueError:
-        raise ValueError(message) from None
+        raise Invalid(message) from None
 
 
 def parse_intervals(months, km):
@@ -1094,9 +1099,9 @@ def parse_intervals(months, km):
     every_months = _whole(months, 1, 600, "Months must be a whole number, 1 to 600.")
     every_km = _km_figure(km, "Km must be a number, more than 0.")
     if every_km is not None and every_km <= 0:
-        raise ValueError("Km must be a number, more than 0.")
+        raise Invalid("Km must be a number, more than 0.")
     if every_months is None and every_km is None:
-        raise ValueError("Enter how often: months, km or both.")
+        raise Invalid("Enter how often: months, km or both.")
     return every_months, every_km
 
 
