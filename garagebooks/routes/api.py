@@ -103,9 +103,9 @@ def api_prefill(ctx):
             pdf = validation.parse_invoice_upload(filename, data, tidy=not request.form.get("photo_as_taken"))
         else:
             pdf = validation.parse_invoice_pdf(filename, data)
-    except ValueError as exc:
+    except validation.Invalid as exc:
         ctx.log.debug("prefill file=%s refused: %s", docinfo.quote(filename), exc)
-        return jsonify(error=str(exc)), 400
+        return jsonify(error=exc.user_message), 400
     if pdf is None:
         ctx.log.debug("prefill refused: no file sent")
         return jsonify(error="The file didn't arrive. Check the connection and choose it again."), 400
@@ -219,7 +219,7 @@ def ask_ai(ctx, text, guess, categories, photo=None, fuel_types=()):
                                 fuel_types)
     except (llm.LlmError, images.ImageRefused) as exc:
         ctx.log.warning("prefill ai=%s failed: %s", reader.name, exc)
-        return {**done, "note": f"{reader.name} couldn't help: {exc}."}
+        return {**done, "note": f"{reader.name} couldn't help: {exc.user_message}."}
     for field, value in found.items():
         guess[field] = str(int(value)) if field == "odometer_km" else value
     found.pop("address", None)          # the station's address is looked up for the map, not shown as an AI-filled field
@@ -238,8 +238,8 @@ def api_duplicates(ctx):
     try:
         when = validation.parse_local_datetime(request.args.get("date"), request.args.get("time"), ctx.tz)
         amount = validation.parse_amount(request.args.get("amount"))
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
+    except validation.Invalid as exc:
+        return jsonify(error=exc.user_message), 400
     with ctx.connect() as conn:
         return jsonify(matches=dup_view(ctx, db.find_duplicates(conn, car_id, when, amount)))
 
@@ -285,8 +285,8 @@ def api_odometer(ctx):
     try:
         when = validation.parse_local_datetime(
             request.args.get("date"), request.args.get("time"), ctx.tz)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
+    except validation.Invalid as exc:
+        return jsonify(error=exc.user_message), 400
     if request.args.get("estimate"):
         with ctx.connect() as conn:
             return jsonify(odometer_km=db.odometer_estimate(conn, car_id, when))
