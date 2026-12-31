@@ -482,9 +482,12 @@ def cost_after_tax_checks(page):
     page.get_by_label("Pre-tax part, per pay").fill("300")
     page.get_by_label("Post-tax part, per pay").fill("20")
     page.get_by_label("FBT base value").fill("62000")
-    page.locator("#f-charging_reimbursed").check()                         # the marked car is battery electric
     page.get_by_role("button", name="Add lease").click()
     page.wait_for_url(re.compile(r"msg=lease_added"))
+    page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
+    page.select_option("#charging select[name=method]", label="Cents per km")   # the marked car is battery electric
+    page.click("button:has-text('Save claim method')")
+    expect(page.locator("#charging-method")).to_have_text("cents per km")
     page.goto(UI + "new")
     page.select_option("select[name=car_id]", label=MARKER)
     expect(page.locator("#paid-from-field")).to_have_count(0)              # every expense in a lease is packaged: no choice

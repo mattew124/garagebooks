@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:128346f4-8c1d-850f-a62a-14bcbd2c13c6",
+  "serialNumber": "urn:uuid:cd5493d4-6901-849d-919e-38ac26c924b1",
   "version": 1,
   "metadata": {
     "component": {
@@ -1821,10 +1821,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:pypi/pyhanko@0.38.2",
+      "bom-ref": "pkg:pypi/pyhanko@0.38.3",
       "name": "pyHanko",
-      "version": "0.38.2",
-      "purl": "pkg:pypi/pyhanko@0.38.2",
+      "version": "0.38.3",
+      "purl": "pkg:pypi/pyhanko@0.38.3",
       "properties": [
         {
           "name": "cbom:crypto",
@@ -2005,7 +2005,7 @@
       ]
     },
     {
-      "ref": "pkg:pypi/pyhanko@0.38.2",
+      "ref": "pkg:pypi/pyhanko@0.38.3",
       "dependsOn": [
         "decl:declaration-signature"
       ]

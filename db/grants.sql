@@ -100,3 +100,4 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.claims_session TO :"app_role
 -- Odometer declarations: the settings (one row), each declaration and its PDFs.
 GRANT SELECT, INSERT, UPDATE ON garagebooks.declaration_setting TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.declaration, garagebooks.declaration_part TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON garagebooks.car_charging_method, garagebooks.declaration_car, garagebooks.declaration_file TO :"app_role";

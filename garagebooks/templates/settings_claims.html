@@ -82,34 +82,56 @@
 <form method="post" action="{{ url_for('declarations_save') }}" class="card stack" id="declarations">
   <h2 class="card-title">Odometer declarations</h2>
   <label class="check" for="enabled"><input id="enabled" type="checkbox" name="enabled" value="1" {{ ticked('enabled') }}>
-    <span>Send declarations by itself<br><small>The <a href="{{ url_for('settings_jobs') }}">declarations job</a> looks every hour.</small></span></label>
+    <span>Send declarations by itself<br><small>Every hour the <a href="{{ url_for('settings_jobs') }}">declarations job</a> checks whether a car's declaration is due.</small></span></label>
   {{ err('enabled') }}
   {% if connector %}
   <label>Form address
     <input type="url" name="form_url" maxlength="2000" autocomplete="off" value="{{ val('form_url', row.form_url) }}">{{ err('form_url') }}
     <small>Where the provider publishes its blank form: the claims connector fetches it. Leave empty to upload it yourself.</small></label>
   {% endif %}
-  <label>Car
-    <select name="car_id">
-      <option value="">Choose a car</option>
-      {% for c in cars %}<option value="{{ c.id }}" {{ 'selected' if val('car_id', row.car_id) == c.id|string }}>{{ c.name or ('Car ' ~ c.id) }}</option>
-      {% endfor %}
-    </select>{{ err('car_id') }}</label>
   <div class="row">
     <label>Every (days)
       <input type="number" name="every_days" min="1" max="366" value="{{ val('every_days', row.every_days) }}">{{ err('every_days') }}</label>
-    <label>Not before (time of day)
-      <input type="time" name="send_after" value="{{ val('send_after', row.send_after.strftime('%H:%M')) }}">{{ err('send_after') }}</label>
+    <label>Due at (time of day)
+      <input type="time" name="send_after" value="{{ val('send_after', row.send_after.strftime('%H:%M')) }}">{{ err('send_after') }}
+      <small>On the due date; the first look at or after it sends.</small></label>
   </div>
 
-  <h3>Last declaration before GarageBooks</h3>
-  <div class="row">
-    <label>Date
-      <input type="date" name="previous_date" max="{{ today.isoformat() }}" value="{{ val('previous_date', row.previous_date) }}">{{ err('previous_date') }}</label>
-    <label>Odometer (km)
-      <input type="text" inputmode="numeric" name="previous_odometer" value="{{ val('previous_odometer', row.previous_odometer) }}">{{ err('previous_odometer') }}</label>
-  </div>
-  <small>Used only until GarageBooks has sent a declaration for the car: after that it carries on from its own.</small>
+  <h3>Cars</h3>
+  <input type="hidden" name="cars_posted" value="1">
+  {{ err('cars') }}
+  {% if not cars %}<p><small>Declarations are for electric and plug-in hybrid cars: none is on the <a href="{{ url_for('cars_page') }}">Cars</a> page.</small></p>{% endif %}
+  {% for c in cars %}
+  <fieldset class="stack" id="car-{{ c.id }}">
+    <legend>{{ c.name }}</legend>
+    <label class="check"><input type="checkbox" name="cars" value="{{ c.id }}" {{ 'checked' if (c.id|string in sent.getlist('cars') if sent else c.selected) }}>
+      <span>Declare for {{ c.name }}</span></label>
+    <p><small>Home charging claimed, by FBT year:
+      {% for year, label, per_km in c.years %}<a href="{{ url_for('car_fbt', car_id=c.id, year=year) }}">{{ label }}</a> {{ 'cents per km' if per_km else 'actual costs' }}{{ ', ' if not loop.last }}{% else %}no lease yet{% endfor %}.</small></p>
+    {% if c.selected %}
+    <p>Folder: {% if c.folder_path %}<code>{{ c.folder_path }}</code>{% else %}none chosen, so copies are kept here only.{% endif %}</p>
+    {% if c.trouble %}<p class="error">{{ c.trouble }}</p>
+    {% elif c.found %}<p class="found-form">Newest form in it: <code>{{ c.found[0] }}</code>, to {{ c.found[1]|day }} at {{ c.found[2]|km }}.</p>
+    {% elif c.folder_path %}<p><small>No accepted form found in it.</small></p>{% endif %}
+    {% if account and account.refresh_token %}
+    <div class="row">
+      <a class="button secondary" href="{{ url_for('declarations_browse', car_id=c.id) }}">{{ mark() }} {{ 'Change folder' if c.folder_id else 'Choose folder' }}</a>
+      {% if c.folder_id %}<button type="submit" class="linklike" form="clear-folder-{{ c.id }}">Stop saving copies</button>
+      {% elif c.own_folder %}<button type="submit" class="secondary" form="default-folder-{{ c.id }}">{{ 'Use' if c.default_exists else 'Create' }} “{{ default_folder }}”</button>
+      {% endif %}
+    </div>
+    {% if not c.folder_id and not c.own_folder %}<p><small>Give the car a OneDrive folder on the <a href="{{ url_for('storage_page') }}">Invoice storage</a> page to have “{{ default_folder }}” offered inside it.</small></p>{% endif %}
+    {% else %}<p><small>Connect OneDrive on the <a href="{{ url_for('storage_page') }}">Invoice storage</a> page to choose a folder.</small></p>{% endif %}
+    {% endif %}
+    <div class="row">
+      <label>Last declaration before GarageBooks
+        <input type="date" name="previous_date_{{ c.id }}" max="{{ today.isoformat() }}" value="{{ val('previous_date_' ~ c.id, c.previous_date) }}">{{ err('previous_date_' ~ c.id) }}</label>
+      <label>Odometer (km)
+        <input type="text" inputmode="numeric" name="previous_odometer_{{ c.id }}" value="{{ val('previous_odometer_' ~ c.id, c.previous_odometer) }}">{{ err('previous_odometer_' ~ c.id) }}</label>
+    </div>
+    <small>Used only when no form is found in the folder and none has been sent.</small>
+  </fieldset>
+  {% endfor %}
 
   <h3>Email</h3>
   <label class="check" for="email-on"><input id="email-on" type="checkbox" name="email_on" value="1" {{ ticked('email_on') }}>
@@ -119,10 +141,9 @@
     <label class="check"><input type="radio" name="send_from" value="mailbox" {{ 'checked' if val('send_from', send_from) == 'mailbox' }}>
       <span>The connected mailbox<br><small>Its sign-in then also asks to send mail (<code>Mail.Send</code>).</small></span></label>
     <label class="check"><input type="radio" name="send_from" value="other" {{ 'checked' if val('send_from', send_from) == 'other' }}>
-      <span>A different Microsoft account<br><small>Connected under Sending account below.</small></span></label>
+      <span>A different Microsoft account<br><small>Save, then connect it under Sending account below.</small></span></label>
     {{ err('send_from') }}
   </div>
-  {% if reconnect %}<p class="notice bad" role="alert">Connect the mailbox again on <a href="{{ url_for('storage_page') }}#mail">Invoice storage</a>: it may read mail, but not send it.</p>{% endif %}
   <label>To
     <input type="email" name="recipient" maxlength="254" autocomplete="off" value="{{ val('recipient', row.recipient) }}">{{ err('recipient') }}</label>
   <label>Subject
@@ -169,47 +190,66 @@
       {% if not can_encrypt %}<strong>Set <code>GARAGEBOOKS_ENCRYPTION_KEY</code> to sign.</strong>{% endif %}</small></span></label>
   {{ err('sign_on') }}
   <label>Signer's name
-    <input type="text" name="signer_name" maxlength="64" value="{{ val('signer_name', row.signer_name) }}">{{ err('signer_name') }}</label>
+    <input type="text" name="signer_name" maxlength="64" value="{{ val('signer_name', signer) }}">{{ err('signer_name') }}
+    <small>Starts as the given name and surname in the provider's values.</small></label>
   <label>Visible stamp
     <textarea name="stamp_text" rows="2" maxlength="200">{{ val('stamp_text', row.stamp_text) }}</textarea>{{ err('stamp_text') }}
     <small><code>{signer}</code> is the name above, <code>{time}</code> when it was signed.</small></label>
 
   <h3>File names</h3>
   <label>A declaration
-    <input type="text" name="name_format" maxlength="120" value="{{ val('name_format', row.name_format or default_name) }}">{{ err('name_format') }}</label>
+    <input type="text" name="name_format" maxlength="120" value="{{ val('name_format', patterns.name_format) }}">{{ err('name_format') }}
+    <small data-example="name_format">Saved pattern gives: <code>{{ examples.name_format }}</code></small></label>
   <label>One closing on the tax-year split date
-    <input type="text" name="year_end_name_format" maxlength="120" value="{{ val('year_end_name_format', row.year_end_name_format or default_year_end) }}">{{ err('year_end_name_format') }}
-    <small>Values: <code>{closing_date}</code>, <code>{opening_date}</code>, <code>{run_date}</code> (each may take a
-      format such as <code>{closing_date:%y%m%d}</code>), <code>{closing_odo}</code>, <code>{opening_odo}</code>.</small></label>
+    <input type="text" name="year_end_name_format" maxlength="120" value="{{ val('year_end_name_format', patterns.year_end_name_format) }}">{{ err('year_end_name_format') }}
+    <small data-example="year_end_name_format">Saved pattern gives: <code>{{ examples.year_end_name_format }}</code></small></label>
+  <p><small>Values: <code>{closing_date}</code>, <code>{opening_date}</code>, <code>{run_date}</code>, <code>{closing_odo}</code>,
+    <code>{opening_odo}</code>. A date may say how it is written, such as <code>{closing_date:yyyymmdd}</code> or <code>{closing_date:yymmd}</code>:
+    <code>yyyy</code> or <code>yy</code> year, <code>mmm</code> (Mar), <code>mm</code> (03) or <code>m</code> (3) month, <code>dd</code> or <code>d</code> day,
+    with space, <code>.</code>, <code>_</code> or <code>-</code> between.</small></p>
 
   <h3>Tax-year split</h3>
   <label class="check" for="split-on"><input id="split-on" type="checkbox" name="split_on" value="1" {{ ticked('split_on') }}>
     <span>Declare each tax year on its own<br><small>A period that crosses the date below becomes one PDF for each side of it, in one email.</small></span></label>
+  {% set month = val('split_month', row.split_month)|int %}
   <div class="row">
-    <label>Day
-      <input type="number" name="split_day" min="1" max="31" value="{{ val('split_day', row.split_day) }}">{{ err('split_day') }}</label>
     <label>Month
-      <input type="number" name="split_month" min="1" max="12" value="{{ val('split_month', row.split_month) }}">{{ err('split_month') }}</label>
+      <select name="split_month" data-month-of="split_day">
+        {% for n, name, days in months %}<option value="{{ n }}" data-days="{{ days }}" {{ 'selected' if month == n }}>{{ name }}</option>
+        {% endfor %}
+      </select>{{ err('split_month') }}</label>
+    <label>Day
+      <select name="split_day">
+        {% for d in range(1, (months[month - 1][2] if 1 <= month <= 12 else 31) + 1) %}<option value="{{ d }}" {{ 'selected' if val('split_day', row.split_day)|int == d }}>{{ d }}</option>
+        {% endfor %}
+      </select>{{ err('split_day') }}</label>
   </div>
   <button type="submit" class="button">Save declarations</button>
 </form>
 
-<section class="card stack" id="folder">
-  <h2 class="card-title">Copies in OneDrive</h2>
-  {% if row.folder_path %}<p>Each PDF is saved in <code>{{ row.folder_path }}</code>.</p>{% else %}<p>No folder chosen: the PDFs are kept here only, under History.</p>{% endif %}
-  {% if account and account.refresh_token %}
-  <div class="row">
-    <a class="button secondary" href="{{ url_for('declarations_browse') }}">{{ mark() }} {{ 'Change folder' if row.folder_id else 'Choose folder' }}</a>
-    {% if row.folder_id %}<form method="post" action="{{ url_for('declarations_folder') }}">
-      <input type="hidden" name="clear" value="1"><button type="submit" class="linklike">Stop saving copies</button></form>{% endif %}
-  </div>
-  {% else %}<p><small>Connect OneDrive on the <a href="{{ url_for('storage_page') }}">Invoice storage</a> page to choose a folder.</small></p>{% endif %}
-</section>
+{% for c in cars if c.selected %}
+<form method="post" action="{{ url_for('declarations_folder', car_id=c.id) }}" id="clear-folder-{{ c.id }}"><input type="hidden" name="clear" value="1"></form>
+<form method="post" action="{{ url_for('declarations_default_folder', car_id=c.id) }}" id="default-folder-{{ c.id }}"></form>
+{% endfor %}
 
 <section class="card stack" id="declarations-sender">
   <h2 class="card-title">Sending account</h2>
   {% if not registered %}
   <p><small>Set up the Microsoft account app registration on the <a href="{{ url_for('storage_page') }}">Invoice storage</a> page first.</small></p>
+  {% elif send_from == 'mailbox' %}
+    {% if not mailbox %}
+  <p>Declarations are sent from the mailbox. <a href="{{ url_for('storage_page') }}#mail">Connect it on Invoice storage</a>.</p>
+    {% elif may_send %}
+  <p>Sending as <strong>{{ account.mail_account }}</strong>, the connected mailbox.</p>
+    {% else %}
+  <p class="notice bad" role="alert">The mailbox may read mail, but not send it yet.</p>
+  <form method="post" action="{{ url_for('mail_connect') }}" data-confirm="Microsoft will ask you only to approve the extra permission (sending mail) for {{ account.mail_login or account.mail_account }}. Continue?">
+    <input type="hidden" name="upgrade" value="1"><button type="submit" class="button">Allow sending from {{ account.mail_login or account.mail_account }}</button></form>
+    {% endif %}
+    {% if account.send_refresh_token %}
+  <p><small>A separate sending account ({{ account.send_account }}) is still connected and not used.</small></p>
+  <form method="post" action="{{ url_for('declarations_disconnect') }}" data-confirm="Disconnect the sending account?"><button type="submit" class="secondary">Disconnect it</button></form>
+    {% endif %}
   {% elif account.send_refresh_token %}
   <p>Sending as <strong>{{ account.send_account }}</strong>.
     {% if account.send_signin_lost_at %}<span class="error">The sign-in has stopped working: connect it again.</span>{% endif %}</p>

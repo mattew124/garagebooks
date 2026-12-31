@@ -20,8 +20,9 @@ encryption key and the registration; connecting OneDrive itself is optional). Th
 1. Under **Invoices by email**, press **Connect mailbox**, and sign in as the account whose mailbox gets the
    invoices. It can be the same Microsoft account as the OneDrive, or a different one. The app asks only for
    delegated `Mail.Read` (read mail; `Mail.ReadWrite` instead if the app is to [delete sign-in code emails](claims-connector.md#signing-in)) and `User.Read` (your name, to show who is connected), plus
-   `offline_access`. Only if [odometer declarations](odometer-declarations.md) are set to send from this mailbox does
-   it also ask for `Mail.Send`.
+   `offline_access`. **Also allow sending from this mailbox** adds `Mail.Send`, for
+   [odometer declarations](odometer-declarations.md); it starts ticked while they are set to send from this mailbox
+   (the default), so untick it if you won't use them.
 2. Under **Mailbox folder per car**, press **Choose mailbox folder** beside each car, open the folder its emails
    are filed in, and press **Use**. Only the emails directly in that folder are read, never its subfolders. The top
    of the mailbox can't be chosen.

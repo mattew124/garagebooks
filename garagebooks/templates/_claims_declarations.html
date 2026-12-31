@@ -1,14 +1,20 @@
 <section class="card stack" id="declarations">
   <h2 class="card-title">Odometer declarations</h2>
-  {% if declared.last %}<p>{{ 'Last declared' if declared.recorded else 'Carries on from' }} {{ declared.last[0]|day }} at {{ declared.last[1]|km }}. Due from <strong>{{ declared.due|day }}</strong>.</p>
-  {% else %}<p>Choose the car, and enter the last declaration made before GarageBooks, under <a href="{{ url_for('settings_claims', _anchor='declarations') }}">Claim settings</a>.</p>{% endif %}
-  {% if declared.in_use %}
-  <div class="row">
-    <a class="button secondary" href="{{ url_for('declarations_preview') }}">Preview</a>
-    <form method="post" action="{{ url_for('declarations_send') }}"><button type="submit" class="button">Send now…</button></form>
+  {% if not declared.cars %}<p>Choose the cars, and where their declarations carry on from, under <a href="{{ url_for('settings_claims', _anchor='declarations') }}">Claim settings</a>.</p>{% endif %}
+  {% for c in declared.cars %}
+  <div class="stack declaration-car" data-car="{{ c.id }}">
+    <h3>{{ c.name }}</h3>
+    {% if c.last %}<p>{{ 'Last declared' if c.recorded else 'Carries on from' }} {{ c.last[0]|day }} at {{ c.last[1]|km }}{% if c.file %} (<code>{{ c.file }}</code>){% endif %}.
+      Next due: <strong>{{ c.due }}</strong>.</p>
+    {% else %}<p>Nothing says yet where its declarations carry on from.</p>{% endif %}
+    {% if c.problem %}<p class="error">{{ c.problem }}</p>{% endif %}
+    <div class="row">
+      <a class="button secondary" href="{{ url_for('declarations_preview', car=c.id) }}">Preview</a>
+      <form method="post" action="{{ url_for('declarations_send') }}"><input type="hidden" name="car" value="{{ c.id }}"><button type="submit" class="button">Send now…</button></form>
+    </div>
   </div>
-  <small>Preview makes today's PDF to look at: nothing is saved, filed or sent.</small>
-  {% endif %}
+  {% endfor %}
+  {% if declared.cars %}<small>Preview makes today's PDF to look at: nothing is saved, filed or sent.</small>{% endif %}
 </section>
 {% set report = declared.report %}
 {% if report %}
@@ -34,7 +40,7 @@
       <tr><td>{{ line.from|day }} to {{ line.to|day }}<br><small>{{ line.car_name }}</small></td>
         <td>{{ line.km|km if line.km is not none else 'not known' }}</td>
         <td>{{ '%.2f'|format(line.cents) if line.cents is not none else 'not known' }}</td>
-        <td>{{ line.expected|money if line.expected is not none else 'not known' }}</td></tr>
+        <td>{% if line.by_year %}<small>worked out for the FBT year</small>{% else %}{{ line.expected|money if line.expected is not none else 'not known' }}{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>

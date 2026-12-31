@@ -217,12 +217,15 @@ class OneDrive:
     # ---- sign-in --------------------------------------------------------------
 
     @staticmethod
-    def authorize_url(client_id, redirect_uri, state, challenge, scopes=SCOPES):
+    def authorize_url(client_id, redirect_uri, state, challenge, scopes=SCOPES, login_hint=None):
+        """With `login_hint`, a sign-in of that account again, asking it to approve what is asked for, rather than to
+        choose an account."""
+        who = {"login_hint": login_hint, "prompt": "consent"} if login_hint else {"prompt": "select_account"}
         return f"{AUTHORITY}/authorize?" + urlencode({
             "client_id": client_id, "response_type": "code", "redirect_uri": redirect_uri,
             "response_mode": "query", "scope": scopes, "state": state,
             "code_challenge": challenge, "code_challenge_method": "S256",
-            "prompt": "select_account",
+            **who,
         })
 
     def _token(self, client_id, secret, fields):
