@@ -2421,3 +2421,7 @@ AS $fn$
                                                       current_setting('TimeZone'))) h
            ON h.lease_id = y.lease_id AND h.income_year = y.income_year
 $fn$;
+
+-- The sign-in code email (code_email.py): whether to delete it once used, and the one last sent to the connector.
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS claims_code_delete boolean NOT NULL DEFAULT true;
+ALTER TABLE garagebooks.claims_schedule ADD COLUMN IF NOT EXISTS code_email text;

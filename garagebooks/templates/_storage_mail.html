@@ -21,7 +21,8 @@
   <small>Opens Microsoft's sign-in page, then comes back here, with the Microsoft account's app registration. It returns to
     <code>{{ callback_url }}</code>, the redirect URI the registration steps give. Sign in as the account whose mailbox gets the invoices (it can be a different one from the
     OneDrive's). The app asks only to read mail (<code>Mail.Read</code>) and your name (<code>User.Read</code>), and
-    never moves, marks or deletes an email. If you listed the registration's API permissions by hand, add those
+    never moves, marks or deletes an email. The one exception is a claims provider's sign-in code email, if you let the
+    app delete it (Settings, Claims): it then asks for <code>Mail.ReadWrite</code>. If you listed the registration's API permissions by hand, add those
     two as delegated permissions as well, or consent to them when you connect.</small>
   {% endif %}
 

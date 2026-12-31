@@ -43,6 +43,12 @@ SCOPES = "Files.ReadWrite offline_access"
 MAIL_SCOPES = "Mail.Read User.Read offline_access"
 # What the mailbox's sign-in asks for instead when it also sends the odometer declarations.
 MAIL_SEND_SCOPES = "Mail.Read Mail.Send User.Read offline_access"
+
+
+def mail_scopes(write=False, send=False):
+    """What the mailbox's sign-in asks for. It writes only to delete a used sign-in code email (code_email.py)."""
+    scopes = MAIL_SEND_SCOPES if send else MAIL_SCOPES
+    return scopes.replace("Mail.Read ", "Mail.ReadWrite ") if write else scopes
 # A third sign-in, for sending odometer declarations (declarations.py): it may send mail and nothing else, and it can
 # be a different Microsoft account from the other two.
 SEND_SCOPES = "Mail.Send User.Read offline_access"

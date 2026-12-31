@@ -46,8 +46,14 @@
     <label>Word in the email's sender or subject
       <input type="text" name="mail_from" maxlength="200" value="{{ choice.mail_from }}">
       <small>With email chosen and your mailbox connected, the code is read from its Inbox and sent for you.</small></label>
+    <label class="check"><input type="checkbox" name="delete_email" value="1"{% if choice.delete %} checked{% endif %}> Delete the code email once it has signed me in (it moves to Deleted Items)</label>
     <div><button type="submit" class="button secondary">Save sign-in code settings</button></div>
   </form>
+  {% if choice.reconnect %}
+  <p class="notice" id="mail-reconnect">Reconnect the mailbox to let the app delete that email. It then asks Microsoft for
+    <code>Mail.ReadWrite</code> instead of <code>Mail.Read</code>; until then the email stays where it is.</p>
+  <form method="post" action="{{ url_for('mail_connect') }}"><button type="submit">Reconnect mailbox</button></form>
+  {% endif %}
 </section>
 {% endif %}
 

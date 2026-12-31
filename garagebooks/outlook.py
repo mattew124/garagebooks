@@ -7,8 +7,9 @@ says what came back but attaches nothing).
 
 The mailbox is signed in to with the installation's OneDrive app registration, as a second sign-in that
 only asks to read mail (onedrive.MAIL_SCOPES), so a OneDrive-only installation never grants it and the
-mailbox can belong to a different account from the drive. Nothing here writes to the mailbox: an email
-is never moved, flagged, marked read or deleted.
+mailbox can belong to a different account from the drive. The one write is `discard`, for a used sign-in
+code email (code_email.py), allowed only once the sign-in was granted Mail.ReadWrite. No other email is
+moved, flagged, marked read or deleted.
 
 An item's id is the email's id, or the email's and the attachment's ids with a space between (Graph ids
 never hold one). Ids are asked for as immutable ids, so moving an email between folders keeps them. An
@@ -18,11 +19,12 @@ with `#attachment=<n>` added for an attachment, so two PDFs in one email are two
 Every call goes through the OneDrive object's transport, so tests replace Microsoft in one place.
 """
 
+import json
 import logging
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from .onedrive import GRAPH, MAX_PDF_BYTES, OneDriveError
+from .onedrive import GRAPH, MAX_PDF_BYTES, OneDriveError, graph_error
 
 log = logging.getLogger("garagebooks.outlook")
 
@@ -139,6 +141,14 @@ class Mailbox:
         return sorted(found, key=lambda f: f["name"].lower())
 
     # ---- emails ---------------------------------------------------------------
+
+    def discard(self, access_token, message_id):
+        """Move one email to Deleted Items, where it can still be got back."""
+        status, body = self.drive.transport(
+            "POST", f"{GRAPH}/me/messages/{_id(message_id)}/move", json.dumps({"destinationId": "deleteditems"}).encode(),
+            {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json", "Prefer": IMMUTABLE})
+        if status not in (200, 201):
+            raise MailError(f"{SERVICE} said no: " + graph_error(status, body))
 
     def messages(self, access_token, folder_id):
         """The newest MAX_MESSAGES emails in a folder (not its subfolders), newest first, with their
