@@ -26,7 +26,7 @@ Rules of thumb:
 
 1. Pull requests merge into `main`, which the main dev stack runs and the owner tests. Label each pull request (`enhancement`, `bug`,
    `documentation`, `dependencies`, `internal`, or `breaking`): the labels are the groups in the release
-   notes. Each pull request adds a file to `changelog.d/` ([its README](changelog.d/README.md)), with a `breaking`
+   notes. Each pull request adds a file to `changelog.d/` ([its README](https://github.com/mattew124/garagebooks/blob/main/changelog.d/README.md)), with a `breaking`
    one for anything that breaks or needs action on upgrade.
    Before tagging, make a branch from `origin/main` and run `make release-prep VERSION=X.Y.Z-rcN`. It writes the changelog
    entry and fetches fresh docs screenshots for that one pull request. Look at the pictures that changed, and open the entry
@@ -102,4 +102,4 @@ No Makefile. The `Dockerfile` in the repository root is the whole recipe, and
 `docker/build-push-action` pushes to ghcr.io using the workflow's own `GITHUB_TOKEN`
 (no stored secrets), attaches the bills of materials (`sbom.yml`), and passes the tag as the `VERSION` build argument, which the image keeps in
 `APP_VERSION` (shown in the app's footer). What runs at every other stage is in
-[docs/workflow.md](docs/workflow.md).
+[Development and release workflow](workflow.md).

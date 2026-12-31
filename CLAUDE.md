@@ -57,7 +57,7 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 - **Settings pages** are listed in `garagebooks/settings_nav.py` and extend `settings_base.html` (fill
   `block settings`), which gives them the sidebar. A new one never edits `base.html`. Its Save writes only its own
   fields (`db.save_settings(conn, field=value)`).
-- **No dead code.** `vulture` (exceptions in `vulture_whitelist.py` with a reason) and `ruff check .` must be clean:
+- **No dead code.** `vulture` (exceptions in `scripts/vulture_whitelist.py` with a reason) and `ruff check .` must be clean:
   the Stop hook (`.claude/hooks/on-stop.sh`) won't let a session finish until they are. `REVIEW.md` says how to review.
 - **Meaningful, parameterised tests.** Cases that differ only by input are one `@pytest.mark.parametrize`
   with readable ids. Each test asserts the business effect (the row, the figure, the refusal), not just
@@ -114,12 +114,12 @@ Parallel sessions each get a git worktree under `.claude/worktrees/<name>/`, and
 A `v*` tag publishes the image to ghcr.io. Test with a candidate tag first, by digest:
 `make up IMAGE=<ref>`, then `make test-browser`. Pin
 production to the digest that passed. Version numbering and the
-candidate-to-stable steps are in RELEASING.md.
+candidate-to-stable steps are in docs/releasing.md.
 
 ## Branches
 
 - `main` is the default branch: where pull requests merge (`gh pr create` targets it), what releases are tagged on
-  (RELEASING.md), and what the main checkout and its dev stack (`/garagebooks-dev/`) run: that is the stack the
+  (docs/releasing.md), and what the main checkout and its dev stack (`/garagebooks-dev/`) run: that is the stack the
   owner tests on (Microsoft sign-in is registered for its address only). A worktree's stack is for its own branch.
 - A fix found while testing `main` gets its own branch from `origin/main` and a pull request into `main`.
   Never push to `main` directly.

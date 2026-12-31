@@ -11,9 +11,9 @@ multi-ecosystem-groups:
       prefix: "deps"
 
 updates:
-  # Python packages: requirements.txt (the app) and requirements-dev.txt (tests and linters).
+  # Python packages: requirements.txt (the app) and requirements/dev.txt (tests and linters).
   - package-ecosystem: pip
-    directory: /
+    directories: [/, /requirements]
     schedule:
       interval: weekly
       day: monday

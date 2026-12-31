@@ -61,7 +61,7 @@ or Authelia with Traefik. `docker-compose.traefik.yml` refuses to start without 
 Back up TeslaMate's database first: the first start adds the `garagebooks` schema to it and changes
 nothing else.
 
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Contributions are welcome: see [CONTRIBUTING.md](.github/CONTRIBUTING.md) first.
 
 ```bash
 cp .env.example .env    # set DATABASE_USER and DATABASE_PASS to TeslaMate's
@@ -81,11 +81,12 @@ see [Setup](https://mattew124.github.io/garagebooks/setup/).
 | `docs/` | The documentation site |
 | `grafana/` | The dashboards and their provisioning |
 | `db/` | Optional least-privilege database grants |
+| `dev/`, `requirements/` | The developer stack, and the packages for tests and the docs site |
 | `changelog.d/` | One file per change, gathered into `CHANGELOG.md` at release |
 | `cbom/`, `vex/` | Cryptographic bill of materials and vulnerability statements |
 | `.github/` | CI workflows, issue and pull request templates |
 | `.claude/` | Claude Code settings, hooks and skills |
-| `docker-compose*.yml`, `Dockerfile` | The install, its optional overrides, the developer stack and the image |
+| `docker-compose*.yml`, `Dockerfile` | The install, its optional overrides and the image |
 
 [Project layout](https://mattew124.github.io/garagebooks/project-layout/) says what every file is for.
 

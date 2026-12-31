@@ -1,7 +1,7 @@
 # Development
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements/dev.txt
 .venv/bin/python -m pytest -q     # starts a throwaway postgres:19 container
 .venv/bin/python -m pytest -q -n auto   # the same, in parallel: about three times faster on four cores
 ```
@@ -74,7 +74,7 @@ CI fails a pull request that does not clear these, and you can run each of them 
 - **Lint and dead code.** `ruff check .` enforces, besides the usual errors, McCabe complexity (15), branches (15),
   statements (60) and the simplification rules (`SIM`, `C4`, `PERF`, `RET`, `PIE`). Split a function that trips
   them; don't raise the limits. `vulture` finds unused code: delete it. A name only a framework calls goes in
-  `vulture_whitelist.py` with the reason.
+  `scripts/vulture_whitelist.py` with the reason.
 - **Coverage floor of 90%, branches counted.** `pytest -q --cov -n auto` (xdist, one throwaway Postgres per
   worker) fails under the `fail_under` value in `pyproject.toml`
   (`.venv/bin/coverage report` lists the lines that are not covered). An `if` never taken one way is a gap even
@@ -192,14 +192,14 @@ It needs the `gh` CLI and `zstd`. Databases and SARIF results go to `.dev/codeql
 `main` is the default branch. Pull requests go into it, from a branch made from `origin/main`. The
 main checkout runs `main` on its dev stack, `/garagebooks-dev/`, and that is where the combined work is tried.
 Releases are tagged on `main`
-([RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)). The whole path, and what runs at each
+([Releasing](releasing.md)). The whole path, and what runs at each
 stage, is in [Development and release workflow](workflow.md).
 
 ## Dev stack
 
 The dev stack runs the UI and Grafana on their own test database, not on the TeslaMate
 network, so it can't touch live data. It listens on localhost unless `dev.env` says otherwise
-(see `dev.env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
+(see `dev/env.example`). The scheduled jobs run in the app; set `SCHEDULER=worker` in `dev.env` to run them in a
 `dev-worker` container instead, as in production (see [Scheduled jobs](scheduled-jobs.md)).
 
 The test database runs the newest PostgreSQL TeslaMate supports (`POSTGRES_NEWEST` in `garagebooks/compat.py`), and
@@ -311,7 +311,7 @@ share (the app runs as you there, so its files are yours), and `destroy` removes
 to try the import, or let `sample-invoices` write some made-up ones into `.dev/invoices/Sample invoices`;
 then choose that folder for a car on the Invoice storage page. To try it on a real
 network share instead, mount the share on the dev machine and set `DEV_INVOICES_SHARE` in `dev.env`
-to where it is mounted (see `dev.env.example`). Each stack then keeps its own folder in the share, named
+to where it is mounted (see `dev/env.example`). Each stack then keeps its own folder in the share, named
 after the stack (`<share>/<worktree name>`, `main` for the main checkout), so worktrees never mix
 their test PDFs, and the app writes there as you. `up` makes that folder, but never the share itself:
 a share that isn't mounted, only its empty mount point, is refused. `destroy` leaves the folder on
@@ -326,7 +326,7 @@ The claims feature is on in the dev stack against a stand-in connector (`tests/f
 answers, on the stack's private network). The app signs each request to it with a new P-384 key pair that `up` makes
 at every start (the stand-in is given only the public half, so nothing there is a secret). To try a real connector
 instead, set `DEV_CLAIMS_CONNECTOR_URL` and `DEV_CLAIMS_CONNECTOR_KEY_FILE` (the path of a private key file) in
-`dev.env` (see `dev.env.example`). Give it a key pair of its own that you can revoke, not your live one, and remember
+`dev.env` (see `dev/env.example`). Give it a key pair of its own that you can revoke, not your live one, and remember
 that submitting there sends a real claim: preview and sync only, unless you mean it. The address must be reachable
 from the stack's containers. `make up` says which connector it uses and refuses a real one with no key file, or one the
 user running it can't read. The app runs as you and joins the key file's group, so a key readable only through a
@@ -360,7 +360,7 @@ This site is built from `docs/` by [Zensical](https://zensical.org) and publishe
 each time `main` changes. To preview it:
 
 ```bash
-.venv/bin/pip install -r requirements-docs.txt
+.venv/bin/pip install -r requirements/docs.txt
 ```
 
 ```bash
@@ -417,7 +417,7 @@ git grep -n '^<!-- screenshot:' -- docs
 ```
 
 Version numbering and the candidate-to-stable steps are in
-[RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md).
+[Releasing](releasing.md).
 
 ### Keeping the docs in step with the code
 

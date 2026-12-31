@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements/dev.txt
       # A release's pull request passes because it changes CHANGELOG.md. A label added after the run needs a new push.
       - name: A changelog fragment (changelog.d/README.md), or the skip-changelog label
         if: >-
@@ -35,7 +35,7 @@ jobs:
         run: towncrier check --compare-with "origin/$BASE"
       - name: Ruff (lint, complexity and simplification rules in pyproject.toml)
         run: ruff check .
-      - name: Vulture (dead code; names called only by a framework are in vulture_whitelist.py)
+      - name: Vulture (dead code; names called only by a framework are in scripts/vulture_whitelist.py)
         run: vulture
       - name: Bandit (Python security lint)
         run: bandit -q -c pyproject.toml -r garagebooks
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements/dev.txt
       # The declarations' settings page reads the words beside each form field with poppler's pdftotext.
       - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Tests, with coverage (the floor is fail_under in pyproject.toml)
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements/dev.txt
       - run: playwright install --with-deps chromium
       # The app reads an uploaded PDF with poppler's pdftotext (the Dockerfile installs it too); the PDF steps need it.
       - run: sudo apt-get install -y --no-install-recommends poppler-utils
@@ -109,7 +109,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements/dev.txt
       # The declarations' settings page reads the words beside each form field with poppler's pdftotext.
       - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Tests on a database with no TeslaMate
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements/dev.txt
       # The declarations' settings page reads the words beside each form field with poppler's pdftotext.
       - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Tests on the oldest supported PostgreSQL
@@ -147,7 +147,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+      - run: python -m venv .venv && .venv/bin/pip install -r requirements/dev.txt
       # The declarations' settings page reads the words beside each form field with poppler's pdftotext.
       - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - run: scripts/teslamate-compat.sh

@@ -15,7 +15,7 @@ describing the problem is welcome before a large pull request.
 ## Set up
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements/dev.txt
 make up          # a dev stack with its own test database
 ```
 
@@ -39,12 +39,12 @@ elevation when it copies positions. Don't copy more than that.
 5. Fix linter findings (Ruff, Bandit, Hadolint) in the code where a small change removes
    them. For a reviewed exception, excuse that one line and give the reason, for example
    `# nosec B603 - why`. Don't add project-wide ignores.
-6. Add a file to [changelog.d/](changelog.d/README.md); don't edit `CHANGELOG.md`. If installers
+6. Add a file to [changelog.d/](../changelog.d/README.md); don't edit `CHANGELOG.md`. If installers
    must do anything to upgrade, say so in a `breaking` one.
 7. Update the pages in `docs/` that your change affects. A new or changed screen needs a
    screenshot marker (see "Documentation and screenshots" in `docs/development.md`), and no
    screenshot or example may show real data.
-8. A new, renamed or removed file gets its row changed in [docs/project-layout.md](docs/project-layout.md)
+8. A new, renamed or removed file gets its row changed in [docs/project-layout.md](../docs/project-layout.md)
    (a test checks).
 9. Australian English in docs and UI.
 
@@ -63,4 +63,4 @@ folder, never one holding real invoices, and never commit the saved sign-in file
 ## Releases
 
 Maintainers tag releases. Version numbers and the candidate-to-stable steps are in
-[RELEASING.md](RELEASING.md).
+[Releasing](../docs/releasing.md).

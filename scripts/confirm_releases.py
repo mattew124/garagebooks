@@ -48,7 +48,7 @@ def test_release(tag, version):
         subprocess.run(["git", "worktree", "add", "--detach", str(tree), tag], cwd=ROOT, check=True)
         try:
             subprocess.run([sys.executable, "-m", "venv", ".venv"], cwd=tree, check=True)
-            subprocess.run([".venv/bin/pip", "install", "-q", "-r", "requirements-dev.txt"], cwd=tree, check=True)
+            subprocess.run([".venv/bin/pip", "install", "-q", "-r", "requirements/dev.txt"], cwd=tree, check=True)
             run = subprocess.run(["scripts/teslamate-compat.sh", version], cwd=tree,
                                  stdout=subprocess.PIPE, text=True, check=False)
             print(run.stdout, flush=True)

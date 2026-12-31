@@ -2,7 +2,7 @@
 """A release's CHANGELOG.md entry, from the fragments in changelog.d/ (towncrier, set up in pyproject.toml).
 
   scripts/changelog.py VERSION    writes the entry (`make changelog VERSION=0.7.0-rc1`) and removes the
-                                  fragments. Then add the opening paragraph by hand (RELEASING.md).
+                                  fragments. Then add the opening paragraph by hand (docs/releasing.md).
 
 Dependabot writes no fragment, so its package updates since the last tag are read from git."""
 

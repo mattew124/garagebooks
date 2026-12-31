@@ -16,7 +16,8 @@ def make_checkout(tmp_path):
     (tree / "scripts").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "dev.sh", tree / "scripts" / "dev.sh")
     (tree / "requirements.txt").write_text("flask==1\n")
-    (tree / "requirements-dev.txt").write_text("-r requirements.txt\npytest==1\n")
+    (tree / "requirements").mkdir()
+    (tree / "requirements/dev.txt").write_text("-r ../requirements.txt\npytest==1\n")
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tree, check=True)
     stubs = tmp_path / "stubs"
     stubs.mkdir()
@@ -42,7 +43,7 @@ def setup(tree, stubs, log):
 def test_a_new_checkout_gets_its_venv_and_the_requirements(tmp_path):
     tree, stubs = make_checkout(tmp_path)
     log = tmp_path / "log"
-    assert setup(tree, stubs, log).count("pip install -q -r requirements-dev.txt") == 1
+    assert setup(tree, stubs, log).count("pip install -q -r requirements/dev.txt") == 1
 
 
 def test_a_second_setup_installs_nothing_while_the_requirements_are_unchanged(tmp_path):

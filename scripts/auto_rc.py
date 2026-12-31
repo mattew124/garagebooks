@@ -6,7 +6,7 @@
                                its tag (v0.4.0-rc2). Prints nothing, and changes nothing, when the next tag
                                isn't unambiguous: the owner releases then.
 
-The rule (RELEASING.md): fixes found while testing a candidate go in the next candidate of the same
+The rule (docs/releasing.md): fixes found while testing a candidate go in the next candidate of the same
 version, so after a candidate it is the next rcN. A PATCH only follows a stable release, and only a
 compatibility entry may go out as one: any other fragment is a feature or a fix the owner
 sizes, so the pull request is left for them."""

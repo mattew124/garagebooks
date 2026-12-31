@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The files of a release's pull request: the CHANGELOG.md entry and the docs screenshots (RELEASING.md).
+# The files of a release's pull request: the CHANGELOG.md entry and the docs screenshots (docs/releasing.md).
 #
 #   scripts/release_prep.sh VERSION    say 0.7.0-rc3; `make release-prep VERSION=...` runs it
 #
@@ -39,6 +39,6 @@ gh run download "$run" --name docs-screenshots --dir docs/images
 git status --short
 cat <<EOF
 
-Look at the pictures that changed, and add the opening paragraph to the new CHANGELOG.md entry (RELEASING.md).
+Look at the pictures that changed, and add the opening paragraph to the new CHANGELOG.md entry (docs/releasing.md).
 Then commit, push and open the pull request. When it has merged, tag it: that step stays yours.
 EOF

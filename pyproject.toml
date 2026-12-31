@@ -34,7 +34,17 @@ max-statements = 60
 "tests/*" = ["F401", "F811", "E401", "E702", "E731", "E741", "C901", "PLR0912", "PLR0915",
             "SIM117"]    # nested `with pytest.raises` inside a connection reads better than one long line
 "scripts/*" = ["C901"]
-"vulture_whitelist.py" = ["F821", "B018"]   # bare names are the whole point of a vulture whitelist
+"scripts/vulture_whitelist.py" = ["F821", "B018"]   # bare names are the whole point of a vulture whitelist
+
+# Branch coverage is on whenever --cov is given (branch = true below). `-n auto` (pytest-xdist, one throwaway
+# Postgres per worker) is left to the command line so a one-file run isn't slowed by workers starting up; CI passes
+# it. tests/browser/ is the Docker-driven suite for a running stack. tests/e2e/ is the in-process Playwright suite:
+# it needs Chromium, so a plain run skips it and `pytest -m e2e tests/e2e` runs it (see CLAUDE.md).
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = '--ignore=tests/browser -m "not e2e"'
+filterwarnings = ["ignore:Session-scoped fixtures defined as instance methods:pytest.PytestRemovedIn10Warning"]
+markers = ["e2e: browser test of the real app in headless Chromium (tests/e2e/)"]
 
 [tool.coverage.run]
 source = ["garagebooks"]
@@ -58,7 +68,7 @@ skips = ["B105", "B310", "B608"]
 [tool.vulture]
 # Dead-code finder (run: vulture). Flask registers routes and hooks by decorator, so a decorated function
 # is "used" even though no code calls it by name (`@routes.*` and `@kinds.*` are the route modules' own, garagebooks/routes/registry.py).
-paths = ["garagebooks", "scripts", "vulture_whitelist.py"]
+paths = ["garagebooks", "scripts", "scripts/vulture_whitelist.py"]
 exclude = [".venv/", ".dev/"]
 ignore_decorators = ["@app.*", "@bp.*", "@routes.*", "@kinds.*", "@scheduler.*", "@pytest.*"]
 min_confidence = 60

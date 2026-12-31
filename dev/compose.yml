@@ -1,7 +1,7 @@
 # Dev stack: the UI and Grafana on their OWN test database, and never on the
 # TeslaMate network, so nothing here can touch live data. Drive it with
 # make, which generates the --env-file. Published on loopback only;
-# docker-compose.dev.traefik.yml replaces that with the reverse proxy.
+# dev/compose.traefik.yml replaces that with the reverse proxy.
 # make sets the project name, path and ports per checkout (worktree).
 name: garagebooks-dev
 

@@ -44,7 +44,7 @@
 #   scripts/dev.sh psql [args]       psql on the test database
 #   scripts/dev.sh logs              follow the app's logs (and the worker's, with SCHEDULER=worker)
 #
-# Settings come from ./dev.env (gitignored; see dev.env.example). That includes where the stack's invoice
+# Settings come from ./dev.env (gitignored; see dev/env.example). That includes where the stack's invoice
 # folder is: .dev/invoices here, a folder of its own on a mounted share (DEV_INVOICES_SHARE) or one folder
 # of your choosing (DEV_INVOICES_DIR).
 #
@@ -63,7 +63,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# On the stand-in connector's container (docker-compose.dev.yml), so an edit to it is picked up by the next `up`.
+# On the stand-in connector's container (dev/compose.yml), so an edit to it is picked up by the next `up`.
 STAND_IN_HASH="$(sha256sum tests/fake_connector.py 2>/dev/null | cut -c1-12)" || STAND_IN_HASH=""
 export STAND_IN_HASH
 
@@ -124,7 +124,7 @@ elif [ "$DEMO" = 0 ] && [ -n "${DEV_INVOICES_SHARE:-}" ]; then
 else
     DEV_INVOICES_DIR="$ROOT/$INVOICES"
 fi
-# The claims key file's group, which the app joins (group_add in docker-compose.dev.yml): `claims_check` tests that
+# The claims key file's group, which the app joins (group_add in dev/compose.yml): `claims_check` tests that
 # you can read the key, and you may only by a group the container wouldn't otherwise have.
 DEV_CLAIMS_KEY_GID="$(stat -c %g -- "$DEV_CLAIMS_KEY_SOURCE" 2>/dev/null || printf '%s' "$DEV_GID")"
 export DEV_UID DEV_GID DEV_INVOICES_DIR DEV_CLAIMS_KEY_GID
@@ -150,14 +150,14 @@ else
 fi
 
 compose() {
-    local files=(-f docker-compose.dev.yml)
+    local files=(-f dev/compose.yml)
     # PUBLIC_HOST set: publish through the reverse proxy instead of on loopback.
-    [ -z "${PUBLIC_HOST:-}" ] || files+=(-f docker-compose.dev.traefik.yml)
+    [ -z "${PUBLIC_HOST:-}" ] || files+=(-f dev/compose.traefik.yml)
     # SCHEDULER=worker (dev.env): the scheduled jobs run in the dev-worker container, not in the app. `down`
     # always names the profile, so a worker started earlier is stopped too.
     local profile=""
     { [ "${SCHEDULER:-}" != worker ] && [ "${1:-}" != down ]; } || profile=worker
-    COMPOSE_PROFILES="$profile" docker compose -p "$PROJECT" "${files[@]}" --env-file "$ENVF" "$@"
+    COMPOSE_PROFILES="$profile" docker compose --project-directory "$ROOT" -p "$PROJECT" "${files[@]}" --env-file "$ENVF" "$@"
 }
 dev_psql() { compose exec -T dev-db psql -X -q -v ON_ERROR_STOP=1 -U teslamate -d teslamate "$@"; }
 
@@ -439,15 +439,15 @@ setup() {
     # Install on the first run, and again whenever a requirements file is newer than the last install: merging
     # main can add a dependency, and a venv from before it fails with ModuleNotFoundError.
     local stamp=.venv/.requirements-installed
-    if [ ! -f "$stamp" ] || [ requirements.txt -nt "$stamp" ] || [ requirements-dev.txt -nt "$stamp" ]; then
-        .venv/bin/pip install -q -r requirements-dev.txt
+    if [ ! -f "$stamp" ] || [ requirements.txt -nt "$stamp" ] || [ requirements/dev.txt -nt "$stamp" ]; then
+        .venv/bin/pip install -q -r requirements/dev.txt
         touch "$stamp"
     fi
     # pytest-playwright doesn't pin playwright, and each playwright release wants its own Chromium build, so a
     # venv can be newer than the browsers on disk. This is a no-op when the right build is already there.
     .venv/bin/playwright install chromium >/dev/null
     echo "dev: .venv ready"
-    [ -f dev.env ] || echo "dev: no dev.env, so this stack is on localhost with defaults (see dev.env.example)"
+    [ -f dev.env ] || echo "dev: no dev.env, so this stack is on localhost with defaults (see dev/env.example)"
     [ -e CLAUDE.local.md ] || [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] \
         || echo "dev: no CLAUDE.local.md here (optional, local notes for Claude)"
     urls
@@ -615,7 +615,7 @@ claims_check() {
     [ -n "${DEV_CLAIMS_CONNECTOR_URL:-}" ] || return 0
     if [ -z "${DEV_CLAIMS_CONNECTOR_KEY_FILE:-}" ]; then
         echo "dev: dev.env points the claims feature at a real connector, but DEV_CLAIMS_CONNECTOR_KEY_FILE is empty." >&2
-        echo "dev: Set it to the dev private key's file (see dev.env.example), or use STAND_IN=1." >&2
+        echo "dev: Set it to the dev private key's file (see dev/env.example), or use STAND_IN=1." >&2
         exit 2
     fi
     if [ ! -r "$DEV_CLAIMS_CONNECTOR_KEY_FILE" ]; then
@@ -635,7 +635,8 @@ all_stacks() {
 import json, re, sys
 for s in json.load(sys.stdin) or []:
     if re.match(r"(garagebooks|teslamate-expenses)-dev(-|$)", s["Name"]):
-        print(s["Name"], s["ConfigFiles"].split(",")[0].rsplit("/", 1)[0], sep="\t")'
+        first = s["ConfigFiles"].split(",")[0]     # older checkouts keep the compose file at their top
+        print(s["Name"], re.sub(r"/(dev/compose|docker-compose\.dev)\.yml$", "", first), sep="\t")'
 }
 
 # The branch to compare with, per repository: main, where pull requests merge. origin's,

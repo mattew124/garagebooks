@@ -34,7 +34,7 @@ def test_ci_runs_the_suite_on_the_oldest():
 @pytest.mark.parametrize("path", [
     "scripts/teslamate-compat.sh",
     ".github/workflows/zap.yml",
-    "docker-compose.dev.yml",
+    "dev/compose.yml",
     "docs/development.md",
 ], ids=lambda p: p)
 def test_every_pinned_image_is_the_newest(path):

@@ -27,6 +27,7 @@ nav = [
   { "Development" = "development.md" },
   { "Project layout" = "project-layout.md" },
   { "Development and release workflow" = "workflow.md" },
+  { "Releasing" = "releasing.md" },
   { "Roadmap" = "roadmap.md" },
   { "Leases" = "leases.md" },
   { "Cryptographic bill of materials (CBOM)" = "cbom.md" },
