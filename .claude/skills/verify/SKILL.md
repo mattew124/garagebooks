@@ -19,7 +19,7 @@ this machine is for finding a problem before a push. `CLAUDE.md` still applies.
 | Something across the app: `schema.sql`, `conftest.py`, `create_app` | The whole suite once: `.venv/bin/python -m pytest -q -n auto` |
 | A route, template or form | `make test-e2e` (`FILES=tests/e2e/test_pages.py` for one file) |
 | The Grafana dashboard, reminders, FBT or after-tax panels | `make up`, then `make test-browser ONLY=<step text>` |
-| OneDrive or Outlook | `make onedrive-link`, then `make test-browser ONEDRIVE=1` (see `CLAUDE.md`, "Working in a worktree") |
+| OneDrive or Outlook | `make onedrive-link`, then `make test-browser ONEDRIVE=1` (see the `worktree` skill) |
 | The claims connector | `make up`, then `make test-browser ONLY=<step text>`, on the stand-in connector |
 | A screen the docs show | Add or keep its row in `SHOTS`; never edit `docs/images/` (`make release-prep` makes them) |
 | Nothing the browser suites cover | No browser run |
