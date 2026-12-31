@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:6dde8a95-c2a1-8ada-a69d-9d9c0d960a81",
+  "serialNumber": "urn:uuid:33c865d2-8bf7-8bfc-8d6a-4f5e496df473",
   "version": 1,
   "metadata": {
     "component": {
@@ -1142,7 +1142,7 @@
           },
           {
             "location": "garagebooks/llm.py",
-            "line": 162,
+            "line": 163,
             "additionalContext": "Key of the in-memory cache of answers about one photo (not a security control)"
           },
           {
@@ -1328,7 +1328,7 @@
         "occurrences": [
           {
             "location": "garagebooks/llm.py",
-            "line": 24
+            "line": 25
           }
         ]
       },

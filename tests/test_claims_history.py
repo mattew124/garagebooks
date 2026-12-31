@@ -372,7 +372,7 @@ def test_before_the_history_is_synced_an_expense_is_not_called_ready(client, adm
     assert "Ready to claim" in row_of(said(client.get("/claims")), "expense", str(tyres))
 
 
-def test_every_expense_is_listed_with_its_state_or_the_reason_it_cant_be_claimed(client, admin, tyres):
+def test_the_claims_page_lists_only_what_was_claimed_or_can_be(client, admin, tyres):
     claimed = expense(admin, category="Insurance", amount="900.00", at="2026-10-01 04:00+00")
     submit(client, claimed)
     nopool = expense(admin, category="Initial purchase", amount="50000.00", at="2026-02-01 04:00+00")
@@ -381,10 +381,17 @@ def test_every_expense_is_listed_with_its_state_or_the_reason_it_cant_be_claimed
     page = said(client.get("/claims"))
     assert 'data-state="ready"' in row_of(page, "expense", str(tyres)) and f"/{tyres}/claim" in page
     assert "REF0001" in row_of(page, "expense", str(claimed)) and 'data-state="claimed"' in row_of(page, "expense", str(claimed))
-    for eid, why in ((nopool, "budget pool"), (refund, "refund"), (nolease, "no lease")):
-        row = row_of(page, "expense", str(eid))
-        assert 'data-state="blocked"' in row and why in row.lower(), (eid, row)
-        assert f"/{eid}/claim" not in row
+    everything = said(client.get("/"))
+    for eid in (nopool, refund, nolease):
+        assert not row_of(page, "expense", str(eid)) and row_of(everything, "expense", str(eid)), eid
+    assert "<small>2 expenses</small>" in page                     # the total is of what is listed
+    assert 'value="blocked"' not in page and 'value="blocked"' in everything
+
+
+def test_a_claims_page_with_nothing_claimable_says_so(client, admin):
+    expense(admin, amount="10.00", at="2020-01-01 04:00+00")
+    page = said(client.get("/claims"))
+    assert "No expense here has been claimed or can be claimed" in page and "No expenses yet" not in page
 
 
 def test_the_claims_page_uses_the_all_pages_list(client, admin, tyres):

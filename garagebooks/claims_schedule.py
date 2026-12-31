@@ -102,10 +102,7 @@ def read_balance(ctx):
         return not ctx.connector.transactions([], since=datetime.now(ZoneInfo(ctx.tz)).date()).needs_signin
     if not reply.ok:
         raise jobs.JobError(f"The provider's balance couldn't be read: {reply.error}")
-    amount = claim_lib.number(reply.body.get("available_reimbursement"))
-    if amount is not None:
-        with ctx.connect() as conn:
-            db.save_claims_schedule(conn, balance=amount, balance_at=datetime.now(UTC))
+    claims_routes.keep_balance(ctx, reply)
     return True
 
 

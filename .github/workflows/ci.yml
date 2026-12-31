@@ -60,6 +60,8 @@ jobs:
       - run: pip install -r requirements/dev.txt
       # The declarations' settings page reads the words beside each form field with poppler's pdftotext.
       - run: sudo apt-get install -y --no-install-recommends poppler-utils
+      # The CBOM declarations test is skipped without cbom-kit, and then only a developer's machine would run it.
+      - run: make cbom-kit
       - name: Tests, with coverage (the floor is fail_under in pyproject.toml)
         env:
           HYPOTHESIS_PROFILE: ci   # more examples per property than a local run (tests/conftest.py)

@@ -196,6 +196,16 @@ def test_the_claims_page_shows_the_balance_and_its_settings_the_schedule(setup, 
     assert 'href="/settings/claims#schedule"' in jobs_page
 
 
+@pytest.mark.parametrize("override, expected", [({}, 500),
+    ({"balance": (502, {"ok": False, "error": "the provider is down"})}, None)], ids=["read", "not answered"])
+def test_syncing_by_hand_reads_the_balance_too(setup, admin, fake, override, expected):
+    client = setup()
+    fake.config.update(signed_in=True, override=override)
+    client.post("/claims/sync", headers=ORIGIN)
+    assert db.get_claims_schedule(admin)["balance"] == expected
+    assert db.sync_state(admin)["outcome"] == "synced"          # the balance is extra: without it the sync still counts
+
+
 def test_the_schedule_is_saved_from_the_claims_settings(setup, admin):
     client = setup()
     reply = client.post("/settings/claims/schedule", headers=ORIGIN, data={

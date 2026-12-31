@@ -54,8 +54,8 @@ def api_service_items(ctx):
     raw = body.get("name") if isinstance(body, dict) else None
     try:
         name = validation.parse_service_item_name(raw if isinstance(raw, str) else "")
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
+    except validation.Invalid as exc:
+        return jsonify(error=exc.user_message), 400
     with ctx.connect() as conn:
         item = db.add_service_item(conn, name)
         if item is not None:

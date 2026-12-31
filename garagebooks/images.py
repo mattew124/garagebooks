@@ -13,6 +13,7 @@ import img2pdf
 import pillow_heif
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .errors import UserError
 from . import invoices, pagetidy
 
 pillow_heif.register_heif_opener()
@@ -26,7 +27,7 @@ READING_SIDE = 1600         # the longest side of a photo sent to an AI to read:
 READING_QUALITY = 85
 
 
-class ImageRefused(ValueError):
+class ImageRefused(UserError, ValueError):
     """The photo can't be used; the message is for the person who chose it."""
 
 

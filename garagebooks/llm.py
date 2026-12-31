@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 
 from cryptography.fernet import InvalidToken
 
+from .errors import UserError
 from .validation import MAX_AMOUNT, MAX_ODOMETER
 
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -49,7 +50,7 @@ PHOTO_ANSWERS = {}       # (hash of the photo, fields asked) -> the answer as gi
 PHOTO_ANSWERS_KEPT = 32
 
 
-class LlmError(Exception):
+class LlmError(UserError):
     """The LLM couldn't be asked or gave no usable answer; the message is for the owner (it never holds the key)."""
 
 

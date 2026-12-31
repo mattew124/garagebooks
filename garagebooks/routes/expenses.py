@@ -295,9 +295,10 @@ def tesla_charge_view(conn, ctx, rows):
     return {k: (v["start"], v["end"]) for k, v in facts.items()}, checks
 
 
-def list_context(ctx, conn, view):
+def list_context(ctx, conn, view, ledger=False):
     """Everything the expense list needs, for the All page and the Claims page alike: the filtered, sorted
-    expenses (with where each stands on claiming, when that is on), their total, the categories and cars."""
+    expenses (with where each stands on claiming, when that is on), their total, the categories and cars. The `ledger`
+    (the Claims page) leaves out what was never claimed and can't be."""
     category_id, car_id = view.get("category"), view.get("car")
     start = date.fromisoformat(view["from"]) if view.get("from") else None
     end = date.fromisoformat(view["to"]) if view.get("to") else None
@@ -313,7 +314,7 @@ def list_context(ctx, conn, view):
         per_km = db.per_km_spans(conn)
         annotated = []
         for e in rows:
-            state, reason = claim_lib.expense_state(
+            state, _ = claim_lib.expense_state(
                 e["budget_pool"], e["amount"], claim_lib.covered(spans, e["car_id"], local_day(ctx, e)),
                 e["claim_provider_id"] is not None, e["provider_matched"],
                 claim_lib.covered(per_km, e["car_id"], local_day(ctx, e)))
@@ -322,14 +323,16 @@ def list_context(ctx, conn, view):
                 p = paid[e["id"]]
                 pstate, gap = claim_lib.reimbursement(p["expected"], p["received"])
                 pay = {"state": pstate, "gap": gap, "reference": p["reference"]}
-            annotated.append({**e, "state": state, "pay": pay, "direct": direct.get(e["id"]), "reason": reason and reason[0].upper() + reason[1:]})
+            annotated.append({**e, "state": state, "pay": pay, "direct": direct.get(e["id"])})
         wanted = view.get("state")
+        if ledger:
+            annotated = [e for e in annotated if e["state"] != "blocked"]
         rows = [e for e in annotated if wanted is None or e["state"] == wanted
                 or (wanted == "unpaid" and e["state"] == "claimed" and (e["pay"] is None or e["pay"]["state"] != "paid")
                     # A renewal the provider has paid itself owes the owner nothing.
                     and not (e["claim_method"] == "renewal" and e["direct"]))]
         claim_open = {e["id"] for e in rows if e["state"] == "ready"}
-    if view.get("state") or view.get("source"):
+    if ledger or view.get("state") or view.get("source"):
         totals = {"n": len(rows), "total": sum((e["amount"] for e in rows), Decimal(0))}
     else:
         totals = db.totals(conn, category_id, car_id, start, end, ctx.tz)

@@ -46,6 +46,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 |---|---|
 | `__init__.py` | Builds the Flask app (`create_app`). |
 | `__main__.py` | `python -m garagebooks worker`: runs the scheduled jobs in their own process. |
+| `errors.py` | Errors whose text is written for the user. |
 | `wiring.py` | What `create_app` sets up before any page: database, TeslaMate, dashboards, invoice storage, request hooks. |
 | `db.py` | The database queries, with one short connection per request. |
 | `schema.sql` | The `garagebooks` database schema, applied on every start. |
@@ -385,6 +386,7 @@ Mostly run through `make`.
 | `test_drive_viewer.py` | Opening OneDrive invoices through the app. |
 | `test_drivestore.py` | The cached OneDrive listing. |
 | `test_duplicates.py` | Duplicate warnings. |
+| `test_error_messages.py` | An unexpected error's text never reaches the browser. |
 | `test_fbt.py` | FBT year and taxable value. |
 | `test_fuel.py` | Litres and consumption. |
 | `test_fuel_prefill_figures.py` | Working out a receipt's third figure. |
@@ -503,6 +505,7 @@ The real app driven by Chromium (`make test-e2e`). CI runs these.
 | `test_pages.py` | Every primary page opens cleanly. |
 | `test_pages_more.py` | Cars, leases, FBT, imports, Tesla and reminders. |
 | `test_workflows.py` | What an owner does: add, find, change, delete. |
+| `test_tiles.py` | Nothing in the list's tiles is squashed, on the All and Claims pages. |
 | `test_forms.py` | The Add and Edit forms. |
 | `test_category_fields.py` | Each category shows only its own fields. |
 | `test_scripts.py` | What the pages' scripts do. |
