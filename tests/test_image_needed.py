@@ -34,7 +34,7 @@ def needed(repo, base, head):
 @pytest.mark.parametrize(("paths", "answer"), [
     (["docs/setup.md", "README.md", "changelog.d/+x.fixed.md"], "false"),
     (["tests/test_app.py", "tests/fake_connector.py"], "false"),
-    (["scripts/dev.sh", "docker-compose.dev.yml", "grafana/provider.dev.yml", "Makefile"], "false"),
+    (["scripts/dev.sh", "dev/compose.yml", "grafana/provider.dev.yml", "Makefile"], "false"),
     (["docs/setup.md", "garagebooks/db.py"], "true"),
     (["garagebooks/static/leaflet/README.md"], "true"),       # copied into the image with the app
     (["grafana/fuel.json"], "true"),

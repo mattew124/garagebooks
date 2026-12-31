@@ -128,7 +128,7 @@ cbom: cbom-kit ## Rewrite cbom/cbom.cdx.json; IMAGE=ref also scans an image. Fai
 	.dev/cbom-kit/run.sh $(if $(IMAGE),--image $(IMAGE))
 cbom-check: cbom-kit ## Fail if the committed CBOM is out of date or the crypto gate fails (what CI runs)
 	.dev/cbom-kit/run.sh --check
-docs: ## Preview the documentation site (needs requirements-docs.txt)
+docs: ## Preview the documentation site (needs requirements/docs.txt)
 	.venv/bin/zensical serve
 
 .PHONY: help

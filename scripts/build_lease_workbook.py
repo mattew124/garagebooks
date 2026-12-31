@@ -4,7 +4,7 @@
     scripts/build_lease_workbook.py [--rates rates.json] [--out docs/assets/lease-calculator-example.xlsx]
 
 Without --rates it reads the ATO's pages now (scripts/ato_rates.py). Run it again whenever the ATO
-publishes new rates and the workbook is current again. Needs openpyxl (requirements-dev.txt).
+publishes new rates and the workbook is current again. Needs openpyxl (requirements/dev.txt).
 
 Everything in the workbook is invented: two example cars and two people, each person described by
 the tax bracket they pick, not by a salary. Nothing of anyone's is read from anywhere.

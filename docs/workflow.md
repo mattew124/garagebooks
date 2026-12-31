@@ -36,7 +36,7 @@ exactly what they say. This page explains them, and a test fails when its table 
 5. **Release candidate.** Run the *Docs sync* workflow and merge what it opens. Then, on a new branch,
    `make release-prep VERSION=X.Y.Z-rcN` writes the changelog entry and fetches fresh screenshots. Merge that, and tag it.
 6. **Stable release.** When a candidate has passed its testing, the same commit is tagged `vX.Y.Z`.
-   [RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md) has the version rules and every step.
+   [Releasing](releasing.md) has the version rules and every step.
 
 ## What runs when
 

@@ -19,7 +19,7 @@
     to check that your backup includes the app's schema, is in [Backup and restore](backup.md).
 
 3. **Run it.** Set `GARAGEBOOKS_IMAGE` to a released image, or leave it unset to build locally. Follow
-    a release channel with `:rc` or `:latest`, or pin one version (see [RELEASING.md](https://github.com/mattew124/garagebooks/blob/main/RELEASING.md)).
+    a release channel with `:rc` or `:latest`, or pin one version (see [Releasing](releasing.md)).
 
     ```bash
     docker compose up -d                                                     # localhost:8088/garagebooks/

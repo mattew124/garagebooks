@@ -190,14 +190,14 @@ def test_down_removes_the_containers_anonymous_volumes_and_keeps_the_test_databa
 
 # ---- prune: removing the stacks of branches that have merged ----------------------------
 
-def fake_tools(tmp_path, stacks, images=None):
+def fake_tools(tmp_path, stacks, images=None, files=("dev/compose.yml", "dev/compose.traefik.yml")):
     """A stand-in docker (compose ls answers with `stacks`, {name: folder}) and crontab, logging each call."""
     import json
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     listing = tmp_path / "compose-ls.json"
     listing.write_text(json.dumps([{"Name": n, "Status": "running(3)",
-                                    "ConfigFiles": f"{d}/docker-compose.dev.yml,{d}/docker-compose.dev.traefik.yml"}
+                                    "ConfigFiles": ",".join(f"{d}/{name}" for name in files)}
                                    for n, d in stacks.items()]))
     (tmp_path / "images").write_text("\n".join(images or []))
     docker = bindir / "docker"
@@ -339,3 +339,13 @@ def test_auto_prune_adds_and_removes_its_own_cron_entry_only(repo, tmp_path):
     assert "on" in dev(wt, env, "auto-prune").stdout
     assert dev(wt, env, "auto-prune", "off").returncode == 0
     assert (tmp_path / "crontab").read_text() == "0 6 * * * /opt/other-job.sh\n"
+
+
+@pytest.mark.parametrize("files", [("dev/compose.yml",), ("docker-compose.dev.yml",)], ids=["now", "older-checkout"])
+def test_prune_finds_a_stacks_checkout_from_its_compose_file(repo, tmp_path, files):
+    """Stacks started before the dev files moved to dev/ are still listed with the old path."""
+    path = repo / ".claude" / "worktrees" / "gone"
+    env = fake_tools(tmp_path, {"garagebooks-dev-gone": path}, files=files)
+    out = subprocess.run(["bash", str(repo / "scripts" / "dev.sh"), "prune", "--dry-run"], cwd=repo, env=env,
+                         capture_output=True, text=True, check=True).stdout
+    assert f"its checkout {path} is gone" in out

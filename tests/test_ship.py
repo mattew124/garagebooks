@@ -207,7 +207,7 @@ def test_a_merge_with_no_new_image_moves_the_checkout_and_leaves_the_stack_runni
     assert not (tmp_path / "state" / "last").exists()
 
 
-@pytest.mark.parametrize("changed", ["docker-compose.dev.yml", "scripts/dev.sh", "grafana/provider.dev.yml",
+@pytest.mark.parametrize("changed", ["dev/compose.yml", "scripts/dev.sh", "grafana/provider.dev.yml",
                                      "tests/fake_connector.py"])
 def test_a_change_to_the_stacks_own_files_restarts_it_on_the_image_it_has(tmp_path, changed):
     """The stack reads these from the checkout, so it is brought up again, with no new image."""

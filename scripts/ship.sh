@@ -52,7 +52,7 @@ log="${SHIP_LOG:-$cache/ship.log}"
 lock="${SHIP_LOCK:-$cache/ship.lock}"
 state="${SHIP_STATE:-$cache/ship.last}"
 # What the dev stack reads from the checkout rather than from the image.
-stack_files=("docker-compose.dev*.yml" scripts/dev.sh grafana/provider.dev.yml tests/fake_connector.py)
+stack_files=("dev/compose*.yml" scripts/dev.sh grafana/provider.dev.yml tests/fake_connector.py)
 
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 notified=""

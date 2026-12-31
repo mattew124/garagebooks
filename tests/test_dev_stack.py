@@ -10,15 +10,15 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-DEV = (ROOT / "docker-compose.dev.yml").read_text()
-DEV_PROXY = (ROOT / "docker-compose.dev.traefik.yml").read_text()
+DEV = (ROOT / "dev/compose.yml").read_text()
+DEV_PROXY = (ROOT / "dev/compose.traefik.yml").read_text()
 PROD_PROXY = (ROOT / "docker-compose.traefik.yml").read_text()
 SCRIPT = (ROOT / "scripts" / "dev.sh").read_text()
 
 
 def config():
     out = subprocess.run(
-        ["docker", "compose", "-f", str(ROOT / "docker-compose.dev.yml"), "--env-file", "/dev/null",
+        ["docker", "compose", "--project-directory", str(ROOT), "-f", str(ROOT / "dev/compose.yml"), "--env-file", "/dev/null",
          "config", "--format", "json", "--no-interpolate"],
         check=True, capture_output=True, text=True).stdout
     return json.loads(out)
@@ -375,7 +375,7 @@ def test_the_dev_stack_can_run_the_worker_but_only_when_asked():
     assert "SCHEDULER: ${SCHEDULER:-app}" in DEV and "SCHEDULER: worker" in DEV
     assert 'COMPOSE_PROFILES="$profile"' in SCRIPT and '!= worker ] && [ "${1:-}" != down' in SCRIPT   # down stops it too
     env = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROFILES"}
-    out = subprocess.run(["docker", "compose", "-f", str(ROOT / "docker-compose.dev.yml"), "--env-file", "/dev/null",
+    out = subprocess.run(["docker", "compose", "--project-directory", str(ROOT), "-f", str(ROOT / "dev/compose.yml"), "--env-file", "/dev/null",
                           "config", "--services"], capture_output=True, text=True, check=True, env=env).stdout.split()
     assert "dev-worker" not in out and "garagebooks-dev" in out
 
@@ -449,6 +449,6 @@ def test_the_browser_runner_saves_its_failures_and_can_rerun_just_those():
 
 def test_an_edited_stand_in_connector_is_picked_up_by_the_next_up():
     """Compose doesn't recreate a container because a mounted file changed, so the file's hash is on the service."""
-    service = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())["services"]["dev-claims-connector"]
+    service = yaml.safe_load((ROOT / "dev/compose.yml").read_text())["services"]["dev-claims-connector"]
     assert "STAND_IN_HASH" in service["labels"]["garagebooks.stand-in"]
     assert re.search(r"STAND_IN_HASH=.*tests/fake_connector\.py", (ROOT / "scripts" / "dev.sh").read_text())

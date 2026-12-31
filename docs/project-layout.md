@@ -18,10 +18,7 @@ fails otherwise. Two folders are described as a whole rather than file by file: 
 | File | What it is for |
 |---|---|
 | `README.md` | The front page: what GarageBooks is, a quick start and where the documentation is. |
-| `CONTRIBUTING.md` | How to set up, make a change and open a pull request. |
-| `RELEASING.md` | Version numbers and the steps from release candidate to stable. |
 | `REVIEW.md` | How to review a pull request: what counts as a finding. |
-| `SECURITY.md` | How to report a vulnerability, and which versions are supported. |
 | `CHANGELOG.md` | What changed in each release. Built from `changelog.d/` at release time, not edited by hand. |
 | `CLAUDE.md` | The rules and standards Claude Code follows here. Worth reading for anyone contributing. |
 | `LICENSE` | The MIT licence. |
@@ -29,21 +26,14 @@ fails otherwise. Two folders are described as a whole rather than file by file: 
 | `Makefile` | The front door to the developer tooling: `make help` lists every target. |
 | `Dockerfile` | Builds the app's image. |
 | `gunicorn.conf.py` | Settings for the web server inside the image: log level and request timeout. |
-| `pyproject.toml` | Settings for Ruff, coverage, Bandit, vulture and towncrier. The app isn't built as a package. |
-| `pytest.ini` | Settings for pytest. |
+| `pyproject.toml` | Settings for pytest, Ruff, coverage, Bandit, vulture and towncrier. The app isn't built as a package. |
 | `requirements.txt` | Python packages the app runs on, pinned. |
-| `requirements-dev.txt` | Extra packages for tests and linting. |
-| `requirements-docs.txt` | The documentation site's generator. |
-| `vulture_whitelist.py` | Names the dead-code finder can't see being used. |
 | `zensical.toml` | The documentation site: its menu and theme. |
 | `docker-compose.yml` | The install: GarageBooks beside an existing TeslaMate stack. |
 | `docker-compose.traefik.yml` | Optional override: publish through Traefik behind forward-auth. |
 | `docker-compose.invoices.yml` | Optional override: keep invoices in a folder on the server. |
 | `docker-compose.maps.yml` | Optional override: download infotainment maps into a folder on the server. |
-| `docker-compose.dev.yml` | The developer stack, on its own test database. Driven by `make`. |
-| `docker-compose.dev.traefik.yml` | Publishes the developer stack through Traefik. |
 | `.env.example` | Template for an install's settings (`.env`). |
-| `dev.env.example` | Template for developer stack settings (`dev.env`). |
 | `.gitignore` | What git doesn't track. |
 | `.dockerignore` | What isn't sent to the image build. |
 | `.worktreeinclude` | Untracked files that Claude Code copies into each new worktree. |
@@ -268,6 +258,23 @@ pdf.js, the PDF renderer, copied unmodified into the repository.
 | `pdf.min.mjs` | The library. |
 | `pdf.worker.min.mjs` | Its background worker. |
 
+## `dev/`
+
+The developer stack, on its own test database. Driven by `make`.
+
+| File | What it is for |
+|---|---|
+| `compose.yml` | The stack. |
+| `compose.traefik.yml` | Publishes it through Traefik. |
+| `env.example` | Template for its settings: copy to `dev.env` at the top of the checkout. |
+
+## `requirements/`
+
+| File | What it is for |
+|---|---|
+| `dev.txt` | Extra packages for tests and linting. |
+| `docs.txt` | The documentation site's generator. |
+
 ## `db/`
 
 | File | What it is for |
@@ -290,6 +297,7 @@ Mostly run through `make`.
 
 | File | What it is for |
 |---|---|
+| `vulture_whitelist.py` | Names the dead-code finder can't see being used. |
 | `dev.sh` | The developer stack on its own test database: the engine behind `make`. |
 | `ship.sh` | Merges pull requests, waits for the image and deploys it to the main developer stack. |
 | `image-needed.sh` | Whether a merge needs a new `edge` image (only when what it is built from changed). |
@@ -528,6 +536,7 @@ The [documentation site](https://mattew124.github.io/garagebooks/), one page per
 
 | File | What it is for |
 |---|---|
+| `releasing.md` | Version numbers and the steps from release candidate to stable. |
 | `index.md` | Home page. |
 | `project-layout.md` | This page. |
 | `setup.md` | Installing. |
@@ -596,6 +605,8 @@ The [cryptographic bill of materials](cbom.md).
 
 | File | What it is for |
 |---|---|
+| `CONTRIBUTING.md` | How to set up, make a change and open a pull request. |
+| `SECURITY.md` | How to report a vulnerability, and which versions are supported. |
 | `dependabot.yml` | Automatic dependency updates. |
 | `pull_request_template.md` | The pull request checklist. |
 | `release.yml` | How release notes group pull requests. |

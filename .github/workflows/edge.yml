@@ -3,7 +3,7 @@
 # publishes nothing. A merge that changes nothing the image is built from (docs, tests, scripts) is tested but
 # gets no image (scripts/image-needed.sh).
 #
-# This is not a release. It never takes a tag an installation follows (see RELEASING.md "Following a channel"),
+# This is not a release. It never takes a tag an installation follows (see docs/releasing.md "Following a channel"),
 # it is amd64 only, and its version is dev-<commit>, which the app reads as a development build that never asks
 # GitHub for updates. scripts/ship.sh merges a pull request, waits for this run and deploys the image.
 #
