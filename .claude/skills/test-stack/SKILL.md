@@ -80,7 +80,7 @@ ip route | grep 192.168
 ```
 
 Every page must load, and the log search should find nothing. `ip route` should show no Docker bridge in
-`192.168.0.0/16` (see "Working in a worktree" in `CLAUDE.md`). Request each URL `up` printed with `curl`: behind
+`192.168.0.0/16` (see the `worktree` skill). Request each URL `up` printed with `curl`: behind
 forward-auth, a redirect to the sign-in page is the expected answer, and shows the route works, not the page.
 
 ## 6. Report
