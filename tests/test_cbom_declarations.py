@@ -37,6 +37,12 @@ def test_every_declaration_still_points_at_code_that_says_what_it_claims():
     assert tool.check_problems(tool.load_config(CONFIG)) == []
 
 
+def test_ci_fetches_the_kit_so_the_declarations_test_runs_there():
+    steps = [step.get("run", "") for step in WORKFLOWS["ci.yml"]["jobs"]["test"]["steps"]]
+    fetch = steps.index("make cbom-kit")
+    assert any(run.startswith("pytest") for run in steps[fetch:])
+
+
 def test_the_baseline_has_a_reason_for_every_accepted_finding():
     baseline = json.loads((ROOT / "cbom" / "baseline.json").read_text())
     for entry in baseline["accepted"]:
