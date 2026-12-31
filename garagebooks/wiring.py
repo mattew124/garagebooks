@@ -15,7 +15,7 @@ import psycopg
 from flask import abort, has_request_context, jsonify, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from . import (claims as claim_lib, confirmed, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, secretbox,
+from . import (claims as claim_lib, confirmed, dashboard, db, drivestore, geocode, icons, jobtext, onedrive, outlook, secretbox, suggest,
                sources, storage, tesla, updates, validation, settings_nav)
 from .routes.stores import access_token
 
@@ -259,7 +259,9 @@ def setup_services(ctx, release_fetch, icon_fetch):
     ctx.update_check = updates.UpdateCheck(ctx.version, fetch=release_fetch,
                                            enabled=os.environ.get("UPDATE_CHECK", "1").strip() != "0")
     ctx.app.extensions["update_check"] = ctx.update_check
-    ctx.stations = geocode.Lookup(ctx.version, enabled=os.environ.get("ADDRESS_LOOKUP", "1").strip() != "0")
+    lookups = os.environ.get("ADDRESS_LOOKUP", "1").strip() != "0"
+    ctx.stations = geocode.Lookup(ctx.version, enabled=lookups)
+    ctx.suggester = suggest.Suggester(ctx.version, enabled=lookups, tz=ctx.tz)
     # CLAIMS_CONNECTOR_URL turns on claiming an expense from the salary packaging provider, through a
     # separate service that knows how to talk to it (docs/claims-connector.md). Unset, nothing shows.
     ctx.connector = claim_lib.from_env()

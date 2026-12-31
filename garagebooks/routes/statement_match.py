@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from flask import redirect, request, url_for
 
-from .. import db, linkt, statement, validation, vendors
+from .. import db, linkt, statement, suggest, validation, vendors
 from .acar_import import import_page
 from .expenses import powertrain_errors
 from .linkt_import import ownership
@@ -198,7 +198,8 @@ def statement_confirm(ctx):
         elif n in matched:
             try:
                 place = validation.parse_place(request.form.get(f"place_{n}"))[0]
-                fills.append((matched[n]["id"], request.form.get(f"vendor_{n}", "")[:validation.MAX_TEXT_LEN], place))
+                fills.append((matched[n]["id"], request.form.get(f"vendor_{n}", "")[:validation.MAX_TEXT_LEN], place,
+                              suggest.picked_point(request.form, f"place_{n}", place)))
             except ValueError as exc:
                 errors[n] = str(exc)
         else:

@@ -90,6 +90,25 @@ def test_choose_the_station_of_a_matched_payment_on_the_map(page, demo, live_ser
     assert saved["latitude"] is not None and saved["longitude"] is not None
 
 
+def test_pick_a_suggested_address(page, demo, live_server, admin):
+    """The address picked from the list is what is saved, with its point on the map."""
+    place = "12 Sample Creek Road, Exampleton, NSW 2999"
+    page.route("**/places/suggest*", lambda route: route.fulfill(
+        json={"suggestions": [{"label": place, "point": "-30.200000, 150.700000"}]}))
+    expense = admin.execute("SELECT id FROM garagebooks.expense WHERE vendor = 'Sample Fuel Stop'").fetchone()["id"]
+    page.goto(f"{live_server}/{expense}/edit")
+    page.fill("input[name=location]", "12 Sample")
+    expect(page.get_by_role("option", name=place)).to_be_visible()
+    page.press("input[name=location]", "ArrowDown")
+    page.press("input[name=location]", "Enter")             # picks the address; the form isn't sent
+    expect(page.locator("input[name=location]")).to_have_value(place)
+    expect(page.get_by_role("listbox")).to_be_hidden()
+    page.click("button[type=submit].button")
+    expect(page.locator("main")).to_contain_text("Sample Fuel Stop")
+    saved = admin.execute("SELECT place, latitude FROM garagebooks.expense WHERE id = %s", (expense,)).fetchone()
+    assert saved["place"] == place and float(saved["latitude"]) == -30.2
+
+
 def test_edit_an_expense(page, demo, live_server, admin):
     expense = admin.execute("SELECT id FROM garagebooks.expense WHERE vendor = 'Sample Fuel Stop'").fetchone()["id"]
     page.goto(f"{live_server}/{expense}/edit")

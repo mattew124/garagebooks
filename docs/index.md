@@ -167,7 +167,8 @@ figures and the Fuel dashboard's price chart then show for that fill-up (without
 Leave the litres blank and they're worked out from the amount and the price. After a discount that gives too few
 litres, so enter the litres from the receipt instead.
 
-**Location** is optional, on every expense: type a place or an address (*Exampleton, QLD*, or a street address). When
+**Location** is optional, on every expense: type a place or an address (*Exampleton, QLD*, or a street address).
+[Addresses are suggested](reference.md#address-lookup) as you type; picking one saves its map point. Otherwise, when
 you save, it is found on [OpenStreetMap](https://www.openstreetmap.org/copyright) so it can be drawn on a map (the Fuel
 dashboard's heat map uses the fill-ups that have one); if it isn't found, the expense is still saved with the place as
 typed. When you choose a fuel receipt, the station's address on it is filled in for you. Tesla charging sessions have

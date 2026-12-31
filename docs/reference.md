@@ -48,6 +48,7 @@ If a firewall limits what the server can reach, these are the outside addresses 
 | `raw.githubusercontent.com` | Reading the [compatibility record](#teslamate-version) (`/mattew124/garagebooks/main/compatibility.json`). | Only while TeslaMate is newer than this release was tested with, unless `UPDATE_CHECK=0`. |
 | `cdn.jsdelivr.net` | OneDrive's and Grafana's icons. | When first shown, unless `PROVIDER_ICONS=0`. |
 | `nominatim.openstreetmap.org` | [Address lookup](#address-lookup). | Unless `ADDRESS_LOOKUP=0`. |
+| `photon.komoot.io` | [Addresses suggested](#address-lookup) as you type a Location. | Unless `ADDRESS_LOOKUP=0`. |
 | `www.ato.gov.au` | Tax rates. | Every 7 days ([scheduled jobs](scheduled-jobs.md)). |
 | `login.microsoftonline.com`, `graph.microsoft.com` | OneDrive invoice storage. Files are also transferred through other addresses that Microsoft chooses at the time, so a list of names may not be enough. | Once OneDrive is connected. |
 | `fleet-auth.prd.vn.cloud.tesla.com`, `fleet-api.prd.na.vn.cloud.tesla.com`, `fleet-api.prd.eu.vn.cloud.tesla.com` | Tesla charging invoices and service history (your region's API). | Once Tesla is connected. |
@@ -78,6 +79,13 @@ nearest on that street called by any of them is used. Never faster than one requ
 the text, your server's address and a `User-Agent` of `garagebooks/<version>`. Nothing else is sent. Set
 `ADDRESS_LOOKUP=0` in `.env` and restart to never ask. Use of the service is subject to its
 [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
+
+**Suggestions while you type.** A Location box (on an expense, and in the bank statement check) lists matching
+addresses after four characters, from [Photon](https://photon.komoot.io/), a free service on OpenStreetMap data (the
+public Nominatim search doesn't allow this). Picking one fills the box and saves its map point; typing your own text
+works as before. Only the text in that box is sent, by the server (with a box around Australia when `APP_TZ` is an
+Australian zone), after a short pause in typing. The public server is for fair use and may be slow or down, in which
+case nothing is suggested. `ADDRESS_LOOKUP=0` switches it off too.
 
 ## Database connection
 

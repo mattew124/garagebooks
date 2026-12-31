@@ -274,10 +274,12 @@
   <label>Vendor / shop <input name="vendor" maxlength="500" value="{{ values.vendor }}">{{ err('vendor') }}</label>
 
   <label>Location <small>(optional)</small>
-    <input name="location" maxlength="300" autocomplete="off" placeholder="A place or address, e.g. Exampleton, QLD" value="{{ values.location }}">{{ err('location') }}
+    <input name="location" maxlength="300" autocomplete="off" data-suggest="{{ url_for('place_suggestions') }}" placeholder="A place or address, e.g. Exampleton, QLD" value="{{ values.location }}">{{ err('location') }}
     <small><span id="location-hint" role="status"></span>
-      Found on OpenStreetMap when you save, so it can be drawn on a map (the Fuel dashboard's heat map uses it). Only this text is sent. A fuel receipt's address is filled in for you.</small>
+      Found on OpenStreetMap when you save, so it can be drawn on a map (the Fuel dashboard's heat map uses it). Addresses are suggested as you type (from Photon). Only this text is sent. A fuel receipt's address is filled in for you.</small>
   </label>
+  <input type="hidden" name="location_point" value="{{ values.location_point }}">
+  <input type="hidden" name="location_point_for" value="{{ values.location_point_for }}">
 
   {# Insurance and registration cover a stretch of time; app.js shows these for a category that has one. #}
   {% set period_on = (categories|selectattr('id', 'equalto', values.get('category_id', 0)|int(0))|selectattr('has_period')|list) or values.period_start or values.period_end or errors.get('period_end') %}
