@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:8dae8c4d-d77d-837e-a4cd-7c70f81d2e8e",
+  "serialNumber": "urn:uuid:41938bcd-efb5-8626-b0d7-73f5e3509857",
   "version": 1,
   "metadata": {
     "component": {
@@ -1366,7 +1366,7 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "decl:tls-github",
-      "name": "TLS client: GitHub releases",
+      "name": "TLS client: GitHub",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1401,7 +1401,7 @@
         },
         {
           "name": "cbom:purpose",
-          "value": "Checks for a newer release, and reads the record of releases confirmed with a newer TeslaMate."
+          "value": "Checks for a newer release, and reads the record of TeslaMate releases the running version is confirmed with."
         },
         {
           "name": "cbom:tls-verify",

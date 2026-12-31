@@ -675,6 +675,8 @@ Claude Code set-up for this project.
 
 | File | What it is for |
 |---|---|
+| `worktree/SKILL.md` | Set up, use and clean up a worktree and its dev stack. |
+| `release/SKILL.md` | Tag, test and publish a release. |
 | `verify/SKILL.md` | Which checks to run for a change. |
 | `test-stack/SKILL.md` | Bring up and check the main developer stack. |
 | `test-stack/smoke.py` | Fetches every page linked from the home page. |

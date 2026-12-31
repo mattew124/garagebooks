@@ -507,8 +507,8 @@
     },
     {
       "id": "tls-github",
-      "name": "TLS client: GitHub releases",
-      "purpose": "Checks for a newer release, and reads the record of releases confirmed with a newer TeslaMate.",
+      "name": "TLS client: GitHub",
+      "purpose": "Checks for a newer release, and reads the record of TeslaMate releases the running version is confirmed with.",
       "sources": [
         {
           "file": "garagebooks/updates.py",
