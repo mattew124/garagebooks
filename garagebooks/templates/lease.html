@@ -74,7 +74,6 @@
       {{ f.posttax_gst|money }} a pay{% endif %}</small></dd></div>
     {% else %}<div id="fbt-required-{{ l.id }}"><dt>Post-tax payment that cancels FBT</dt><dd>—
       <small>(not worked out: {{ 'the operating cost method is used' if l.fbt_method != 'statutory' else 'no FBT base value is entered' }})</small></dd></div>{% endif %}
-    {% if l.charging_reimbursed %}<div><dt>Home charging reimbursed</dt><dd>Yes, at the ATO's cents-per-km rate</dd></div>{% endif %}
     <div><dt>Tax treatment</dt><dd>{% if l.tax_treatment == 'other' %}{{ l.tax_treatment_note or 'Other' }}{% elif l.tax_treatment %}{{ tax_treatments[l.tax_treatment] }}{% else %}—{% endif %}</dd></div>
     <div><dt>Estimated km per year</dt><dd>{{ (l.estimated_km_per_year|km) if l.estimated_km_per_year is not none else '—' }}</dd></div>
   </dl>

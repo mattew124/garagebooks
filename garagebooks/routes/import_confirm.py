@@ -178,6 +178,7 @@ def read_form(ctx, car, car_id, ref_field, look):
                           lease_picks=[], lease_makes=[], fee_makes=[])
     for n in range(count):
         row = _form_row(n)
+        row["hidden"] = not (row["name"] or row["url"])       # a copy of the declaration form: no row was shown
         sub.rows.append(row)
         _sort_row(ctx, sub, row, car, car_id, look)
     sub.attachments = attach_rows(sub.rows, count, {r["n"] for r, _ in sub.chosen} | {r["n"] for r, _, _ in sub.attaches},

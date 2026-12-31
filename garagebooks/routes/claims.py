@@ -44,7 +44,7 @@ def claim_problem(ctx, conn, row):
     day = local_day(ctx, row)
     reason = claim_lib.block_reason(row["budget_pool"], row["amount"],
                                     claim_lib.covered(db.lease_spans(conn), row["car_id"], day),
-                                    claim_lib.covered(db.per_km_spans(conn), row["car_id"], day))
+                                    claim_lib.per_km_blocks(db.per_km_spans(conn), row, day))
     if reason:
         return f"This expense can't be claimed: {reason}."
     return None

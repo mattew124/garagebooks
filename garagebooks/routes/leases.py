@@ -115,7 +115,6 @@ def lease_form_values(row, budgets):
     """A saved lease as the form's text fields."""
     values = {k: ("" if v is None else v) for k, v in row.items()}
     values["associate_lease"] = "on" if row["associate_lease"] else ""
-    values["charging_reimbursed"] = "on" if row["charging_reimbursed"] else ""
     values["first_lease"] = "on" if row["first_lease"] else ""
     for pool, amount in budgets.items():
         values[f"budget_{pool}"] = amount
@@ -129,8 +128,7 @@ def parse_lease(ctx, car, lease_id=None):
     with ctx.connect() as conn:
         budgets_on = db.lease_budgets_on(conn)
     values, errors = validation.parse_lease_form(request.form, lease.POOLS, lease.FREQUENCIES,
-                                                 lease.FBT_METHODS, lease.TAX_TREATMENTS, budgets_on,
-                                                 electric=car["kind"] == "BEV")
+                                                 lease.FBT_METHODS, lease.TAX_TREATMENTS, budgets_on)
     if not errors:
         with ctx.connect() as conn:
             clash = db.overlapping_lease(conn, car_id, values["start_date"], values["end_date"], lease_id)
@@ -181,7 +179,7 @@ def lease_from_form_fields(ctx, car, found, ref_field=None, ref=None):
     with ctx.connect() as conn:
         budgets_on = db.lease_budgets_on(conn)
     values, errors = validation.parse_lease_form(form, lease.POOLS, lease.FREQUENCIES, lease.FBT_METHODS,
-                                                 lease.TAX_TREATMENTS, budgets_on, electric=car["kind"] == "BEV")
+                                                 lease.TAX_TREATMENTS, budgets_on)
     if not errors:
         with ctx.connect() as conn:
             clash = db.overlapping_lease(conn, car["id"], values["start_date"], values["end_date"])

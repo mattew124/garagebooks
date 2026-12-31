@@ -11,6 +11,7 @@ from . import (
     claims_session,
     db,
     declarations,
+    declfolder,
     invoicewatch,
     jobs,
     mapupdates,
@@ -68,10 +69,12 @@ def _count_waiting(ctx, conn, store, car_id, folder, budget):
     except storage.StorageError as exc:
         ctx.log.warning("mail folder of car %d not looked in: %s", car_id, exc)
         return 0, exc.user_message, 0
-    waiting = invoicewatch.pending(conn, car_id, items)
+    waiting = invoicewatch.pending(conn, car_id, declfolder.not_declarations(conn, "mail", folder, items))
+    read = invoicewatch.look(ctx, conn, store, car_id, folder["folder_id"], waiting, budget)
+    waiting = declfolder.not_declarations(conn, "mail", folder, waiting)      # less any that reading showed up
     emails = len({outlook.split_id(f["id"])[0] for f in waiting})
     db.note_mail_waiting(conn, car_id, emails, max((f["received"] for f in waiting if f["received"]), default=None))
-    return emails, None, invoicewatch.look(ctx, conn, store, car_id, folder["folder_id"], waiting, budget)
+    return emails, None, read
 
 
 def check_mail(ctx, conn):
@@ -126,8 +129,9 @@ def schedule_jobs(ctx, background_jobs, real_start, ato_fetch):
                   "schedule set under Settings, Claims, signing in first with the emailed code when needed.",
                   configure=("settings_claims", "schedule") if ctx.connector is not None else None)
     scheduler.add("declarations", timedelta(hours=1), lambda _conn: declarations.scheduled(ctx),
-                  "Makes, signs, files and emails the odometer declaration when one is due, as set under "
-                  "Settings, Claims, and checks the sending sign-in while none is due. Does nothing while they are off.",
+                  "Every hour, checks whether any car's odometer declaration is due (as set under Settings, Claims) and "
+                  "if so makes, signs, files and emails it; tries one that didn't go again; and once a day checks that the "
+                  "sending sign-in still works. It doesn't send more often than you set. Does nothing while they are off.",
                   configure=("settings_claims", "declarations"))
     scheduler.add("claims_watch", timedelta(minutes=20), lambda conn: claims_routes.watch_claims(ctx, conn),
                   "Fetches the claims provider's history when an expense saved lately could be claimed, so the "

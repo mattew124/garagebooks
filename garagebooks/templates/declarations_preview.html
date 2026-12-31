@@ -7,7 +7,7 @@
 {% if stored %}<p class="notice bad" role="alert">{{ stored }}</p>{% endif %}
 <ul>
   {% for p in parts %}
-  <li><a href="{{ url_for('declarations_preview_pdf', number=loop.index0) }}">{{ p.filename }}</a><br>
+  <li><a href="{{ url_for('declarations_preview_pdf', number=loop.index0, car=car_id) }}">{{ p.filename }}</a><br>
     <small>{{ p.opening_date|day }} ({{ p.opening_odometer|km }}) to {{ p.closing_date|day }} ({{ p.closing_odometer|km }})</small></li>
   {% endfor %}
 </ul>

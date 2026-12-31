@@ -1,6 +1,6 @@
 """Odometer declarations: every so often, fill the provider's PDF form with the car's readings, sign it, file a copy in
-OneDrive and email it (Settings, Claims; docs/odometer-declarations.md). They are how a lease claimed by the
-kilometre is claimed: the form, and the values that describe the person, can come from the claims connector.
+OneDrive and email it (Settings, Claims; docs/odometer-declarations.md). They are how home charging claimed by the
+kilometre (an FBT year's choice, car by car) is claimed: the form, and the values that describe the person, can come from the claims connector.
 
 The same email is never sent twice. A declaration is recorded, with its PDFs, before anything leaves the app, and
 each step is committed on a connection of its own:
@@ -10,7 +10,8 @@ each step is committed on a connection of its own:
 
 One that stays in `sending` (the process died, or Microsoft gave no clear answer) may or may not have arrived, so it is
 never tried again: the owner marks it sent or discards it. A database lock and a unique index keep two processes (the
-web app and the job) from making or sending at once.
+web app and the job) from making or sending at once. Each car has its own readings, due date, history and email: one
+car's trouble doesn't hold up another.
 """
 
 import base64
@@ -27,7 +28,7 @@ from zoneinfo import ZoneInfo
 from cryptography.fernet import InvalidToken
 
 from . import claims as claim_lib
-from . import db, jobs, lease, pdfform, sources, storage
+from . import db, declfolder, jobs, lease, pdfform, sources, storage
 from .onedrive import NotConnected, OneDriveError, SignInExpired, graph_error
 from .routes.stores import access_token
 
@@ -47,6 +48,8 @@ NAME_NUMBERS = ("closing_odo", "opening_odo")
 NAME_DATE_CODES = "yYmdbBaAjHM%"             # none of these can put a slash or a colon in a name
 NAME_FORBIDDEN = '"*:<>?/\\|'
 NAME_LENGTH = 120
+TOKEN = "yyyy|yy|mmm|mm|m|dd|d"             # the plain way to write a date in a name: {closing_date:yymmd}
+TOKENS = re.compile(f"(?:{TOKEN}|[ ._-])+")
 MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024       # sendMail takes about 4 MB with the files written out as text
 PROFILE_AGE = timedelta(days=1)
 SENDER_CHECK_EVERY = timedelta(days=1)
@@ -101,6 +104,26 @@ def settings(ctx):
         return db.declaration_settings(conn)
 
 
+def for_car(row, car):
+    """The settings as they apply to one car: the shared ones, with its folder, readings and name."""
+    return {**row, **(car or {})}
+
+
+def car_settings(conn, car_id):
+    """for_car() for a car declarations are made for. Raises Refused."""
+    car = next((c for c in db.declaration_cars(conn) if c["car_id"] == car_id), None)
+    if car is None:
+        raise Refused("Choose the cars the declarations are for under Settings, Claims.")
+    return for_car(db.declaration_settings(conn), car)
+
+
+def signer_name(row):
+    """The name to sign as: the one saved, else the provider's given name and surname."""
+    profile = profile_values(row)
+    return row["signer_name"] or " ".join(
+        profile[k]["value"] for k in ("given_name", "surname") if k in profile) or None
+
+
 def now_here(ctx):
     return datetime.now(ZoneInfo(ctx.tz))
 
@@ -151,17 +174,64 @@ def due_on(previous_date, every_days):
     return previous_date + timedelta(days=every_days)
 
 
+def due_at(row, previous_date, zone):
+    """The moment the next declaration is due: the due date at the time of day chosen. Any look at or after it sends."""
+    return datetime.combine(due_on(previous_date, row["every_days"]), row["send_after"], zone)
+
+
+def claimed_periods(previous, today, spans, split):
+    """The periods to declare from the last declaration's closing date to today, over the days claimed by the kilometre
+    (`spans`, [(first, last)]) only -> [(opening date, closing date, closes on the split date, the day the opening
+    reading is taken at or None to carry on from the one before)]."""
+    runs = []
+    for first, last in sorted(spans):
+        if runs and first <= runs[-1][1] + timedelta(days=1):
+            runs[-1][1] = max(runs[-1][1], last)
+        else:
+            runs.append([first, last])
+    found = []
+    for first, last in runs:
+        end = min(last, today)
+        base = first - timedelta(days=1)
+        if end <= previous or end < first:
+            continue
+        gap = base > previous          # days before these weren't claimed: they start from their own reading
+        for n, (opening, closing, year_end) in enumerate(periods(base if gap else previous, end, split)):
+            found.append((max(opening, first), closing, year_end, base if gap and n == 0 else None))
+    return found
+
+
 # ---- readings --------------------------------------------------------------------------------------------------
 
 def previous(conn, row):
-    """(date, odometer) the next declaration carries on from: the car's last one sent, or else the one entered on the
-    settings page as made before GarageBooks. None when there is neither."""
-    found = db.last_declared(conn, row["car_id"])
-    if found:
-        return found
+    """(date, odometer) the next declaration carries on from: the newest of the car's last one sent and the newest
+    accepted form in its folder, or else the one entered on the settings page. None when there is none."""
+    known = [x for x in (db.last_declared(conn, row["car_id"]),
+                         (row["found_date"], row["found_odometer"]) if row["found_date"] else None) if x]
+    if known:
+        return max(known)
     if row["previous_date"] is None or row["previous_odometer"] is None:
         return None
     return row["previous_date"], row["previous_odometer"]
+
+
+def look_in_folder(ctx, row, keep=True):
+    """`row` with the newest accepted form of the car's folder as it is now (found_name, found_date, found_odometer),
+    saved unless keep is False. Raises Refused when the folder can't be read: nothing is guessed."""
+    found = None
+    if row["folder_id"]:
+        chosen = mapping(row, template_fields(row))
+        named = lambda source: [name for name, c in chosen.items() if c["source"] == source]   # noqa: E731
+        reads = (named("closing_date"), named("closing_odometer"), (row["date_format"], *DATE_FORMATS))
+        try:
+            found = declfolder.newest(ctx, row, reads, now_here(ctx).date())
+        except declfolder.FolderError as exc:
+            raise Refused(str(exc)) from None
+    values = dict(zip(("found_name", "found_date", "found_odometer"), found or (None, None, None), strict=True))
+    if keep:
+        with ctx.connect() as conn:
+            db.save_declaration_car(conn, row["car_id"], **values)
+    return {**row, **values}
 
 
 def _reading(ctx, conn, car_id, when, since):
@@ -173,41 +243,39 @@ def _reading(ctx, conn, car_id, when, since):
     return round(found.km)
 
 
-def per_km_on(conn, car_id, day):
-    return claim_lib.covered(db.per_km_spans(conn), car_id, day)
-
-
-def _check_per_km(conn, car, day):
-    if not per_km_on(conn, car["id"], day):
-        raise Refused(f"{car['name']} has no lease covering {day:%d/%m/%Y} with home charging reimbursed at the ATO's "
-                      "cents-per-km rate, and declarations are only for claiming by the kilometre. Tick it on the lease, "
-                      "or turn declarations off.")
-
-
 def plan(ctx, conn, row, now):
-    """What today's declaration would say. Raises Refused."""
+    """What today's declaration for the car of `row` would say. Raises Refused."""
     car = next((c for c in db.cars(conn) if c["id"] == row["car_id"]), None)
-    if car is None:
-        raise Refused("Choose the car the declarations are for.")
+    if car is None or car["kind"] not in ("BEV", "PHEV"):
+        raise Refused("Choose the electric or plug-in hybrid cars the declarations are for.")
     last = previous(conn, row)
     if last is None:
-        raise Refused("Enter the date and odometer of the last declaration made before GarageBooks: the first one "
-                      "carries on from it.")
+        raise Refused(f"Nothing says where {car['name']}'s declarations start: no form is in its folder and none was "
+                      "sent. Enter the date and odometer of the last declaration made before GarageBooks.")
     since, odometer = last
     today = now.date()
     if since >= today:
         raise Refused(f"The car is already declared up to {since:%d/%m/%Y}.")
+    wanted = claimed_periods(since, today, db.per_km_spans(conn).get(car["id"], ()), split_of(row))
+    if not wanted:
+        raise Refused(nothing_to_declare(car["name"], since))
     parts = []
-    for opening, closing, year_end in periods(since, today, split_of(row)):
+    for opening, closing, year_end, base in wanted:
+        if base is not None:
+            odometer = _reading(ctx, conn, car["id"], datetime.combine(base, time(23, 59, 59), now.tzinfo), since)
         when = now if closing == today else datetime.combine(closing, time(23, 59, 59), now.tzinfo)
         km = _reading(ctx, conn, car["id"], when, since)
         if km < odometer:
             raise Refused(f"The odometer on {closing:%d/%m/%Y} ({km:,} km) is lower than the opening reading "
                           f"({odometer:,} km). Correct the readings, then try again.")
-        _check_per_km(conn, car, closing)
         parts.append(Part(opening, odometer, closing, km, year_end))
         odometer = km
     return Plan(car["id"], car["name"], tuple(parts))
+
+
+def nothing_to_declare(name, since):
+    return (f"{name} has no day after {since:%d/%m/%Y} that is claimed by the kilometre: choose cents per km for the FBT "
+            "year on the car's FBT page (and the days must be in a lease).")
 
 
 # ---- the form --------------------------------------------------------------------------------------------------
@@ -281,6 +349,7 @@ def save_template(conn, row, name, data):
     db.save_declaration_settings(conn, template=data, template_name=name, template_at=datetime.now(timezone.utc),
                                  fields={k: v for k, v in row["fields"].items() if k in names},
                                  signature_field=signature)
+    db.forget_reads(conn)          # so a copy of this form read before is recognised
     return fields
 
 
@@ -309,9 +378,26 @@ def parse_name_pattern(raw, default):
 
 
 def _date_spec_ok(spec):
+    if "%" not in spec:
+        return TOKENS.fullmatch(spec) is not None
     codes = re.findall(r"%(.?)", spec)
     plain = re.sub(r"%.?", "", spec)
     return all(c and c in NAME_DATE_CODES for c in codes) and re.fullmatch(r"[A-Za-z0-9 ._()-]*", plain) is not None
+
+
+def date_text(day, spec):
+    """A date as a name's format says: friendly tokens (yyyy yy mmm mm m dd d), or a strftime format."""
+    if "%" in spec:
+        return day.strftime(spec)
+    words = {"yyyy": f"{day.year:04d}", "yy": f"{day.year % 100:02d}", "mmm": day.strftime("%b"),
+             "mm": f"{day.month:02d}", "m": str(day.month), "dd": f"{day.day:02d}", "d": str(day.day)}
+    return re.sub(TOKEN, lambda m: words[m[0]], spec)
+
+
+def example_name(pattern, year_end, today):
+    """What a file would be called, with invented readings."""
+    closing = date(today.year, 3, 31) if year_end else today
+    return file_name(pattern, Part(closing - timedelta(days=14), 12000, closing, 12500, year_end), today)
 
 
 def file_name(pattern, part, run_date):
@@ -323,7 +409,7 @@ def file_name(pattern, part, run_date):
         out.append(literal)
         if field is not None:
             value = values[field]
-            out.append(value.strftime(spec or "%y%m%d") if field in NAME_DATES else str(value))
+            out.append(date_text(value, spec or "%y%m%d") if field in NAME_DATES else str(value))
     name = "".join(out).strip(" .")
     return name if name.lower().endswith(".pdf") else name + ".pdf"
 
@@ -331,12 +417,13 @@ def file_name(pattern, part, run_date):
 def certificate(ctx, conn, row, keep):
     """The signing certificate and key, made the first time (and again when the signer's name changes). With
     keep=False (a preview) a new one is used and not saved."""
-    if row["signing_cert"] and pdfform.certificate_name(row["signing_cert"]) == row["signer_name"]:
+    name = signer_name(row)
+    if row["signing_cert"] and pdfform.certificate_name(row["signing_cert"]) == name:
         try:
             return row["signing_cert"], ctx.secret_box.decrypt(row["signing_key"].encode()).decode()
         except InvalidToken:
             log.warning("the signing key can't be read with GARAGEBOOKS_ENCRYPTION_KEY: making a new one")
-    cert, key = pdfform.new_certificate(row["signer_name"])
+    cert, key = pdfform.new_certificate(name)
     if keep:
         db.save_declaration_settings(conn, signing_cert=cert,
                                      signing_key=ctx.secret_box.encrypt(key.encode()).decode())
@@ -362,7 +449,7 @@ def check_form(ctx, row):
     if row["sign_on"]:
         if ctx.secret_box is None:
             raise Refused("Signing needs GARAGEBOOKS_ENCRYPTION_KEY, which keeps the signing key encrypted.")
-        if not row["signer_name"]:
+        if not signer_name(row):
             raise Refused("Enter the signer's name, or turn signing off.")
     return chosen
 
@@ -391,7 +478,7 @@ def render(ctx, conn, row, what, now, keep_certificate):
             texts[name] = value.strftime(row["date_format"]) if isinstance(value, date) else str(value)
         pdf = pdfform.fill(form, texts, signature, states)
         if signing:
-            stamp = row["stamp_text"].replace("{signer}", row["signer_name"]).replace("{time}", f"{now:%d/%m/%Y %H:%M}")
+            stamp = row["stamp_text"].replace("{signer}", signer_name(row)).replace("{time}", f"{now:%d/%m/%Y %H:%M}")
             pdf = pdfform.sign(pdf, *signing, signature, stamp)
         pattern = (row["year_end_name_format"] or DEFAULT_YEAR_END_NAME) if part.year_end else (
             row["name_format"] or DEFAULT_NAME)
@@ -441,7 +528,8 @@ def _keep_profile_fresh(ctx, row):
     if ctx.connector is None or (row["profile_at"] and datetime.now(timezone.utc) - row["profile_at"] < PROFILE_AGE):
         return row
     log.debug("provider profile: %s", fetch_profile(ctx))
-    return settings(ctx)
+    fresh = settings(ctx)
+    return {**row, "profile": fresh["profile"], "profile_at": fresh["profile_at"]}
 
 
 def _form_from_connector(ctx, url):
@@ -530,22 +618,24 @@ def _ready_to_email(ctx, conn, row):
     elif not (account and account["mail_refresh_token"]):
         raise Refused("Connect the mailbox (Settings, Invoice storage), or choose a different account to send from.")
     elif not may_send(account):
-        raise Refused("Connect the mailbox again (Settings, Invoice storage): it was connected to read mail only, and "
-                      "sending needs Mail.Send.")
+        raise Refused("Allow sending from the mailbox (Settings, Claims): it may read mail, but not yet send it.")
 
 
-def send(ctx, now=None, expect=None):
-    """Send the unfinished declaration, or make today's and send it -> what happened. `expect` is what the
+def send(ctx, car_id, now=None, expect=None):
+    """Send the car's unfinished declaration, or make today's and send it -> what happened. `expect` is what the
     confirmation page showed (its fingerprint, or "open:<id>"). Raises Refused."""
     with exclusive(ctx) as mine:
         if not mine:
             raise Refused(BUSY)
-        return _send(ctx, now or now_here(ctx), expect)
+        with ctx.connect() as conn:
+            row = car_settings(conn, car_id)
+        return _send(ctx, row, now or now_here(ctx), expect)
 
 
-def _send(ctx, now, expect=None):
+def _send(ctx, row, now, expect=None):
+    car_id = row["car_id"]
     with ctx.connect() as conn:
-        row, unfinished = db.declaration_settings(conn), db.open_declaration(conn)
+        unfinished = db.open_declaration(conn, car_id)
     if unfinished and unfinished["status"] == "sending":
         _mark_unknown(ctx, unfinished)
         raise Unknown(UNKNOWN)
@@ -558,7 +648,7 @@ def _send(ctx, now, expect=None):
     if new:           # kept before anything is checked, so a changed form can be mapped on the settings page
         with ctx.connect() as conn:
             save_template(conn, row, fetched["template_name"], fetched["template"])
-    row = {**fetched}
+    row = look_in_folder(ctx, {**fetched})
     with ctx.connect() as conn:
         what = plan(ctx, conn, row, now)
         if expect and expect != what.fingerprint:
@@ -585,7 +675,8 @@ NOT_YET_SENT = ("prepared", "uploaded", "failed")
 def deliver(ctx, declaration_id):
     """File and email a recorded declaration that has not left yet (the caller holds `exclusive`)."""
     with ctx.connect() as conn:
-        row = db.declaration_settings(conn)
+        declared = db.get_declaration(conn, declaration_id)
+        row = for_car(db.declaration_settings(conn), db.declaration_car_rows(conn).get(declared["car_id"]))
     try:
         _upload(ctx, row, declaration_id)
         if not row["email_on"]:
@@ -609,7 +700,7 @@ def _upload(ctx, row, declaration_id):
     with ctx.connect() as conn:
         parts = db.declaration_parts(conn, declaration_id)
     waiting = [p for p in parts if not p["uploaded_url"]]
-    if not row["folder_id"] or not waiting:
+    if not row.get("folder_id") or not waiting:
         return
     if ctx.drive is None:
         raise NotConnected()
@@ -690,9 +781,29 @@ def resolve(ctx, declaration_id, sent):
 
 # ---- what was declared against what the provider paid -------------------------------------------------------------
 
+def _hybrid_years(ctx, conn, lines, rates):
+    """{(car, FBT year): the reimbursement expected, or None} of the plug-in hybrids among `lines`, whose own expected
+    figures are dropped: petrol bought in one declaration's days isn't what was burnt in them."""
+    cars = {c["id"]: c for c in db.cars(conn) if c["kind"] == "PHEV"}
+    out = {}
+    for car_id, year in {(x["car_id"], x["year"]) for x in lines if x["car_id"] in cars}:
+        mine = [x for x in lines if (x["car_id"], x["year"]) == (car_id, year)]
+        for x in mine:
+            x["expected"], x["by_year"] = None, True
+        total = None if any(x["km"] is None for x in mine) else sum(x["km"] for x in mine)
+        bought = [db.petrol_litres(conn, car_id, x["from"], x["to"], ctx.tz) for x in mine]
+        km, _why = lease.electric_km(total, sum(b[0] for b in bought), sum(b[1] for b in bought),
+                                     any(b[2] for b in bought), cars[car_id]["hybrid_l_per_100km"])
+        rate = lease.ev_rate(rates, year)
+        worked = lease.charging_reimbursement(km, rate and rate[1], 0)
+        out[car_id, year] = worked and worked["amount"]
+    return out
+
+
 def per_km_report(ctx, conn):
     """For the Claims page: each sent declaration's kilometres at the ATO's rate of their FBT year (cut at 31 March),
-    and each year's expected reimbursement beside the provider's per-kilometre payments in it."""
+    and each year's expected reimbursement beside the provider's per-kilometre payments in it. A plug-in hybrid is paid
+    for its electric kilometres only, worked out over the year's declarations together."""
     rates, lines = db.ev_charging_rates(conn), []
     zone = ZoneInfo(ctx.tz)
     for part in db.sent_declaration_parts(conn):
@@ -710,16 +821,19 @@ def per_km_report(ctx, conn):
             km = None if start is None or end is None else end - start
             rate = lease.ev_rate(rates, year)
             worked = lease.charging_reimbursement(km, rate and rate[1], 0)
-            lines.append({"car_name": part["car_name"], "from": since, "to": until, "year": year, "km": km,
-                          "cents": rate and rate[1], "expected": worked and worked["amount"]})
+            lines.append({"car_id": part["car_id"], "car_name": part["car_name"], "from": since, "to": until,
+                          "year": year, "km": km, "cents": rate and rate[1], "expected": worked and worked["amount"],
+                          "by_year": False})
             start = end
+    hybrids = _hybrid_years(ctx, conn, lines, rates)
     paid = {}
     for row in db.per_km_payments(conn):
         year = lease.fbt_year(row["occurred_on"])
         paid[year] = paid.get(year, 0) + row["amount"]
     years = []
     for year in sorted({line["year"] for line in lines} | set(paid), reverse=True):
-        mine = [line["expected"] for line in lines if line["year"] == year]
+        mine = [line["expected"] for line in lines if line["year"] == year and not line["by_year"]]
+        mine += [amount for (_car, of), amount in hybrids.items() if of == year]
         expected = None if any(x is None for x in mine) else sum(mine)
         years.append({"year": year, "label": lease.fbt_label(year), "expected": expected, "paid": paid.get(year, 0),
                       "difference": None if expected is None else paid.get(year, 0) - expected})
@@ -754,8 +868,48 @@ def _check_sender(ctx, row):
         log.info("sending sign-in check: %s", exc)
 
 
+def next_due_text(row, last, now):
+    """When the car's next declaration is due, in words."""
+    if last is None:
+        return "not known: nothing says where to carry on from"
+    due = due_at(row, last[0], now.tzinfo)
+    return f"{due:%d %b %Y %H:%M}" if due > now else "now"
+
+
+def _send_and_say(ctx, row, now):
+    said = _send(ctx, row, now)
+    with ctx.connect() as conn:
+        last = previous(conn, {**row, **db.declaration_car_rows(conn)[row["car_id"]]})
+    return f"{said}, next one due {next_due_text(row, last, now)}"
+
+
+def _car_tick(ctx, row, now):
+    """One car's part of the hourly run -> (what happened, whether it only waited)."""
+    with ctx.connect() as conn:
+        unfinished = db.open_declaration(conn, row["car_id"])
+        last = previous(conn, row)
+    if unfinished:
+        if unfinished["status"] == "sending":
+            _mark_unknown(ctx, unfinished)
+            raise Unknown(UNKNOWN)
+        return _send_and_say(ctx, row, now), False
+    if last and now < due_at(row, last[0], now.tzinfo):
+        return f"next one due {next_due_text(row, last, now)}", True
+    row = look_in_folder(ctx, row)          # it may hold a later form than the app knows of
+    with ctx.connect() as conn:
+        last = previous(conn, row)
+        spans = db.per_km_spans(conn).get(row["car_id"], ())
+    if last:
+        if now < due_at(row, last[0], now.tzinfo):
+            return f"next one due {next_due_text(row, last, now)}", True
+        if not claimed_periods(last[0], now.date(), spans, split_of(row)):
+            return "no period claimed by the kilometre to declare", True
+    return _send_and_say(ctx, row, now), False
+
+
 def scheduled(ctx):
-    """The hourly job: send when one is due and the time of day has come -> a few words for the Scheduled jobs page."""
+    """The hourly run: for each car, send its declaration when one is due (or one is waiting to be tried again) -> a few
+    words for the Scheduled jobs page. One car's trouble doesn't stop the next."""
     row = settings(ctx)
     if not row["enabled"]:
         return "off"
@@ -763,29 +917,31 @@ def scheduled(ctx):
     with exclusive(ctx) as mine:
         if not mine:
             return "a declaration is being sent"
-        try:
+        with ctx.connect() as conn:
+            cars = db.declaration_cars(conn)
+        if not cars:
+            raise jobs.JobError("Choose the cars the declarations are for under Settings, Claims.")
+        said, errors, waited = [], [], False
+        for car in cars:
+            mine_row, name = for_car(row, car), car["car_name"] or f"Car {car['car_id']}"
+            try:
+                what, quiet = _car_tick(ctx, mine_row, now)
+                said.append(f"{name}: {what}")
+                waited = waited or quiet
+                problem = None
+            except (NotSent, Unknown) as exc:          # told through the declaration or the sign-in itself
+                errors.append(f"{name}: {exc}")
+                continue
+            except (Refused, pdfform.FormError) as exc:
+                errors.append(f"{name}: {exc}")
+                problem = str(exc)
             with ctx.connect() as conn:
-                unfinished = db.open_declaration(conn)
-                last = previous(conn, row)
-            if unfinished and unfinished["status"] == "sending":
-                _mark_unknown(ctx, unfinished)
-                raise Unknown(UNKNOWN)
-            if not unfinished and last and now.date() < due_on(last[0], row["every_days"]):
-                said = f"next one due {due_on(last[0], row['every_days']):%d %b %Y}"
-            elif now.time() < row["send_after"]:
-                said = f"waiting until {row['send_after']:%H:%M}"
-            else:
-                said = None
-            if said:
+                db.note_declaration_problem(conn, car["car_id"], problem)
+        if waited:
+            try:
                 _check_sender(ctx, row)
-            else:
-                said = _send(ctx, now)
-        except (NotSent, Unknown) as exc:          # told through the declaration or the sign-in itself
-            raise jobs.JobError(str(exc)) from None
-        except (Refused, pdfform.FormError) as exc:
-            with ctx.connect() as conn:
-                db.note_declaration_problem(conn, str(exc))
-            raise jobs.JobError(str(exc)) from None
-    with ctx.connect() as conn:
-        db.note_declaration_problem(conn, None)
-    return said
+            except (NotSent, Refused) as exc:
+                errors.append(str(exc))
+    if errors:
+        raise jobs.JobError("; ".join(errors + said))
+    return "; ".join(said)

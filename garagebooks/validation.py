@@ -991,7 +991,7 @@ class _LeaseFields:
         elif cost and amount is not None and percent is not None and abs(cost * percent / 100 - amount) > Decimal("1.00"):
             errors["residual_percent"] = "The residual amount and percentage don't match for this cost."
 
-    def fbt_and_tax(self, fbt_methods, tax_treatments, electric):
+    def fbt_and_tax(self, fbt_methods, tax_treatments):
         values, form = self.values, self.form
         self.money("fbt_base_value", "the FBT base value")
         self.choice("fbt_method", fbt_methods, "Choose the valuation method.", default="statutory")
@@ -999,8 +999,6 @@ class _LeaseFields:
         if values.get("statutory_percent") is None and "statutory_percent" not in self.errors:
             values["statutory_percent"] = Decimal("20.00")
         values["ev_exempt"] = form.get("ev_exempt") == "on"
-        # The ATO's cents-per-km rate is for a battery electric car; anything else's tick is dropped.
-        values["charging_reimbursed"] = electric and form.get("charging_reimbursed") == "on"
         self.choice("tax_treatment", tax_treatments, "Choose the tax treatment.")
         self.text("tax_treatment_note", "The note")
         if values.get("tax_treatment") != "other":
@@ -1045,7 +1043,7 @@ class _LeaseFields:
         self.values["budgets"] = budgets
 
 
-def parse_lease_form(form, pools, frequencies, fbt_methods, tax_treatments, budgets_on=True, electric=True):
+def parse_lease_form(form, pools, frequencies, fbt_methods, tax_treatments, budgets_on=True):
     """A lease as typed from the provider's statement. -> (values, errors); `values` holds the lease
     columns plus `budgets` ({pool: yearly amount}, blanks left out; None when lease budgets are turned
     off, which leaves any already saved as they are). Whether it overlaps another lease of the car is
@@ -1059,7 +1057,7 @@ def parse_lease_form(form, pools, frequencies, fbt_methods, tax_treatments, budg
     lease.dates()
     lease.payments(frequencies)
     lease.cost_and_residual()
-    lease.fbt_and_tax(fbt_methods, tax_treatments, electric)
+    lease.fbt_and_tax(fbt_methods, tax_treatments)
     lease.km_and_rego()
     lease.documents()
     lease.budgets(pools, budgets_on)

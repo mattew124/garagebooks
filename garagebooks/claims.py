@@ -364,6 +364,12 @@ def covered(spans, car_id, day):
     return any(start <= day <= end for start, end in spans.get(car_id, ()))
 
 
+def per_km_blocks(spans, row, day):
+    """Is this expense (a row of db.list_expenses) one paid for by the kilometre instead: dated in such days (`spans`,
+    db.per_km_spans) and not petrol, which a plug-in hybrid still claims?"""
+    return covered(spans, row["car_id"], day) and not (row["has_litres"] or row["litres"] is not None)
+
+
 def claimable(pool, amount, has_lease, claimed, per_km=False):
     """May this expense be claimed? Nothing in the way (block_reason) and not claimed already."""
     return block_reason(pool, amount, has_lease, per_km) is None and not claimed
@@ -377,7 +383,7 @@ def ready_ids(rows, spans, per_km, tz):
     for r in rows:
         day = r["occurred_at"].astimezone(tz).date()
         if claimable(r["budget_pool"], r["amount"], covered(spans, r["car_id"], day),
-                     r["claim_provider_id"] is not None or r["provider_matched"], covered(per_km, r["car_id"], day)):
+                     r["claim_provider_id"] is not None or r["provider_matched"], per_km_blocks(per_km, r, day)):
             found.add(r["id"])
     return found
 
@@ -460,8 +466,8 @@ TRANSACTION_KINDS = ("claim_payment", "per_km_charging", "direct_payment", "othe
 MAX_TRANSACTIONS = 20000
 
 
-PER_KM_REASON = ("home charging is reimbursed per kilometre on this lease, so fuel and charging expenses aren't "
-                 "claimed: the odometer declarations are")
+PER_KM_REASON = ("home charging is claimed per kilometre in this FBT year, so charging expenses aren't claimed: the "
+                 "odometer declarations are")
 
 
 def block_reason(pool, amount, has_lease, per_km=False):

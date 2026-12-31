@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from flask import abort, redirect, render_template, request, url_for
 
-from .. import db, onedrive, storage
+from .. import db, declfolder, onedrive, storage
 from .common import car_or_404, or_404
 from .import_confirm import finish, lookups, new_expense, save_import
 from .importing import NOT_ACCEPTED, file_entry, import_context, read_file
@@ -76,7 +76,10 @@ def _file(ctx, store, found, folder):
     with ctx.connect() as conn:
         if db.known_invoices(conn, [found["ref"]]) or found["ref"] in db.skipped_import_urls(conn, found["car_id"]):
             return None
-    return next((f for f in store.pdfs(folder["folder_id"]) if f["web_url"] == found["ref"]), None)
+    listed = store.pdfs(folder["folder_id"])
+    with ctx.connect() as conn:
+        files = declfolder.not_declarations(conn, store.kind, folder, listed)
+    return next((f for f in files if f["web_url"] == found["ref"]), None)
 
 
 def _accepted_row(row, found, car, categories):
@@ -121,8 +124,10 @@ def _import(ctx, found):
     f = _file(ctx, store, found, imp["folder"])
     if f is None:
         return _not_imported("gone")
-    row, why = _accepted_row(read_file(ctx, store, car, imp, 0, file_entry(f)), found, car,
-                             imp["categories"])
+    read = read_file(ctx, store, car, imp, 0, file_entry(f))
+    if read is None:
+        return _not_imported("gone")
+    row, why = _accepted_row(read, found, car, imp["categories"])
     if why:
         return _not_imported(why)
     look = lookups(ctx, car_id)

@@ -139,7 +139,7 @@ def import_start(ctx, kind, car_id):
             if n and round_timer.ms > IMPORT_BUDGET_SECONDS * 1000:
                 ctx.log.debug("import scan stopped after %d files: over the %ds budget", n, IMPORT_BUDGET_SECONDS)
                 break
-            rows.append(read_file(ctx, store, car, imp, n, file_entry(f)))
+            rows.append(read_file(ctx, store, car, imp, n, file_entry(f)) or import_row(n, hidden=True))
     except onedrive.NotConnected:
         return redirect(url_for("storage_page"), 303)
     except onedrive.SignInExpired as exc:
@@ -197,6 +197,8 @@ def import_read(ctx, kind, car_id):
         row = read_file(ctx, store, car, imp, n, f)
     except storage.StorageError as exc:
         row = import_row(n, name=f["name"], folder=f["folder"], url=f["url"], note=exc.user_message)
+    if row is None:
+        return ""
     return render_template("_import_row.html", r=row, n=n, categories=imp["categories"], errors={},
                            kind=kind, link=store.link, car=car)
 

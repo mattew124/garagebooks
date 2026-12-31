@@ -389,8 +389,8 @@ def budget_for_year(lease, budgets, pool, year):
 
 def is_packaged(choice, covered, kind, per_km=False):
     """Whether an expense is paid from the package. `choice` is the owner's (True, False, or None for
-    automatic); automatic means a lease covers its date and the category is not a purchase. `per_km`: a fuel or
-    charging expense that can't be claimed because its lease is claimed by the kilometre, so it was paid personally
+    automatic); automatic means a lease covers its date and the category is not a purchase. `per_km`: a
+    charging expense that can't be claimed because its year is claimed by the kilometre, so it was paid personally
     (garagebooks.per_km_personal() in SQL)."""
     if choice is not None:
         return bool(choice)
@@ -459,18 +459,39 @@ def charging_reimbursement(km, cents_per_km, rate_percent):
             "tax_saved": (amount * rate_percent / 100).quantize(CENTS, ROUND_HALF_UP)}
 
 
+TENTH = Decimal("0.1")
+
+
 def reimbursed_spans(leases, year, today):
-    """The day ranges (first, last), both included, of an FBT year in which a lease that has its home charging
-    reimbursed was held, up to `today`. Days to come are not counted yet."""
+    """The day ranges (first, last), both included, of an FBT year in which a lease was held, up to `today`. Days to
+    come are not counted yet. (Whether the year is claimed by the kilometre is the car's choice for that year.)"""
     spans = []
     for row in leases:
-        if not row["charging_reimbursed"] or not days_held(row, year):
+        if not days_held(row, year):
             continue
         first, last = _held_range(row, year)
         last = min(last, today)
         if first <= last:
             spans.append((first, last))
     return sorted(spans)
+
+
+def electric_km(total_km, fills, litres, bad, per_100km):
+    """A plug-in hybrid's electric kilometres by the ATO's method (PCG 2024/2): the total less the petrol kilometres,
+    which are the petrol bought over its consumption in hybrid mode. -> (km, "") or (None, why it isn't known): never 0
+    for a figure that is missing."""
+    if total_km is None:
+        return None, "the distance driven isn't known"
+    if not per_100km:
+        return None, "the car's petrol consumption in hybrid mode isn't entered"
+    if not fills:
+        return None, "no petrol fill-up is recorded in the period"
+    if bad:
+        return None, "a fill-up has no litres, or one was missed"
+    km = Decimal(total_km) - Decimal(litres) * 100 / Decimal(per_100km)
+    if km < 0:
+        return None, "the petrol recorded would take the car further than it was driven"
+    return km.quantize(TENTH, ROUND_HALF_UP), ""
 
 
 def after_tax_lines(rows, key):
@@ -496,7 +517,6 @@ def after_tax_lines(rows, key):
 # has gone, and the pace needed from here. Pure arithmetic: the caller reads the odometers
 # (sources.odometer_at) and passes them in, and a figure that depends on a missing input is None, never 0.
 
-TENTH = Decimal("0.1")
 PACE_FIGURES = ("expected_km", "end_km_needed", "per_day_needed", "driven", "per_day_driven", "expected_so_far",
                 "ahead", "per_day_to_go")
 

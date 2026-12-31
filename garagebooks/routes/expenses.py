@@ -316,7 +316,7 @@ def list_context(ctx, conn, view):
             state, reason = claim_lib.expense_state(
                 e["budget_pool"], e["amount"], claim_lib.covered(spans, e["car_id"], local_day(ctx, e)),
                 e["claim_provider_id"] is not None, e["provider_matched"],
-                claim_lib.covered(per_km, e["car_id"], local_day(ctx, e)))
+                claim_lib.per_km_blocks(per_km, e, local_day(ctx, e)))
             pay = None
             if e["id"] in paid:
                 p = paid[e["id"]]

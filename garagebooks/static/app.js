@@ -58,6 +58,16 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!confirm(form.dataset.confirm)) ev.preventDefault();
     }));
 
+  // A day of the month chosen with its month (Settings, Claims): only the days that month has every year.
+  document.querySelectorAll("select[data-month-of]").forEach((month) => {
+    const day = month.form.elements[month.dataset.monthOf];
+    month.addEventListener("change", () => {
+      const days = Number(month.selectedOptions[0].dataset.days), chosen = Math.min(Number(day.value), days);
+      day.replaceChildren(...Array.from({ length: days }, (_, i) => new Option(i + 1, i + 1)));
+      day.value = chosen;
+    });
+  });
+
   // Connect OneDrive: go on to Microsoft by navigation, not a form redirect
   // (form-action would block that). The link works without JavaScript too.
   const signIn = document.querySelector("a[data-auto-follow]");
