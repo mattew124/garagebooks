@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:08524f36-e337-87d4-90f2-4d777dab2e60",
+  "serialNumber": "urn:uuid:6dde8a95-c2a1-8ada-a69d-9d9c0d960a81",
   "version": 1,
   "metadata": {
     "component": {
@@ -1365,8 +1365,8 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "decl:tls-compatibility-record",
-      "name": "TLS client: GitHub raw (compatibility record)",
+      "bom-ref": "decl:tls-github",
+      "name": "TLS client: GitHub",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1379,53 +1379,7 @@
           {
             "location": "garagebooks/confirmed.py",
             "line": 18
-          }
-        ]
-      },
-      "properties": [
-        {
-          "name": "cbom:basis",
-          "value": "declared"
-        },
-        {
-          "name": "cbom:min-version",
-          "value": "1.2"
-        },
-        {
-          "name": "cbom:provided-by",
-          "value": "application"
-        },
-        {
-          "name": "cbom:purpose",
-          "value": "Reads which releases were confirmed with a newer TeslaMate."
-        },
-        {
-          "name": "cbom:tls-verify",
-          "value": "true"
-        },
-        {
-          "name": "cbom:transport",
-          "value": "tls"
-        },
-        {
-          "name": "cbom:use",
-          "value": "in-transit"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "decl:tls-github",
-      "name": "TLS client: GitHub releases",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls",
-          "version": "1.3"
-        }
-      },
-      "evidence": {
-        "occurrences": [
+          },
           {
             "location": "garagebooks/updates.py",
             "line": 24
@@ -1447,7 +1401,7 @@
         },
         {
           "name": "cbom:purpose",
-          "value": "Checks for a newer release."
+          "value": "Checks for a newer release, and reads the record of TeslaMate releases the running version is confirmed with."
         },
         {
           "name": "cbom:tls-verify",
@@ -1865,7 +1819,6 @@
         "decl:stored-secret-kdf",
         "decl:stored-secret-key",
         "decl:tls-ato",
-        "decl:tls-compatibility-record",
         "decl:tls-gemini",
         "decl:tls-github",
         "decl:tls-icon-cdn",
@@ -1926,12 +1879,6 @@
     },
     {
       "ref": "decl:tls-ato",
-      "dependsOn": [
-        "decl:python-tls-defaults"
-      ]
-    },
-    {
-      "ref": "decl:tls-compatibility-record",
       "dependsOn": [
         "decl:python-tls-defaults"
       ]
