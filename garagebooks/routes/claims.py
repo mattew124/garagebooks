@@ -5,7 +5,7 @@ import functools
 import json
 import re
 import threading
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -295,7 +295,7 @@ def render_claims(ctx, status=200, notice=None):
     view = list_view(ctx)
     tx = request.args.get("tx") if request.args.get("tx") in ("matched", "unmatched", "per_km", "other") else None
     with ctx.connect() as conn:
-        page = list_context(ctx, conn, view)
+        page = list_context(ctx, conn, view, ledger=True)
         start = date.fromisoformat(view["from"]) if view.get("from") else None
         end = date.fromisoformat(view["to"]) if view.get("to") else None
         transactions = db.transaction_rows(conn, view.get("car"), start, end, tx)
@@ -345,7 +345,29 @@ def do_sync(ctx, since, cars):
         db.rematch(conn, ctx.tz, claim_lib.match_by_figures)
     sync_deductions(ctx, since, cars)
     sync_budgets(ctx, cars)
+    sync_balance(ctx)
     return "synced", None
+
+
+def keep_balance(ctx, reply):
+    """Keep what the provider says can be reimbursed now, for the top of the Claims page."""
+    amount = claim_lib.number(reply.body.get("available_reimbursement"))
+    if amount is not None:
+        with ctx.connect() as conn:
+            db.save_claims_schedule(conn, balance=amount, balance_at=datetime.now(UTC))
+
+
+def sync_balance(ctx):
+    """Read the balance with a sync. Optional, as the deductions are."""
+    try:
+        reply = ctx.connector.balance()
+    except claim_lib.ConnectorError as exc:
+        ctx.log.warning("the balance wasn't read: %s", exc.user_message)
+        return
+    if reply.ok:
+        keep_balance(ctx, reply)
+    else:
+        ctx.log.info("the balance wasn't read: the connector answered %s", reply.status)
 
 
 def clean_deductions(reply, cars):

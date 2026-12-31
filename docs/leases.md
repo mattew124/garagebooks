@@ -309,11 +309,12 @@ larger than 10 MB.
 <!-- screenshot: claims-page - The Claims page: the provider status, the expense list with where each expense stands on claiming, and the provider history lined up with them -->
 
 **Claims** in the header is the ledger. At the top it says whether the provider is signed in (with **Sign in**
-when it isn't) and when its history was last synced. Below is the same expense list as the **All** page, with the
+when it isn't) and when its history was last synced. Below is the expense list of the **All** page, less what was
+never claimed and can't be (its category has no claimable pool, it is a refund or costs nothing, no lease covers its
+date, or charging under a per-kilometre lease), with the
 same filters (category, car, dates, sort) and a **Claims** filter, and an extra **Claim** column saying where each
 expense stands: claimed (with its reference, status, approved amount and paid date, and whether the provider has
-**reimbursed it in full**, part paid it, or is still to pay), ready to claim, or why it can't be claimed (its
-category has no claimable pool, it is a refund, or no lease covers its date). **Provider history** is what the
+**reimbursed it in full**, part paid it, or is still to pay) or ready to claim. **Provider history** is what the
 provider's own transaction list says, with the expense each payment belongs to (through its claim, so part
 payments work), or **No matching expense**. The one exception is a car's per-kilometre charging
 reimbursement, which has no expense. **Sync provider history** fetches the claims and transactions through the

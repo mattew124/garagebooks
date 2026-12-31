@@ -326,8 +326,8 @@ def api_lease_prefill(ctx):
             return jsonify(error=exc.user_message), 502
     try:
         pdf = validation.parse_invoice_pdf(filename, data)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
+    except validation.Invalid as exc:
+        return jsonify(error=exc.user_message), 400
     if pdf is None:
         return jsonify(error="Choose a PDF first."), 400
     found = leaseform.read(invoices.extract_text(pdf))
