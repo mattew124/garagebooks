@@ -124,7 +124,7 @@ def test_open_shows_the_import_page_for_that_invoice_alone_and_importing_it_ends
     tyres = admin.execute("SELECT id FROM garagebooks.category WHERE name = 'Tyres'").fetchone()["id"]
     resp = watched.post("/mail/import/1", headers=ORIGIN, data={
         "count": 1, "include_0": "1", "date_0": "2026-11-05", "category_id_0": tyres, "vendor_0": "Example Wheels Pty Ltd",
-        "amount_0": "200.00", "url_0": row["ref"], "name_0": row["name"], "id_0": "M9 A9"})
+        "amount_0": "200.00", "url_0": row["ref"], "name_0": row["name"], "id_0": "M9 A9", "wheels_0": ["FL", "FR", "RL", "RR"]})
     assert resp.status_code == 303
     assert admin.execute("SELECT count(*) AS n FROM garagebooks.expense WHERE vendor = 'Example Wheels Pty Ltd'"
                          ).fetchone()["n"] == 1
@@ -193,6 +193,8 @@ def test_a_new_pdf_in_a_cars_onedrive_folder_is_told(app_for, admin, monkeypatch
 def wheels_found(watched, ms, admin):
     new_email(ms)
     run_job(watched, admin, "mail")
+    admin.execute("UPDATE garagebooks.found_invoice SET category = 'Service' WHERE id = (SELECT id FROM "
+                  "garagebooks.found_invoice WHERE NOT quiet AND category = 'Tyres')")
     (row,) = found(admin)
     return row
 
@@ -221,7 +223,7 @@ def test_accept_imports_what_the_notice_said_and_ends_the_notice(watched, ms, ad
     resp = accept(watched, row)
     assert resp.status_code == 303 and "msg=imported" in resp.headers["Location"] and "n=1" in resp.headers["Location"]
     (e,) = wheels_expenses(admin)
-    assert (e["vendor"], e["amount"], e["category"], e["car_id"]) == ("Example Wheels Pty Ltd", 200, "Tyres", 1)
+    assert (e["vendor"], e["amount"], e["category"], e["car_id"]) == ("Example Wheels Pty Ltd", 200, "Service", 1)
     assert e["occurred_at"].astimezone().date().isoformat() == "2026-11-05"
     assert admin.execute("SELECT expense_id FROM garagebooks.mail_import WHERE ref = %s", (row["ref"],)
                          ).fetchone()["expense_id"] == e["id"], "the email is known as imported"
@@ -269,6 +271,16 @@ def test_accept_that_cant_be_sure_opens_it_to_check_instead(watched, ms, admin, 
     assert len(wheels_expenses(admin)) == left, "nothing more saved"
     page = watched.get(f"/mail/import/1?found={row['id']}&why={why}").data.decode()
     assert "Not imported" in page
+
+
+def test_accepting_tyres_opens_it_to_say_which_wheels(watched, ms, admin):
+    new_email(ms)
+    run_job(watched, admin, "mail")
+    (row,) = found(admin)
+    resp = accept(watched, row)
+    assert resp.status_code == 303 and resp.headers["Location"].endswith(f"/mail/import/1?found={row['id']}&why=wheels")
+    assert wheels_expenses(admin) == []
+    assert "tick which wheels were done" in watched.get(resp.headers["Location"]).get_data(as_text=True)
 
 
 @pytest.fixture

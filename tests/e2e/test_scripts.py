@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from tests.e2e.conftest import tick_all_wheels
 from tests.e2e import test_layout as layout
 from tests.e2e.test_layout import add_expense, fits_the_screen, phone
 
@@ -56,6 +57,8 @@ def test_further_service_times_can_be_added_to_the_form(page, demo, live_server)
     """"Add another time" gives a numbered row of its own (the other two tyres, fitted later)."""
     page.goto(live_server + "/new")
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
+    page.locator("[data-wheels-field]").get_by_title("Front left").click()
     expect(page.locator("[data-visit]")).to_have_count(1)
     page.click("#add-visit")
     expect(page.locator("[data-visit]")).to_have_count(2)
@@ -89,6 +92,7 @@ def test_amount_calculator(page, demo, live_server, marker):
     amount.fill("1000/8+2")                              # and a sum is settled on save
     page.select_option("select[name=car_id]", label="Demo Model 3")
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.fill("input[name=vendor]", marker)
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"msg=saved"))
@@ -150,6 +154,7 @@ def test_payment_calculator(page, demo, live_server, marker):
     expect(page.locator("input[name=amount]")).to_have_value("137.50")
     page.select_option("select[name=car_id]", label="Demo Model 3")
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.fill("input[name=vendor]", marker)
     page.click("button[type=submit].button")
     page.wait_for_url(re.compile(r"msg=saved"))

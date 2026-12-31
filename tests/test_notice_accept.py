@@ -78,7 +78,7 @@ def test_a_tap_imports_the_invoice_and_the_notice_says_so(taps, watched, ms, adm
     taps.tap(row)
     listen(watched)
     (e,) = wheels_expenses(admin)
-    assert (e["amount"], e["category"], e["car_id"]) == (200, "Tyres", 1)
+    assert (e["amount"], e["category"], e["car_id"]) == (200, "Service", 1)
     assert taps.sent == [{"title": "Imported: Example Wheels Pty Ltd $200.00 (Test car)",
                           "message": "Saved as the notice said.", "actions": f"view, Open, {APP}/{e['id']}", "ref": ref_of(row)}]
     assert taps.asked == [STREAM]

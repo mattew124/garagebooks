@@ -29,7 +29,7 @@
 <noscript><p class="notice bad">This page reads your invoices as it opens, which needs JavaScript.
   <a href="{{ url_for(kind ~ '_import', car_id=car.id, sync=1, **link_args) }}">Load it the slow way instead</a>: the page stays blank until every file has been read.</p></noscript>
 {% endif %}
-<form method="post" action="{{ url_for(kind ~ '_import_confirm', car_id=car.id, **link_args) }}" class="import" id="import-form"
+<form method="post" action="{{ url_for(kind ~ '_import_confirm', car_id=car.id, **link_args) }}" class="import" id="import-form" data-odometer-url="{{ url_for('api_odometer') }}" data-car="{{ car.id }}"
       {% if scanning %}data-scan-url="{{ url_for(kind ~ '_import_scan', car_id=car.id, **link_args) }}" data-row-url="{{ url_for(kind ~ '_import_read', car_id=car.id, **link_args) }}" data-setup-label="Invoice storage page" hidden{% endif %}>
   <input type="hidden" name="count" value="{{ rows|length }}">
   <div class="import-bulk" role="group" aria-label="Tick or untick every row">

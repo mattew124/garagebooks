@@ -164,7 +164,7 @@ def test_the_purchase_invoice_builds_the_car(stocked, admin):
 
 
 def test_without_a_purchase_invoice_the_car_is_made_by_hand_in_a_dialog(stocked, admin):
-    other = {"category_id_0": str(category_id(admin, "Tyres")), "car_fill_0": ""}
+    other = {"category_id_0": str(category_id(admin, "Tyres")), "car_fill_0": "", "wheels_0": ["FL", "FR", "RL", "RR"]}
     page = confirm(stocked, admin, 0, FOLDER, **other)
     assert page.status_code == 400 and 'data-needs-car="1"' in page.data.decode() and 'id="car-dialog"' in page.data.decode()
     assert new_cars(admin) == [] and rows(admin) == []
@@ -178,7 +178,7 @@ def test_without_a_purchase_invoice_the_car_is_made_by_hand_in_a_dialog(stocked,
 
 
 def test_a_bad_dialog_field_is_refused_and_nothing_is_saved(stocked, admin):
-    other = {"category_id_0": str(category_id(admin, "Tyres")), "car_fill_0": ""}
+    other = {"category_id_0": str(category_id(admin, "Tyres")), "car_fill_0": "", "wheels_0": ["FL", "FR", "RL", "RR"]}
     resp = confirm(stocked, admin, 0, FOLDER, new_car_name="Ute", new_car_kind="ICE", new_car_vin="SHORT", **other)
     assert resp.status_code == 400 and b"VIN" in resp.data and new_cars(admin) == [] and rows(admin) == []
 

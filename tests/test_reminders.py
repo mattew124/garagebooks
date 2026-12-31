@@ -535,7 +535,7 @@ def test_saving_an_expense_offers_the_cars_open_reminders_with_the_matching_cate
 def test_an_expense_for_a_car_with_nothing_open_goes_straight_back_to_the_list(app):
     client, url, car_id = app
     data = {"car_id": str(car_id), "category_id": str(category(url, "Tyres")), "date": day(0), "time": "09:00",
-            "amount": "90", "odometer_km": "", "vendor": "", "invoice_url": "", "notes": ""}
+            "amount": "90", "odometer_km": "", "vendor": "", "invoice_url": "", "notes": "", "wheels": ["FL", "FR", "RL", "RR"]}
     saved = client.post("/new", data=data, headers=ORIGIN)
     assert saved.status_code == 303 and "/reminders" not in saved.location.split("?")[0]
 

@@ -36,13 +36,13 @@ reading it works out if you know better. With both a date and a reading, it fall
 
 "Last done" and resolving a reminder with an expense go by when the work was done, not when it was invoiced (the
 date claims and financing go by). On the Add or Edit form of a **Service** or **Tyres** expense (or another per-wheel category; no other kind asks), **Service date** and **Service time** say when
-(a date alone means noon); leave them empty and the invoice's date and time are used. Work done in parts has a row
-for each further time under **Also done on**: four tyres bought, two fitted on the service date (tick those wheels on
+(a date alone means noon); leave them empty and the invoice's date and time are used. Work can't be dated in the future (a registration or insurance can). Tyres, and Brakes on a service, must say which
+wheels were done. While some wheels are still to do, work done in parts has a row
+for each further time under **Also done on**, with its own **Fill from TeslaMate**: four tyres bought, two fitted on the service date (tick those wheels on
 the expense) and the other two on a later day (add that day, tick the wheels, and enter the odometer then if you
 know it; left blank, it is filled from TeslaMate's reading for that time when the car has one). A reminder counts from the latest time, with its odometer reading. The expense's page also lists, for a per-wheel category (Tyres) or item (Brakes), when each wheel was last done and the odometer then, from the expenses and further times together.
 
-The odometer follows the work too: **Fill from TeslaMate** on the form uses the service date and time when they're
-set, and the estimated odometer shown beside an expense with none is for that moment.
+The expense list shows the date the work was done, and each further time, under the invoice date. The odometer follows the work too: setting the service date or time re-reads TeslaMate's odometer on the form (unless you typed one), **Fill from TeslaMate** uses them, and the estimated odometer shown beside an expense with none is for that moment.
 
 Leave **How often** empty and the reminder is a **one-off**: the page then asks for its due date, odometer reading
 or both, and nothing follows it when it is resolved.

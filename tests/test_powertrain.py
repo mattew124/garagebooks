@@ -98,7 +98,8 @@ def test_the_form_marks_each_choice_with_the_cars_it_applies_to(client, admin): 
 def test_service_items_that_dont_apply_are_refused(client, admin):  # noqa: F811
     ids = items(admin)
     service = str(category_id(admin, "Service"))
-    data = {**form(admin, category_id=service), "service_item": [str(ids["Oil filter"]), str(ids["Brakes"])]}
+    data = {**form(admin, category_id=service), "service_item": [str(ids["Oil filter"]), str(ids["Brakes"])],
+            f"service_item_wheels_{ids['Brakes']}": ["FL", "FR", "RL", "RR"]}
     resp = client.post("/new", data=data, headers=ORIGIN)
     assert resp.status_code == 400 and "Oil filter" in resp.data.decode() and rows(admin) == []
     set_kind(admin, "HEV")

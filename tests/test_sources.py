@@ -57,7 +57,7 @@ def test_the_app_starts_and_works_on_a_database_with_no_teslamate(empty_db, monk
     for cat, amount, odo in ((tyres, "800", "150000"), (fuel, "95.50", "150420")):
         saved = client.post("/new", data={"car_id": str(car["id"]), "category_id": str(cat), "date": "2026-10-01",
                                           "time": "09:00", "amount": amount, "odometer_km": odo, "vendor": "",
-                                          "invoice_url": "", "notes": ""}, headers=ORIGIN)
+                                          "invoice_url": "", "notes": "", "wheels": ["FL", "FR", "RL", "RR"]}, headers=ORIGIN)
         assert saved.status_code == 303
     with connect(empty_db) as conn:
         conn.execute("INSERT INTO garagebooks.odometer_reading (car_id, read_at, km) VALUES (%s, '2026-11-01+10', 151000)",
@@ -342,7 +342,7 @@ def test_a_teslamate_that_cannot_be_read_is_unavailable_and_nothing_else_stops(e
     assert 'data-state="unavailable"' in page and "UndefinedColumn" in page
     assert "<strong>unavailable</strong>" in page                                      # the odometer: not 0, not blank
     saved = client.post("/new", data={"car_id": "1", "category_id": str(tyres), "date": "2026-10-01", "time": "09:00",
-                                      "amount": "800", "odometer_km": "", "vendor": "", "invoice_url": "", "notes": ""},
+                                      "amount": "800", "odometer_km": "", "vendor": "", "invoice_url": "", "notes": "", "wheels": ["FL", "FR", "RL", "RR"]},
                         headers=ORIGIN)
     assert saved.status_code == 303
     assert client.get("/api/odometer?car_id=1&date=2026-10-01&time=09:00").get_json() == {"odometer_km": None}

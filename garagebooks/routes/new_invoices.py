@@ -128,7 +128,7 @@ def _import(ctx, found):
     look = lookups(ctx, car_id)
     values, problem = new_expense(ctx, row, 0, car, car_id, store.ref_field, look)
     if problem:
-        return _not_imported("invalid")
+        return _not_imported("wheels" if "which wheels" in problem else "invalid")
     sub = SimpleNamespace(ref_field=store.ref_field, chosen=[(row, values)], attaches=[], attachments={})
     saver = save_import(ctx, kind, store, car, car_id, sub, look)
     if not saver.imported:

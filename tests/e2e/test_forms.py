@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import expect_layout
+from tests.e2e.conftest import expect_layout, tick_all_wheels
 
 VENDOR = "Example Tyre Shop"
 INVOICE = "https://example.com/invoice-browser-test.pdf"
@@ -53,6 +53,7 @@ def fill_tyres(page, amount="246.81", vendor=VENDOR, **more):
     page.goto(page.base + "/new")
     page.select_option("select[name=car_id]", label="Demo Model 3")
     page.select_option("select[name=category_id]", label=CATEGORY)
+    tick_all_wheels(page)
     page.fill("input[name=amount]", amount)
     page.fill("input[name=vendor]", vendor)
     for name, value in more.items():
@@ -155,6 +156,7 @@ def test_add_form_runs_without_the_teslamate_button(invoice_folder, page, demo, 
     expect(page.locator("#fill-odometer")).to_have_count(0)
     # Carried on past the missing button: a chosen PDF is read (the page's own error check fails on a script error).
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.set_input_files("#invoice-file", files=[{"name": "invoice.pdf", "mimeType": "application/pdf",
                                                   "buffer": readable_pdf("Example Tyre Shop INV12345 Total $50.00")}])
     expect(page.locator("#prefill-hint")).not_to_be_empty()
@@ -175,6 +177,7 @@ def test_add_form_has_no_teslamate_button_without_teslamate(page, demo, live_ser
     expect(page.locator("#odometer-hint")).to_be_empty()
     page.select_option("select[name=car_id]", label="Demo Model 3")
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.fill("input[name=amount]", "50")
     page.fill("input[name=vendor]", VENDOR)
     page.click("button[type=submit].button")

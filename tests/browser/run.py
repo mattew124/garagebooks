@@ -70,9 +70,17 @@ def shot(page, name):
     page.screenshot(path=f"{OUT}/{name}.png", full_page=True)
 
 
+def tick_all_wheels(page):
+    """Tyres must say which wheels."""
+    for box in page.locator("input[name=wheels]").all():
+        box.check()
+
+
 def add_expense(page, amount="123.45", category="Tyres"):
     page.goto(UI + "new")
     page.select_option("select[name=category_id]", label=category)
+    if category == "Tyres":
+        tick_all_wheels(page)
     page.fill("input[name=amount]", amount)
     page.fill("input[name=vendor]", MARKER)
     page.fill("input[name=invoice_url]", INVOICE)
@@ -154,6 +162,7 @@ def test_real_upload(page):
         "name": "browser-test.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n"})
     page.wait_for_load_state("networkidle")
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.fill("input[name=amount]", "371.93")
     page.fill("input[name=vendor]", MARKER)
     page.fill("input[name=invoice_url]", "")
@@ -572,6 +581,7 @@ def reminder_checks(page):
     page.select_option("select[name=car_id]", label=MARKER)
     page.wait_for_load_state("networkidle")
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.fill("input[name=date]", (date.today() - timedelta(days=3)).isoformat())     # before the expense below
     page.fill("input[name=amount]", "40")
     page.fill("input[name=vendor]", MARKER)
@@ -770,6 +780,7 @@ def add_claimable_expense(page, today, amount="1200.00"):
     page.goto(UI + "new")
     page.select_option("select[name=car_id]", label=MARKER)
     page.select_option("select[name=category_id]", label="Tyres")
+    tick_all_wheels(page)
     page.fill("input[name=amount]", amount)
     page.fill("input[name=vendor]", MARKER)
     page.click("button[type=submit].button")
@@ -822,6 +833,7 @@ def test_real_onedrive_claim(page):
             "name": "browser-test-claim.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n"})
         page.wait_for_load_state("networkidle")
         page.select_option("select[name=category_id]", label="Tyres")
+        tick_all_wheels(page)
         page.fill("input[name=amount]", "371.94")
         page.fill("input[name=vendor]", MARKER)
         page.fill("input[name=invoice_url]", "")

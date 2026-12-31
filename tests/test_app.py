@@ -26,7 +26,7 @@ def category_id(admin, name):
 def form(admin, **over):
     data = {"car_id": "1", "category_id": str(category_id(admin, "Tyres")), "date": "2026-11-07",
             "time": "14:05", "amount": "1,200.50", "odometer_km": "57000", "vendor": "Tyre Shop",
-            "invoice_url": "https://1drv.ms/b/abc", "notes": ""}
+            "invoice_url": "https://1drv.ms/b/abc", "notes": "", "wheels": ["FL", "FR", "RL", "RR"]}
     data.update(over)
     return data
 

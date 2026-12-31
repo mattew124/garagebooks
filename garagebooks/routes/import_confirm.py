@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from flask import redirect, request, url_for
 from werkzeug.datastructures import MultiDict
 
-from .. import chargelink, db, docinfo, storage, validation
+from .. import chargelink, db, docinfo, storage, validation, workrules
 from ..constants import LEARN_FIELDS
 from .common import offer_args
 from .leases import lease_from_form_fields
@@ -46,7 +46,7 @@ def _form_row(n):
     return import_row(n, include=bool(f("include")), skip=bool(f("skip")), rename=bool(f("rename")),
                       date=f("date"), category_id=f("category_id"),
                       vendor=f("vendor"), location=f("location"), amount=f("amount"), odometer_km=f("odometer_km"),
-                      notes=f("notes"), service_date=f("service_date"), period_start=f("period_start"), period_end=f("period_end"),
+                      notes=f("notes"), service_date=f("service_date"), service_time=f("service_time"), odo_auto=f("odo_auto"), period_start=f("period_start"), period_end=f("period_end"),
                       services=services, gst_amount=f("gst_amount"),
                       wheels=request.form.getlist(f"wheels_{n}"),
                       item_wheels=wheels_from(request.form.getlist, f"service_item_{n}", services),
@@ -77,12 +77,16 @@ def new_expense(ctx, row, n, car, car_id, ref_field, look):
     values, row_errors = validation.parse_expense_form({
         "car_id": car_id, "category_id": row["category_id"], "date": row["date"], "time": "12:00",
         "amount": row["amount"], "odometer_km": row["odometer_km"], "vendor": row["vendor"],
-        "location": row["location"], "notes": row["notes"], "service_date": row["service_date"] if work else "", "period_start": row["period_start"] if dated else "",
+        "location": row["location"], "notes": row["notes"], "service_date": row["service_date"] if work else "",
+        "service_time": row["service_time"] if work and row["service_date"] else "", "period_start": row["period_start"] if dated else "",
         "period_end": row["period_end"] if dated else "",
         "gst_amount": row["gst_amount"], "card_payment_ref": row["card_payment_ref"],
         "bpay_biller_code": row["bpay_biller_code"], "bpay_ref": row["bpay_ref"],
         ref_field: row["url"]}, ctx.tz, look.car_ids, look.cat_ids, ref_category_ids(look.cat_rows))
     values["wheels"] = category_wheels(look.cats_by_id, values.get("category_id"), row["wheels"])
+    ticked = [i for i in look.db_items if str(i["id"]) in row["services"]]
+    values["visits"] = []
+    workrules.apply(look.cats_by_id.get(values.get("category_id")), ticked, row["item_wheels"], values, row_errors, ctx.tz)
     if not row["url"]:
         row_errors[ref_field] = "Missing link to the PDF."
     if not row_errors:

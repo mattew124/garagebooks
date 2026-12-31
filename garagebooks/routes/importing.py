@@ -33,6 +33,7 @@ NOT_ACCEPTED = {
     "duplicate": "Not imported: it looks like an expense already saved. Check it below.",
     "not_invoice": "Not imported: it doesn't look like an invoice. Check it below.",
     "invalid": "Not imported: what was read isn't a whole expense. Correct it below, then import it.",
+    "wheels": "Not imported: tick which wheels were done below, then import it.",
 }
 
 
@@ -171,7 +172,7 @@ def import_row(n, **fields):
             "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
             "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
-            "car_body_type": "", "car_make": "", "car_model": "", "service_date": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None, "setup_fee": None,
+            "car_body_type": "", "car_make": "", "car_model": "", "service_date": "", "service_time": "", "odo_auto": "", "period_start": "", "period_end": "", "guess": {}, "new_name": "", "rename": False, "odo_note": "", "duplicates": [], "identical": None, "lease": None, "setup_fee": None,
             "candidates": [], **fields}
 
 
@@ -423,7 +424,7 @@ def read_file(ctx, store, car, imp, n, f):
                                           datetime.combine(done_on, dtime(12), ZoneInfo(ctx.tz)), manual=False)
         if reading is not None:
             row["odometer_km"] = f"{reading.km:.1f}".rstrip("0").rstrip(".")
-            row["odo_note"] = "from TeslaMate"
+            row["odo_note"], row["odo_auto"] = "from TeslaMate", "1"      # re-read if the service date changes
     if guess["date"]:
         offer_saved_expenses(ctx, car, row, guess)
     if guess["date"] and guess["category"] and store.kind != "mail":    # an email's PDF is copied, not renamed

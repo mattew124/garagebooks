@@ -61,7 +61,8 @@ def test_the_categories_page_lists_the_items_and_edits_them(client, admin):  # n
 def service_form(admin, *names, **over):
     ids = items(admin)
     return {**form(admin, category_id=str(category_id(admin, "Service")), **over),
-            "service_item": [str(ids[n]) for n in names]}
+            "service_item": [str(ids[n]) for n in names],
+            f"service_item_wheels_{ids['Brakes']}": ["FL", "FR", "RL", "RR"]}
 
 
 def linked(admin, expense_id):
@@ -161,7 +162,8 @@ def test_confirming_an_import_row_saves_its_items(stocked, admin):
     path = "/Cars/Test car/service.pdf"
     data = {"count": "1", "include_0": "on", "id_0": path, "url_0": path, "name_0": "service.pdf",
             "date_0": "2026-10-24", "category_id_0": str(category_id(admin, "Service")), "amount_0": "300.00",
-            "vendor_0": "Example Garage", "service_item_0": [str(ids["Oil filter"]), str(ids["Brakes"])]}
+            "vendor_0": "Example Garage", "service_item_0": [str(ids["Oil filter"]), str(ids["Brakes"])],
+            f"service_item_0_wheels_{ids['Brakes']}": ["FL", "FR", "RL", "RR"]}
     assert stocked.post("/local/import/1", data=data, headers=ORIGIN).status_code == 303
     assert linked(admin, rows(admin)[0]["id"]) == ["Brakes", "Oil filter"]
 

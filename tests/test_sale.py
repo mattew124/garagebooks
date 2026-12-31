@@ -102,7 +102,7 @@ def test_a_sold_car_is_shown_as_sold_and_goes_last_in_the_add_form(empty_db, mon
     with connect(empty_db) as conn:
         cat = category(conn, "Tyres")
     late = client.post("/new", data={"car_id": str(car_id), "category_id": str(cat), "date": "2025-04-01", "time": "09:00",
-                                     "amount": "50", "odometer_km": "", "vendor": "", "invoice_url": "", "notes": ""},
+                                     "amount": "50", "odometer_km": "", "vendor": "", "invoice_url": "", "notes": "", "wheels": ["FL", "FR", "RL", "RR"]},
                        headers=ORIGIN)
     assert late.status_code == 303                     # a late bill is still accepted
 

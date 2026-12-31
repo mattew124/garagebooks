@@ -102,3 +102,10 @@ def expect_layout(page):
     expect(page.locator("main")).to_be_visible()
     expect(page.locator("footer")).to_contain_text("Documentation")
     expect(page).to_have_title(re.compile(r"· GarageBooks$"))
+
+
+def tick_all_wheels(page):
+    """Tick the four wheels when the Add form asks for them (Tyres): which wheels is compulsory."""
+    for box in page.locator("#expense-form [data-wheels-field] input").all():
+        if box.is_visible():
+            box.check()
