@@ -64,6 +64,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 | `confirmed.py` | Reads `compatibility.json`: whether this release was confirmed with a newer TeslaMate after it shipped. |
 | `constants.py` | Fixed texts and settings the pages share. |
 | `validation.py` | Turns a submitted form into clean values, or errors for each field. |
+| `workrules.py` | The rules for work on the car: which wheels, no future dates, further times. |
 | `logs.py` | Logging set-up (`LOG_LEVEL`). |
 | `secretbox.py` | Encrypts the sign-ins and keys the app saves. |
 | `updates.py` | Which version is running, and whether there is a newer release. |
@@ -471,6 +472,7 @@ Mostly run through `make`.
 | `test_vendor_names.py` | Several names for one business. |
 | `test_vex.py` | VEX statements. |
 | `test_wheels.py` | Which wheels a cost was for. |
+| `test_work_rules.py` | Compulsory wheels, no future work, further times and the list's done dates. |
 | `test_workflows.py` | GitHub workflows act on the right branch. |
 | `test_worktrees.py` | Each git worktree gets its own stack. |
 | `test_yearly_savings.py` | Yearly lease savings. |

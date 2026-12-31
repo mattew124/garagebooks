@@ -26,6 +26,7 @@ WHY = {
     "duplicate": "it looks like an expense already saved.",
     "not_invoice": "it doesn't look like an invoice.",
     "invalid": "what was read isn't a whole expense.",
+    "wheels": "tick which wheels were done.",
     "gone": "it has already been imported or skipped, or is no longer in the folder.",
     "storage": "its storage couldn't be read.",
     "failed": "something went wrong: the app's log says what.",

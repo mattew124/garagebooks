@@ -87,7 +87,7 @@ def confirm(client, admin, **over):
     path = "/Cars/Test car/policy.pdf"
     data = {"count": "1", "include_0": "on", "id_0": path, "url_0": path, "name_0": "policy.pdf",
             "date_0": "2026-10-24", "category_id_0": str(category_id(admin, "Insurance")), "amount_0": "20.00",
-            "vendor_0": "Example Insurer Limited", "notes_0": "Change of address",
+            "vendor_0": "Example Insurer Limited", "wheels_0": ["FL", "FR", "RL", "RR"], "notes_0": "Change of address",
             "period_start_0": "2026-10-24", "period_end_0": "2027-10-24"}
     data.update(over)
     return client.post("/local/import/1", data=data, headers=ORIGIN)

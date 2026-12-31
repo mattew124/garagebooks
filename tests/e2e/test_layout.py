@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import expect
 
 from garagebooks import settings_nav
-from tests.e2e.conftest import expect_layout
+from tests.e2e.conftest import expect_layout, tick_all_wheels
 
 PIXEL_7 = {"viewport": {"width": 412, "height": 839}, "device_scale_factor": 2.625, "is_mobile": True, "has_touch": True}
 IPHONE_13 = {"viewport": {"width": 390, "height": 664}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
@@ -33,6 +33,7 @@ def add_expense(page, base, vendor, amount="123.45", category="Tyres"):
     page.goto(base + "/new")
     page.select_option("select[name=car_id]", label="Demo Model 3")
     page.select_option("select[name=category_id]", label=category)
+    tick_all_wheels(page)
     page.fill("input[name=amount]", amount)
     page.fill("input[name=vendor]", vendor)
     page.fill("input[name=invoice_url]", INVOICE)

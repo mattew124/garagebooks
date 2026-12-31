@@ -476,7 +476,7 @@ TYRES, SCAN, INSURER = ("/Cars/Test car/261024 - Tyres.pdf", "/Cars/Test car/sca
 def post_rows(admin, **over):
     data = {"count": "3",
             "include_0": "on", "id_0": TYRES, "url_0": TYRES, "name_0": "261024 - Tyres.pdf",
-            "date_0": "2026-10-24", "category_id_0": str(category_id(admin, "Tyres")), "amount_0": "1,234.50",
+            "date_0": "2026-10-24", "category_id_0": str(category_id(admin, "Tyres")), "amount_0": "1,234.50", "wheels_0": ["FL", "FR", "RL", "RR"],
             "vendor_0": "Example Tyres", "odometer_km_0": "45120",
             "include_1": "on", "id_1": INSURER, "url_1": INSURER, "name_1": "250105 - Insurer cert.pdf",
             "folder_1": "Insurance", "date_1": "2025-01-05", "category_id_1": str(category_id(admin, "Insurance")),

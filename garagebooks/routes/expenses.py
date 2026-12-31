@@ -10,7 +10,7 @@ from flask import (g, redirect, render_template, request,
                    url_for)
 from psycopg import errors as pg_errors
 
-from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation, vendors
+from .. import chargelink, claims as claim_lib, db, docinfo, lease, reminders, sources, storage, tesla, validation, workrules, vendors
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import claim_offer, claim_summary, local_day, offer_args, or_404, today_here
@@ -98,18 +98,6 @@ def powertrain_errors(car_kind, category_id, raw_items, categories, items, store
     return errors
 
 
-def work_fields_for(category, ticked_items, values, errors):
-    """Drop what the category doesn't ask for (the form hides it, so whatever it holds was typed for another one):
-    the service date and further times unless it is work on the car, their wheels unless there is a wheel to say."""
-    if category is None or not db.takes_work_date(category):
-        values.update(service_at=None, visits=[])
-        errors.pop("service_date", None)
-        errors.pop("visits", None)
-    elif not (category["per_wheel"] or any(i["per_wheel"] for i in ticked_items)):
-        for visit in values["visits"]:
-            visit["wheels"] = None
-
-
 def parse(ctx, form, check_duplicates=False, stored=None):
     """-> (values, errors). With check_duplicates, a likely duplicate is reported as
     errors["_duplicates"] (before anything is uploaded) unless the owner has said to save anyway.
@@ -126,7 +114,8 @@ def parse(ctx, form, check_duplicates=False, stored=None):
     if visit_error:
         errors["visits"] = visit_error
     ticked = set(form.getlist("service_item"))
-    work_fields_for(cats.get(values.get("category_id")), [i for i in items if str(i["id"]) in ticked], values, errors)
+    workrules.apply(cats.get(values.get("category_id")), [i for i in items if str(i["id"]) in ticked],
+                    wheels_from(form.getlist, "service_item", ticked), values, errors, ctx.tz)
     try:
         values["fuel_type_id"] = validation.parse_fuel_type(form.get("fuel_type"), fuel_ids)
     except ValueError as exc:

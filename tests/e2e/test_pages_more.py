@@ -12,7 +12,7 @@ from datetime import date, timedelta
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import OWNER, USER_HEADER, Problems
+from tests.e2e.conftest import OWNER, USER_HEADER, Problems, tick_all_wheels
 from tests.e2e.test_forms import invoice_folder  # noqa: F401  (a fixture: turns on the invoice folder before the app starts)
 
 NAME = "Example Wagon"
@@ -170,6 +170,7 @@ def test_cars_page(phone, live_server, admin):
         expect(page.locator("select[name=category_id] option", has_text="Charging")).to_be_disabled()   # a petrol car doesn't plug in
         expect(page.locator("select[name=category_id] option", has_text="Fuel")).to_be_enabled()
         page.select_option("select[name=category_id]", label="Tyres")
+        tick_all_wheels(page)
         page.fill("input[name=amount]", "50")
         page.fill("input[name=vendor]", NAME)
         page.fill("input[name=odometer_km]", "12,345")
@@ -496,6 +497,7 @@ def add_expense(page, base, category, amount, **more):
     page.fill("input[name=vendor]", NAME)
     for name, value in more.items():
         page.fill(f"input[name={name}]", value)
+    tick_all_wheels(page)
 
 
 def test_fbt_report(phone, live_server, admin):

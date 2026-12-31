@@ -651,11 +651,6 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 .service-when { border: 0; padding: 0; margin: .25rem 0; }
 .visit-row { margin-top: .4rem; }
 .visit-row .wheels { display: inline-flex; align-items: center; gap: .2rem; }
-/* A further time asks which wheels only when there is a wheel to say: tyres, or a per-wheel service item ticked. */
-#expense-form:not(:has(select[name=category_id] option[data-wheels="1"]:checked,
-                       #service-fields:not([hidden]) .service-item.per-wheel > label > input:checked)) .visit-row .wheels { display: none; }
-
-
 /* Claim settings, automatic sync: "every [14] days" on one line */
 #schedule .row label:not(.check) { display: flex; align-items: center; gap: .4rem; }
 #schedule input[type="number"] { width: 5rem; }
@@ -665,3 +660,11 @@ form:has(select[name=notify_format] option[value=json]:checked) .ntfy-only { dis
 #station-map { height: 22rem; width: 100%; max-width: 40rem; }
 .declaration-fields select { min-width: 12rem; }
 .declaration-fields input { min-width: 8rem; }
+
+/* When the work was done (and each further time), under an expense's invoice date in the list. */
+.done-note { display: block; color: var(--muted); white-space: nowrap; }
+
+/* A ticked per-wheel item takes a line of its own, boxed with its wheels, so they read as that item's. */
+.service-item.per-wheel:has(> label > input:checked) { display: flex; width: fit-content; margin: .2rem 0;
+  border: 1px solid var(--muted); border-radius: .4rem; padding: .2rem .5rem; }
+.wheels-for { color: var(--muted); }

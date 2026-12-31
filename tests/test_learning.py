@@ -20,7 +20,7 @@ def garage_scan(monkeypatch):
 def confirm(client, admin, guess=None, **over):
     data = {"count": "1", "include_0": "on", "id_0": "P2", "url_0": "https://od.example/P2",
             "name_0": "scan.pdf", "date_0": "2024-02-09", "category_id_0": cat(admin, "Tyres"),
-            "amount_0": "77.50", "vendor_0": "Example Garage Pty Ltd", "odometer_km_0": "45120"}
+            "amount_0": "77.50", "vendor_0": "Example Garage Pty Ltd", "odometer_km_0": "45120", "wheels_0": ["FL", "FR", "RL", "RR"]}
     data.update({f"guess_{k}_0": v for k, v in (guess or {}).items()})
     data.update(over)
     return client.post("/onedrive/import/1", data=data, headers=ORIGIN)

@@ -89,7 +89,7 @@ def post_rows(admin, **over):
             "vendor_0": "Insurer", "odometer_km_0": "",
             "include_1": "on", "url_1": "https://od.example/P1", "name_1": "261024 - Tyres.pdf",
             "date_1": "2026-10-24", "category_id_1": cat(admin, "Tyres"), "amount_1": "1,234.50",
-            "vendor_1": "Example Tyres", "odometer_km_1": "45120",
+            "vendor_1": "Example Tyres", "odometer_km_1": "45120", "wheels_1": ["FL", "FR", "RL", "RR"],
             "url_2": "https://od.example/P2", "name_2": "scan.pdf"}  # not ticked
     data.update(over)
     return data
@@ -273,7 +273,7 @@ def test_rename_is_offered_even_when_nothing_could_be_guessed(client):
 def test_rename_uses_the_values_the_owner_typed(client, ms, admin, dashed):
     data = {"count": "1", "include_0": "on", "rename_0": "on", "id_0": "P2", "url_0": "https://od.example/P2",
             "name_0": "scan.pdf", "date_0": "2026-11-09", "category_id_0": cat(admin, "Tyres"),
-            "amount_0": "1.00", "vendor_0": "Typed Vendor"}
+            "amount_0": "1.00", "vendor_0": "Typed Vendor", "wheels_0": ["FL", "FR", "RL", "RR"]}
     client.post("/onedrive/import/1", data=data, headers=ORIGIN)
     ((_, body),) = renames(ms)
     assert body["name"] == "261109 - Tyres - Typed Vendor.pdf"

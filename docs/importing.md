@@ -146,7 +146,7 @@ to the provider).
 An expense in the **Service** category records what the service covered: tick the items (fuel filter, oil filter,
 engine oil, tyre rotation, windscreen washer fluid, windscreen wipers, brakes, brake fluid, timing belt, air filter,
 coolant, cabin air filter) on its import row, or on the Add and Edit form. On an import row, the items whose names
-appear in the PDF (whole words, any case) are ticked for you, but only those that suit the car: a car that doesn't have an engine gets the *Cabin air filter* where the PDF says just "air filter", for you to change if it was another kind. A row with items ticked and no category read is given Service. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date (shown for Service and Tyres rows) when it isn't the invoice date, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
+appear in the PDF (whole words, any case) are ticked for you, but only those that suit the car: a car that doesn't have an engine gets the *Cabin air filter* where the PDF says just "air filter", for you to change if it was another kind. A row with items ticked and no category read is given Service. An invoice that says when the work was done ("Date of service", "Service date", "Date completed", "Work completed on") fills the row's **Done on** date (shown for Service and Tyres rows, with a time beside it) when it isn't the invoice date. Setting the date or time re-reads TeslaMate's odometer for that moment, unless you typed the reading or it was read from the document, and the odometer from TeslaMate is then for that day. The items only show while the category is Service, and are
 dropped if you change the category. The Service category is in the maintenance lease budget pool to begin with.
 
 The list is yours: **Categories → Service items** adds, renames and deletes items (a small **×** on its row deletes one; deleting one takes it off the
@@ -156,7 +156,7 @@ page changes.
 
 **Which wheels.** For an item done wheel by wheel (brakes), four small ticks (**FL FR RL RR**: front left and right,
 rear left and right) appear under it once it is ticked. An expense in **Tyres** has the same four under its category.
-They are optional, and the expense list reads them back as "Brakes (rear)" or "front left, rear right". Which items ask
+They must be ticked (an import row without them says so and isn't saved), and the expense list reads them back as "Brakes (rear)" or "front left, rear right". Which items ask
 is the **Per wheel** tick on the Categories page; Brakes starts with it, and so does a new item whose name says brakes,
 a wheel bearing, stud or repair, or a shock or strut (not brake fluid, alignment or rotation). From aCar, *Brakes, Rear*
 or *Front* ticks that pair, and *Tire A* to *D* together tick all four; aCar doesn't say which wheel a single letter is.

@@ -149,6 +149,27 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     importForm.addEventListener("change", relabel);
     relabel();
+    // Setting when the work was done re-reads TeslaMate's odometer for it, unless the figure was typed or read from
+    // the document.
+    importForm.addEventListener("input", (e) => {
+      const m = /^odometer_km_(\d+)$/.exec(e.target.name || "");
+      if (m && importForm.elements["odo_auto_" + m[1]]) importForm.elements["odo_auto_" + m[1]].value = "";
+    });
+    importForm.addEventListener("change", async (e) => {
+      const m = /^service_(?:date|time)_(\d+)$/.exec(e.target.name || "");
+      if (!m) return;
+      const field = (name) => importForm.elements[`${name}_${m[1]}`];
+      const odometer = field("odometer_km");
+      const car = importForm.dataset.car;
+      const date = field("service_date").value || field("date").value;
+      if (car === "0" || !date || (odometer.value && field("odo_auto").value !== "1")) return;
+      const q = new URLSearchParams({ car_id: car, date, time: field("service_time").value || "12:00" });
+      const data = await (await fetch(importForm.dataset.odometerUrl + "?" + q)).json();
+      if (data.odometer_km != null) {
+        odometer.value = data.odometer_km;
+        field("odo_auto").value = "1";
+      }
+    });
     // A category that has a period (insurance, registration) shows its start and end dates.
     importForm.addEventListener("change", (e) => {
       if (!/^category_id_\d+$/.test(e.target.name || "")) return;
@@ -209,6 +230,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (item.per_wheel) {      // the same four ticks the server draws
           const wheels = document.createElement("span");
           wheels.className = "wheels";
+          const caption = document.createElement("small");
+          caption.className = "wheels-for";
+          caption.textContent = `${item.name} done on:`;
+          wheels.append(caption);
           [["FL", "Front left"], ["FR", "Front right"], ["RL", "Rear left"], ["RR", "Rear right"]].forEach(([code, name]) => {
             const tick = document.createElement("label");
             tick.className = "wheel";
@@ -1012,8 +1037,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fillButton) fillButton.hidden = !tracked();
     if (estimateButton) estimateButton.hidden = tracked();
   };
-  form.elements.car_id.addEventListener("change", showFill);
+  const showVisitFill = () => form.querySelectorAll("[data-visit-fill]").forEach((b) => { b.hidden = !tracked(); });
+  form.elements.car_id.addEventListener("change", () => { showFill(); showVisitFill(); });
   showFill();
+  showVisitFill();
 
   async function fill(manual, estimate = false) {
     if (tracked() === estimate) return;
@@ -1055,8 +1082,70 @@ document.addEventListener("DOMContentLoaded", () => {
       const holder = document.getElementById("visit-rows");
       holder.insertAdjacentHTML("beforeend", document.getElementById("visit-template").innerHTML.replaceAll("__N__", count.value));
       count.value = String(Number(count.value) + 1);
+      showVisitFill();
+      wheelRules();
     });
   }
+
+  // A further time's own "Fill from TeslaMate": the reading for its date and time.
+  form.addEventListener("click", async (e) => {
+    const button = e.target.closest("[data-visit-fill]");
+    if (!button) return;
+    const row = button.closest("[data-visit]");
+    const said = row.querySelector("[data-visit-hint]");
+    const date = row.querySelector("[name^=visit_date_]").value;
+    if (!form.elements.car_id.value || !date) { said.textContent = "Pick the date first."; return; }
+    const time = row.querySelector("[name^=visit_time_]").value || "12:00";
+    const q = new URLSearchParams({ car_id: form.elements.car_id.value, date, time });
+    try {
+      const data = await (await fetch(form.dataset.odometerUrl + "?" + q)).json();
+      if (data.odometer_km == null) { said.textContent = "TeslaMate has no position at or before that time."; return; }
+      row.querySelector("[name^=visit_odometer_]").value = data.odometer_km;
+      said.textContent = "Filled from TeslaMate.";
+    } catch (error) {
+      said.textContent = "Lookup failed.";
+    }
+  });
+
+  // The odometer follows when the work was done, unless the person typed it.
+  let odometerTyped = false;
+  odo.addEventListener("input", () => { odometerTyped = true; });
+  ["service_date", "service_time"].forEach((name) => {
+    if (form.elements[name]) form.elements[name].addEventListener("change", () => { if (!odometerTyped) fill(false); });
+  });
+
+  // Which wheels is compulsory for tyres and brakes; further times are offered only while some wheels are left.
+  function wheelRules() {
+    const further = document.getElementById("further-times");
+    if (!further) return;
+    const groups = [];
+    const category = form.elements.category_id.selectedOptions[0];
+    const tyres = form.querySelector("[data-wheels-field]");
+    form.querySelectorAll("input[type=checkbox][name*=wheels]").forEach((box) => box.setCustomValidity(""));
+    if (tyres && category && category.dataset.wheels === "1") {
+      groups.push({ what: category.textContent.trim(), boxes: tyres.querySelectorAll("input") });
+    }
+    if (!document.getElementById("service-fields").hidden) {
+      form.querySelectorAll("#service-fields .service-item.per-wheel").forEach((item) => {
+        const box = item.querySelector(":scope > label > input");
+        if (box.checked) groups.push({ what: box.parentElement.textContent.trim(), boxes: item.querySelectorAll(".wheels input") });
+      });
+    }
+    const require = (boxes) => {
+      if (![...boxes].some((b) => b.checked)) boxes[0].setCustomValidity("Tick which wheels were done.");
+    };
+    groups.forEach((g) => require(g.boxes));
+    const left = groups.filter((g) => { const n = [...g.boxes].filter((b) => b.checked).length; return n > 0 && n < 4; });
+    further.hidden = !left.length;
+    const caption = left.map((g) => g.what).join(" and ") + " done";
+    further.querySelectorAll("[data-visit]").forEach((row) => {
+      row.querySelector("[data-visit-subject]").textContent = caption;
+      const used = [...row.querySelectorAll("[name^=visit_date_], [name^=visit_odometer_]")].some((i) => i.value);
+      if (left.length && used) require(row.querySelectorAll("[name^=visit_wheels_]"));
+    });
+  }
+  form.addEventListener("change", wheelRules);
+  wheelRules();
 
   // Choosing the invoice PDF fills in what can be read from it, but never a field the person
   // has already typed in or changed.

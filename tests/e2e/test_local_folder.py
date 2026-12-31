@@ -8,6 +8,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from tests.e2e.conftest import tick_all_wheels
 from tests.e2e.test_forms import invoice_folder, readable_pdf  # noqa: F401 - the fixture is used by name
 from tests.e2e.test_layout import phone_font  # noqa: F401 - a fixture, used by name
 
@@ -118,6 +119,7 @@ def test_local_folder(invoice_folder, page, demo, live_server, phone_font):  # n
         page.wait_for_load_state("networkidle")
         page.select_option("select[name=car_id]", label="Demo Model 3")
         page.select_option("select[name=category_id]", label="Tyres")
+        tick_all_wheels(page)
         page.fill("input[name=amount]", "418.27")
         page.fill("input[name=vendor]", VENDOR)
         page.fill("input[name=invoice_url]", "")

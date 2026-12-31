@@ -58,7 +58,7 @@ An invoice whose category doesn't suit the car (charging in a petrol car's folde
 *Invoice in the wrong car's folder?*, with Open only, since it may belong to another car.
 
 Accept never imports anything it can't be sure of. If the invoice looks like an expense already saved, doesn't look
-like an invoice, or has been imported or skipped since, it opens the invoice to check instead, saying why, and saves
+like an invoice, needs you to tick which wheels were done (tyres), or has been imported or skipped since, it opens the invoice to check instead, saying why, and saves
 nothing. Pressing it twice imports once. Its link holds a secret that only the notice has, so a link from anywhere
 else can't import anything, and opening it shows a page that sends itself: a link preview imports nothing. In ntfy
 these are two buttons; other services get both addresses as the last lines of the message. Both need the app's

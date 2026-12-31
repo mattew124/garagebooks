@@ -334,7 +334,7 @@ def confirm(client, admin, files, **over):
     data = {"count": str(len(files))}
     for n, (f, values) in enumerate(files):
         data.update({f"id_{n}": f["id"], f"url_{n}": f["url"], f"name_{n}": f["name"], f"folder_{n}": f["folder"],
-                     f"include_{n}": "on", **{f"{k}_{n}": v for k, v in values.items()}})
+                     f"include_{n}": "on", f"wheels_{n}": ["FL", "FR", "RL", "RR"], **{f"{k}_{n}": v for k, v in values.items()}})
     data.update(over)
     return client.post("/mail/import/1", headers=ORIGIN, data=data)
 

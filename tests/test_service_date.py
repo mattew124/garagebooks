@@ -44,7 +44,7 @@ def test_a_service_time_that_cant_be_read_is_refused(client, admin, bad):  # noq
 
 
 def test_the_edit_page_shows_the_saved_service_time_and_visits(client, admin):  # noqa: F811
-    client.post("/new", data=form(admin, service_date="2026-11-20", service_time="09:30", visit_count="1",
+    client.post("/new", data=form(admin, wheels=["FL", "FR"], service_date="2026-11-20", service_time="09:30", visit_count="1",
                                   visit_date_0="2026-12-05", visit_wheels_0=["RL", "RR"], visit_odometer_0="58,100"),
                 headers=ORIGIN)
     page = client.get(f"/{rows(admin)[0]['id']}/edit").data.decode()
@@ -53,17 +53,18 @@ def test_the_edit_page_shows_the_saved_service_time_and_visits(client, admin):  
 
 
 def test_further_visits_are_saved_replaced_and_blank_rows_dropped(client, admin):  # noqa: F811
-    client.post("/new", data=form(admin, visit_count="3", visit_date_0="2026-12-05", visit_wheels_0=["RL", "RR"],
+    client.post("/new", data=form(admin, wheels=["FL", "FR"], visit_count="3", visit_date_0="2026-12-05", visit_wheels_0=["RL", "RR"],
                                   visit_odometer_0="58100", visit_date_2="", visit_wheels_2=[]), headers=ORIGIN)
     got = visits(admin)
     assert [(v["service_at"], v["wheels"], v["odometer_km"]) for v in got] == [(at((2026, 12, 5)), ["RL", "RR"], 58100)]
     eid = rows(admin)[0]["id"]
-    assert client.post(f"/{eid}/edit", data=form(admin, visit_count="1", visit_date_0="2027-01-10"), headers=ORIGIN).status_code == 303
-    assert [v["service_at"] for v in visits(admin)] == [at((2027, 1, 10))]
+    assert client.post(f"/{eid}/edit", data=form(admin, wheels=["FL", "FR"], visit_count="1", visit_date_0="2026-12-20",
+                                                    visit_wheels_0=["RL", "RR"]), headers=ORIGIN).status_code == 303
+    assert [v["service_at"] for v in visits(admin)] == [at((2026, 12, 20))]
 
 
 def test_a_further_visit_with_no_date_is_refused(client, admin):  # noqa: F811
-    resp = client.post("/new", data=form(admin, visit_count="1", visit_wheels_0=["RL"]), headers=ORIGIN)
+    resp = client.post("/new", data=form(admin, wheels=["FL", "FR"], visit_count="1", visit_wheels_0=["RL"]), headers=ORIGIN)
     assert resp.status_code == 400 and "date of each further visit" in resp.data.decode() and rows(admin) == []
 
 
@@ -156,7 +157,7 @@ def test_a_visit_without_an_odometer_gets_the_teslamate_reading_for_its_time(cli
         asked.append((car_id, when, manual))
         return sources.Reading(58123.4, "teslamate")
     monkeypatch.setattr(sources, "odometer_at", reading)
-    client.post("/new", data=form(admin, visit_count="2", visit_date_0="2026-12-05", visit_date_1="2026-12-06",
+    client.post("/new", data=form(admin, wheels=["FL", "FR"], visit_count="2", visit_date_0="2026-12-05", visit_wheels_0=["RL", "RR"], visit_date_1="2026-12-06", visit_wheels_1=["RL", "RR"],
                                   visit_odometer_1="58200"), headers=ORIGIN)
     assert [(v["service_at"].astimezone(TZ).date(), v["odometer_km"]) for v in visits(admin)] == [
         (date(2026, 12, 5), Decimal("58123.4")), (date(2026, 12, 6), 58200)]               # typed readings are kept
@@ -166,7 +167,7 @@ def test_a_visit_without_an_odometer_gets_the_teslamate_reading_for_its_time(cli
 def test_a_visit_stays_blank_when_there_is_no_reading(client, admin, monkeypatch):  # noqa: F811
     from garagebooks import sources
     monkeypatch.setattr(sources, "odometer_at", lambda *a, **k: None)
-    client.post("/new", data=form(admin, visit_count="1", visit_date_0="2026-12-05"), headers=ORIGIN)
+    client.post("/new", data=form(admin, wheels=["FL", "FR"], visit_count="1", visit_date_0="2026-12-05", visit_wheels_0=["RL", "RR"]), headers=ORIGIN)
     assert [v["odometer_km"] for v in visits(admin)] == [None]
 
 
@@ -188,6 +189,10 @@ def test_the_invoice_can_say_when_the_work_was_done(line, expected):
 @pytest.mark.parametrize(("category", "kept"), [("Service", True), ("Tyres", True), ("Insurance", False), ("Registration", False)])
 def test_only_work_on_the_car_keeps_a_service_date_and_further_times(client, admin, category, kept):  # noqa: F811
     cat = admin.execute("SELECT id FROM garagebooks.category WHERE name = %s", (category,)).fetchone()["id"]
-    data = form(admin, category_id=str(cat), service_date="2026-11-20", visit_count="1", visit_date_0="2026-12-05")
+    data = form(admin, wheels=["FL", "FR"], category_id=str(cat), service_date="2026-11-20", visit_count="1", visit_date_0="2026-12-05",
+                visit_wheels_0=["RL", "RR"])
+    if category == "Service":       # only a per-wheel item part done leaves wheels for a further time
+        brakes = str(admin.execute("SELECT id FROM garagebooks.service_item WHERE name = 'Brakes'").fetchone()["id"])
+        data.update({"service_item": [brakes], f"service_item_wheels_{brakes}": ["FL", "FR"]})
     assert client.post("/new", data=data, headers=ORIGIN).status_code == 303
     assert (rows(admin)[0]["service_at"] is not None) is kept and len(visits(admin)) == int(kept)

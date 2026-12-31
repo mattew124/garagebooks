@@ -77,7 +77,7 @@ def stored(admin):
 def test_any_expense_can_have_a_location_found_for_it(client, admin, ute, osm):
     asked, _ = osm
     tyres = category_id(admin, "Tyres")
-    assert post(admin, client, category_id=str(tyres), litres="", location="Exampleton, QLD").status_code == 303
+    assert post(admin, client, category_id=str(tyres), litres="", location="Exampleton, QLD", wheels=["FL", "FR", "RL", "RR"]).status_code == 303
     assert stored(admin) == {"place": "Exampleton, QLD", "latitude": Decimal("-26.567000"), "longitude": Decimal("152.950000")}
     assert len(asked) == 1
     eid = admin.execute("SELECT id FROM garagebooks.expense").fetchone()["id"]
