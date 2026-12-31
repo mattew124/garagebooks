@@ -35,6 +35,7 @@ class FakeGraph(FakeMicrosoft):
         self.sent, self.files, self.scopes = [], {}, []
         self.send_answer = 202            # a status, or an exception to raise
         self.upload_fails = 0             # how many uploads fail after the file arrives
+        self.login = "owner@example.com"  # who signs in
 
     def __call__(self, method, url, data=None, headers=None, raw=False):
         path = unquote(urlparse(url).path)
@@ -51,7 +52,7 @@ class FakeGraph(FakeMicrosoft):
                 self.sent.append(json.loads(data)["message"])
             return self.send_answer, {}
         if path.endswith("/v1.0/me"):
-            return 200, {"displayName": "Sending Owner"}
+            return 200, {"displayName": "Sending Owner", "userPrincipalName": self.login}
         if method == "PUT" and path.endswith(":/content"):
             name = path.split(":/")[1].removesuffix(":")
             self.files.setdefault(name, []).append(data)

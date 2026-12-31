@@ -92,6 +92,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 | `claims_session.py` | Keeps the connector's provider session in the database, encrypted. |
 | `code_email.py` | Deletes the claims provider's used sign-in code email. |
 | `declarations.py` | Fills, signs, files and emails odometer declarations. |
+| `declfolder.py` | A car's declarations folder: the latest form in it, and keeping forms out of the importer. |
 | `reminders.py` | Reminders due by date, odometer reading, or both. |
 | `recurrence.py` | The date and odometer arithmetic of repeating reminders. |
 | `mapupdates.py` | Checks the maker's portal for new infotainment maps (Škoda). |
@@ -372,6 +373,7 @@ Mostly run through `make`.
 | `test_dashboard.py` | Writing the dashboards. |
 | `test_debug_keep.py` | Keeping documents at debug level. |
 | `test_declarations.py` | Odometer declarations. |
+| `test_declarations_rounds.py` | When declarations are due, the claim method per FBT year, several cars, folders and permissions. |
 | `test_dev_local_notes.py` | The local notes copy made by `dev.sh`. |
 | `test_dev_setup.py` | `make setup`. |
 | `test_dev_stack.py` | The developer stack stays away from live data. |
