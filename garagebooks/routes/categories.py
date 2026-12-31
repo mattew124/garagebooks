@@ -1,6 +1,6 @@
 """The Categories page: add a category, and save every category and service item on the page together."""
 
-
+import psycopg
 from flask import (redirect, render_template, request,
                    url_for)
 
@@ -133,6 +133,21 @@ def _clashing_names(service, names, errors):
             errors.setdefault(f"s{later}", f"“{name}” already exists.")
 
 
+def _write_changes(ctx, category_changes, renames, applies_changes, wheel_changes):
+    """Save the changes together. False, with nothing saved, if a service item's new name is one another request
+    saved after it was checked: the unique index on the name is what decides, not the check."""
+    try:
+        with ctx.connect() as conn:
+            for cid, changed in category_changes.items():
+                db.update_category(conn, cid, **changed)
+            db.rename_service_items(conn, renames)
+            db.set_service_items_applies(conn, applies_changes)
+            db.set_service_items_per_wheel(conn, wheel_changes)
+    except psycopg.errors.UniqueViolation:
+        return False
+    return True
+
+
 @routes.post("/categories/save")
 def categories_save(ctx):
     """Every category and service item on the page, saved together: each changed row, or nothing if any row
@@ -152,12 +167,13 @@ def categories_save(ctx):
     renames = {i: n for i, n in names.items() if n != current[i] and f"s{i}" not in errors}
     if errors:
         return render_categories_page(ctx, row_errors=errors, overlay=overlay, status=400)
-    with ctx.connect() as conn:
-        for cid, changed in category_changes.items():
-            db.update_category(conn, cid, **changed)
-        db.rename_service_items(conn, renames)
-        db.set_service_items_applies(conn, applies_changes)
-        db.set_service_items_per_wheel(conn, wheel_changes)
+    if not _write_changes(ctx, category_changes, renames, applies_changes, wheel_changes):
+        # Another request took a name between the check above and the write: the unique index refused it.
+        with ctx.connect() as conn:
+            _clashing_names({i["id"]: i["name"] for i in db.service_items(conn)}, names, errors)
+        for iid in renames:
+            errors.setdefault(f"s{iid}", "That name was just taken: try another.")
+        return render_categories_page(ctx, row_errors=errors, overlay=overlay, status=400)
     ctx.log.info("categories saved: %d categories, %d service items changed", len(category_changes),
                  len(set(renames) | set(applies_changes) | set(wheel_changes)))
     return redirect(url_for("categories", msg="categories_saved"), 303)
