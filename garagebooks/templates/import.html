@@ -43,7 +43,7 @@
     <thead><tr><th>Import</th><th>Skip</th><th>{{ 'Email' if kind == 'mail' else 'File' }}</th><th>Date</th><th>Category</th><th>Vendor</th>
       <th class="num">Amount</th><th class="num">Odometer (km)</th><th>Notes</th></tr></thead>
     <tbody>
-    {% for r in rows %}{% set n = r.n %}{% include "_import_row.html" %}{% endfor %}
+    {% for r in rows if not r.hidden %}{% set n = r.n %}{% include "_import_row.html" %}{% endfor %}
     </tbody>
   </table>
   </div>

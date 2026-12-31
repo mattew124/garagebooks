@@ -11,7 +11,7 @@ from ..constants import MESSAGES, STORES
 from .registry import Routes
 from .common import name_example, or_404
 from .declarations import render_settings
-from .stores import SIGN_INS, store_for
+from .stores import SIGN_INS, access_token, store_for
 
 routes = Routes()
 
@@ -71,6 +71,7 @@ def render_storage(ctx, errors=None, status=200, notice=None):
         "available": ready["local"], "root": str(ctx.local.root) if ctx.local else None,
         "local_shown": ctx.local_shown if ctx.local else None,
         "mail_folders": mail_folders, "mail_connected": bool(account and account["mail_refresh_token"]),
+        "allow_send": (declarations.settings(ctx)["send_from"] or "mailbox") == "mailbox",
     }
     return render_template("storage.html", **page), status
 
@@ -99,7 +100,7 @@ def onedrive_credentials(ctx):
                                  signin_lost_at=None, signin_checked_at=None, mail_refresh_token=None,
                                  mail_account=None, mail_signin_lost_at=None, mail_signin_checked_at=None, mail_scope=None,
                                  send_refresh_token=None, send_account=None, send_signin_lost_at=None,
-                                 send_signin_checked_at=None, **fields)
+                                 send_signin_checked_at=None, mail_login=None, send_login=None, **fields)
     return redirect(url_for("storage_page", msg="credentials"), 303)
 
 
@@ -110,43 +111,78 @@ def onedrive_connect(ctx):
 
 @routes.post("/mail/connect")
 def mail_connect(ctx):
-    return start_sign_in(ctx, "mail")
+    """Connect the mailbox. `upgrade`: the connected one again, only to add a permission (sending). The Invoice storage
+    page says with `allow_send` whether to ask for sending too."""
+    if request.form.get("upgrade"):
+        return start_sign_in(ctx, "mail", same=True, send=True)
+    send = bool(request.form.get("allow_send")) if request.form.get("allow_send_asked") else None
+    return start_sign_in(ctx, "mail", send=send)
 
 
-def start_sign_in(ctx, purpose):
+def _known_login(ctx, purpose, account):
+    """The address of the account a sign-in is for, asked of Microsoft where it isn't kept yet, or None."""
+    column = f"{purpose}_login"
+    if account[column]:
+        return account[column]
+    try:
+        login = ctx.mailbox.login(access_token(ctx, **{purpose: True}))
+    except onedrive.OneDriveError as exc:
+        ctx.log.warning("the connected account couldn't be asked who it is: %s", type(exc).__name__)
+        return None
+    if login:
+        with ctx.connect() as conn:
+            db.save_onedrive_account(conn, **{column: login})
+    return login
+
+
+def start_sign_in(ctx, purpose, same=False, send=None):
     """Send the browser to Microsoft to sign in, for OneDrive ("drive"), the mailbox ("mail") or sending mail
     ("send"). All use
     the one app registration and come back to the one callback address; the pending sign-in remembers
-    which it was for."""
+    which it was for. `same`: the account already connected, and no other. `send`: whether the mailbox asks to send too
+    (None: as the settings say)."""
     need_drive(ctx)
     with ctx.connect() as conn:
         account = db.onedrive_account(conn)
     if not account or not account["client_id"]:
         return redirect(url_for("storage_page"), 303)
+    login = None
+    if same:
+        login = _known_login(ctx, purpose, account)
+        if not login:
+            notice = ("Microsoft couldn't say which account is connected, so nothing was changed. Disconnect it and "
+                      "connect it again.")
+            if purpose == "send":
+                return render_settings(ctx, status=400, notice=notice)
+            return render_storage(ctx, status=400, notice=notice)
+    if send is None and purpose == "mail":
+        send = declarations.mailbox_sends(declarations.settings(ctx)) or declarations.may_send(account)
+    flags = ("same," if same else "") + ("send" if send else "nosend")
     state, verifier, challenge = onedrive.new_pkce()
     with ctx.connect() as conn:
         db.save_onedrive_account(
-            conn, auth_state=ctx.drive.encrypt(f"{state} {verifier} {purpose}"),
+            conn, auth_state=ctx.drive.encrypt(f"{state} {verifier} {purpose} {flags}"),
             auth_expires_at=datetime.now(timezone.utc) + timedelta(minutes=SIGN_IN_MINUTES))
-    scopes = sign_in_scopes(ctx, purpose)
+    scopes = sign_in_scopes(ctx, purpose, send)
     # Not a redirect: Chrome applies form-action to a form POST's redirect.
     # A link (followed by app.js) is a plain navigation, as n8n does it.
     resp = make_response(render_template(
         "connecting.html",
-        sign_in_url=ctx.drive.authorize_url(account["client_id"], callback_url(), state, challenge, scopes)))
+        sign_in_url=ctx.drive.authorize_url(account["client_id"], callback_url(), state, challenge, scopes,
+                                            login_hint=login)))
     # Ties the sign-in to this browser: the callback must come back to the one that started it.
     resp.set_cookie(STATE_COOKIE, state, max_age=SIGN_IN_MINUTES * 60, httponly=True,
                     samesite="Lax", secure=request.is_secure, path=request.script_root or "/")
     return resp
 
 
-def sign_in_scopes(ctx, purpose):
-    """What a sign-in asks for. The mailbox asks to send too only where declarations are set to send from it."""
+def sign_in_scopes(ctx, purpose, send):
+    """What a sign-in asks for. `send`: the mailbox asks to send too."""
     if purpose != "mail":
         return SIGN_INS[purpose][1]
     with ctx.connect() as conn:
         write = code_email.wanted(ctx, conn)
-    return onedrive.mail_scopes(write=write, send=declarations.mailbox_sends(declarations.settings(ctx)))
+    return onedrive.mail_scopes(write=write, send=send)
 
 
 @routes.get("/microsoft/callback")
@@ -170,7 +206,8 @@ def microsoft_callback(ctx):
         db.save_onedrive_account(conn, auth_state=None, auth_expires_at=None)
     purpose = (pending[2:] or ["drive"])[0]     # a sign-in started before the mailbox existed has no third part
     purpose = purpose if purpose in SIGN_INS else "drive"
-    p, scopes = SIGN_INS[purpose][0], sign_in_scopes(ctx, purpose)
+    flags = (pending[3:] or [""])[0].split(",")
+    p, scopes = SIGN_INS[purpose][0], sign_in_scopes(ctx, purpose, "send" in flags)
     what = {"drive": "OneDrive", "mail": "the mailbox", "send": "the sending account"}[purpose]
 
     def refused(notice):
@@ -193,6 +230,13 @@ def microsoft_callback(ctx):
             or "your Microsoft account")
     fields = {f"{p}refresh_token": ctx.drive.encrypt(tokens["refresh_token"]), f"{p}account": name,
               f"{p}signin_lost_at": None, f"{p}signin_checked_at": None}
+    if purpose != "drive":
+        login = ctx.mailbox.login(tokens["access_token"])
+        if "same" in flags and (login or "").lower() != (account[f"{p}login"] or "").lower():
+            ctx.log.warning("%s: a different account signed in, so nothing was changed", what)
+            return refused(f"You signed in as a different account ({login or 'unknown'}), not {account[f'{p}login']}, so "
+                           "nothing was changed.")
+        fields[f"{p}login"] = login
     if purpose != "send":      # the listings are kept by when the sign-in was made
         fields[f"{p}signed_in_at"] = datetime.now(timezone.utc)
     if purpose == "mail":
@@ -227,7 +271,7 @@ def mail_disconnect(ctx):
     need_drive(ctx)
     with ctx.connect() as conn:
         db.save_onedrive_account(conn, mail_refresh_token=None, mail_account=None, mail_signin_lost_at=None,
-                                 mail_signin_checked_at=None, mail_scope=None)
+                                 mail_signin_checked_at=None, mail_scope=None, mail_login=None)
         drivestore.MailFolderStore.wipe(conn)
     ctx.log.info("mailbox disconnected")
     return redirect(url_for("storage_page", msg="mail_disconnected"), 303)

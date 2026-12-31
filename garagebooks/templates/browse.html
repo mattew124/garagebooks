@@ -15,15 +15,15 @@
 <p class="here"><code>{{ here.path }}</code></p>
 <ul class="plain folder-list">
   {% if not is_root %}
-  <li><a href="{{ url_for(pick.browse, folder=here.parent_id or 'root') if pick else url_for(kind ~ '_browse', car_id=car.id, folder=here.parent_id or 'root') }}">⬑ Up</a></li>
+  <li><a href="{{ url_for(pick.browse, folder=here.parent_id or 'root', **pick.args) if pick else url_for(kind ~ '_browse', car_id=car.id, folder=here.parent_id or 'root') }}">⬑ Up</a></li>
   {% endif %}
   {% for f in children %}
-  <li><a href="{{ url_for(pick.browse, folder=f.id) if pick else url_for(kind ~ '_browse', car_id=car.id, folder=f.id) }}">📁 {{ f.name }}</a></li>
+  <li><a href="{{ url_for(pick.browse, folder=f.id, **pick.args) if pick else url_for(kind ~ '_browse', car_id=car.id, folder=f.id) }}">📁 {{ f.name }}</a></li>
   {% else %}
   <li><small>No folders in here.</small></li>
   {% endfor %}
 </ul>
-<form method="post" action="{{ url_for(pick.choose) if pick else url_for(kind ~ '_choose_folder', car_id=car.id) }}" class="row">
+<form method="post" action="{{ url_for(pick.choose, **pick.args) if pick else url_for(kind ~ '_choose_folder', car_id=car.id) }}" class="row">
   <input type="hidden" name="folder_id" value="{{ '' if is_root else here.id }}">
   {% if kind == 'mail' and is_root %}<small>Open the folder the car's invoice emails arrive in.</small>
   {% else %}<button type="submit" class="button">{{ 'Import' if not pick and car.id == 0 else 'Use' }} {{ here.path }}</button>{% endif %}

@@ -12,6 +12,7 @@
 <p>{% if row.email_on %}Emailed to <strong>{{ row.recipient or 'nobody: no address is set' }}</strong>.{% else %}Email is off: it is not emailed.{% endif %}
   {% if row.folder_path %}A copy goes to <code>{{ row.folder_path }}</code>.{% endif %}</p>
 <form method="post" action="{{ url_for('declarations_send') }}" class="row">
+  <input type="hidden" name="car" value="{{ car_id }}">
   <input type="hidden" name="confirm" value="{{ token }}">
   <button type="submit" class="button">{{ 'Send' if row.email_on else 'File it' }}</button>
   <a href="{{ url_for('claims_page', _anchor='declarations') }}">Cancel</a>

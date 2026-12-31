@@ -9,7 +9,7 @@ so the import page doesn't download it again)."""
 
 import secrets
 
-from . import db, docinfo, invoices, leaseform, onedrive, storage
+from . import db, declfolder, docinfo, invoices, leaseform, onedrive, storage
 from .routes.importing import from_email, read_document
 
 READ_PER_PASS = 10          # files read in one run; the rest are read the next
@@ -55,7 +55,7 @@ def propose(ctx, conn, store, f):
     except storage.StorageError as exc:
         ctx.log.warning("new invoice %s not read: %s", docinfo.quote(f["name"]), exc)
         return {}, False
-    if email is None and leaseform.document_kind(text):
+    if f["web_url"] in db.declaration_refs(conn) or (email is None and leaseform.document_kind(text)):
         return {}, True
     guess = invoices.propose(f["folder"], f["name"], text, [c["name"] for c in db.categories(conn)],
                              db.learned(conn, invoices.LEARN_AFTER), db.get_settings(conn)["multi_amount"])
@@ -97,7 +97,7 @@ def look_in_onedrive(ctx, conn, store):
         if folder["backend"] != "onedrive" or budget <= 0:
             continue
         try:
-            items = store.pdfs(folder["folder_id"])
+            items = declfolder.not_declarations(conn, "onedrive", folder, store.pdfs(folder["folder_id"]))
         except onedrive.SignInExpired:
             raise
         except storage.StorageError as exc:

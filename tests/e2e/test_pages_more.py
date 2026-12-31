@@ -585,7 +585,11 @@ def test_cost_after_tax(phone, live_server, admin):
         expect(page.locator("#ev-rates")).to_contain_text("FBT 2026–27")        # the ATO's rates are listed, as data
         expect(page.locator("#ev-rates input")).to_have_count(0)                # and not edited here
         add_car(page, live_server).get_by_role("link", name="Lease").click()
-        add_report_lease(page, today, [lambda: page.locator("#f-charging_reimbursed").check()])   # the car is battery electric
+        add_report_lease(page, today)
+        page.get_by_role("link", name="Costs, taxable value and contributions by FBT year").click()
+        page.select_option("#charging select[name=method]", label="Cents per km")   # the car is battery electric
+        page.click("button:has-text('Save claim method')")
+        expect(page.locator("#charging-method")).to_have_text("cents per km")
         page.goto(live_server + "/new")
         page.select_option("select[name=car_id]", label=NAME)
         expect(page.locator("#paid-from-field")).to_have_count(0)              # every expense in a lease is packaged: no choice

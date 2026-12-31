@@ -8,4 +8,4 @@ Pillow==13.0.0
 pillow-heif==1.9.0
 img2pdf==0.6.3
 pikepdf==10.19.0
-pyHanko==0.38.2
+pyHanko==0.38.3

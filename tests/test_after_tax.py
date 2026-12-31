@@ -78,12 +78,10 @@ def test_the_charging_reimbursement_and_the_tax_saved_on_it():
 
 
 def test_the_days_the_reimbursement_covers_are_the_held_days_up_to_today():
-    row = {"start_date": date(2025, 10, 1), "end_date": date(2028, 9, 30), "charging_reimbursed": True}
-    off = {**row, "charging_reimbursed": False}
+    row = {"start_date": date(2025, 10, 1), "end_date": date(2028, 9, 30)}
     assert lease.reimbursed_spans([row], 2025, date(2026, 1, 10)) == [(date(2025, 10, 1), date(2026, 1, 10))]
     assert lease.reimbursed_spans([row], 2025, date(2026, 6, 1)) == [(date(2025, 10, 1), date(2026, 3, 31))]
     assert lease.reimbursed_spans([row], 2025, date(2025, 9, 1)) == []           # not yet held
-    assert lease.reimbursed_spans([off], 2025, date(2026, 6, 1)) == []           # not reimbursed
     assert lease.reimbursed_spans([row], 2024, date(2026, 6, 1)) == []           # not held in that year
 
 
@@ -426,27 +424,27 @@ def test_a_category_can_be_marked_as_only_partly_gst_and_the_cost_follows(app):
     assert "$680.00" in text(client.get("/"))
 
 
-# ---- the lease form ----------------------------------------------------------------------------------------
+# ---- the claim method, per car and FBT year -------------------------------------------------------------------
 
-def test_charging_reimbursement_is_offered_for_an_electric_car_only(app):
+def per_km(client, car_id, year=2022, method="per_km"):
+    """Chosen for one FBT year: the later years with no choice of their own follow it."""
+    assert client.post(f"/cars/{car_id}/fbt/charging", data={"year": year, "method": method},
+                       headers=ORIGIN).status_code == 303
+
+
+def test_the_claim_method_is_offered_on_the_fbt_page_of_electric_and_hybrid_cars_only(app):
     client, url, car_id = app
-    page = client.get(f"/cars/{car_id}/lease/new").data.decode()
-    assert 'name="charging_reimbursed"' in page and "cents-per-km" in page
-    add_lease(client, car_id, charging_reimbursed="on")
-    with connect(url) as conn:
-        assert conn.execute("SELECT charging_reimbursed FROM garagebooks.lease").fetchone()["charging_reimbursed"] is True
-        row = conn.execute("SELECT id FROM garagebooks.lease").fetchone()
-    assert re.search(r'name="charging_reimbursed"[^>]*checked', client.get(f"/cars/{car_id}/lease/{row['id']}/edit").data.decode())
+    add_lease(client, car_id)
+    assert 'name="charging_reimbursed"' not in client.get(f"/cars/{car_id}/lease/new").data.decode()
+    page = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
+    assert 'id="charging-method"' in page and "cents per km" in page.lower()
     client.post("/cars", data={"name": "Ute", "kind": "ICE"}, headers=ORIGIN)
-    client.post("/cars", data={"name": "Hybrid", "kind": "PHEV"}, headers=ORIGIN)
     with connect(url) as conn:
         ute = conn.execute("SELECT id FROM garagebooks.car WHERE name = 'Ute'").fetchone()["id"]
-        hybrid = conn.execute("SELECT id FROM garagebooks.car WHERE name = 'Hybrid'").fetchone()["id"]
-    for other in (ute, hybrid):
-        assert 'name="charging_reimbursed"' not in client.get(f"/cars/{other}/lease/new").data.decode()
-        add_lease(client, other, charging_reimbursed="on")                     # a hand-made request is ignored
-    with connect(url) as conn:
-        assert [r["charging_reimbursed"] for r in conn.execute("SELECT charging_reimbursed FROM garagebooks.lease WHERE car_id IN (%s, %s)", (ute, hybrid))] == [False, False]
+    add_lease(client, ute)
+    assert 'id="charging-method"' not in client.get(f"/cars/{ute}/fbt?year=2025").data.decode()
+    assert client.post(f"/cars/{ute}/fbt/charging", data={"year": 2025, "method": "per_km"},
+                       headers=ORIGIN).status_code == 400                      # a hand-made request is refused
 
 
 # ---- the FBT year report -------------------------------------------------------------------------------------
@@ -483,7 +481,8 @@ def test_the_report_shows_invoice_and_effective_cost_per_line_and_the_total(app)
 
 def test_the_report_adds_the_home_charging_reimbursement_and_the_tax_saved(app):
     client, url, car_id = app
-    add_lease(client, car_id, charging_reimbursed="on")
+    add_lease(client, car_id)
+    per_km(client, car_id)
     set_rate(client)
     fill_year(url, car_id)
     readings(url, car_id)
@@ -495,7 +494,8 @@ def test_the_report_adds_the_home_charging_reimbursement_and_the_tax_saved(app):
 
 def test_an_unknown_odometer_makes_the_reimbursement_unknown_not_zero(app):
     client, url, car_id = app
-    add_lease(client, car_id, charging_reimbursed="on")
+    add_lease(client, car_id)
+    per_km(client, car_id)
     set_rate(client)
     fill_year(url, car_id)
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
@@ -507,7 +507,8 @@ def test_an_unknown_odometer_makes_the_reimbursement_unknown_not_zero(app):
 
 def test_the_rate_of_an_earlier_year_is_used_and_named_when_the_year_has_none(app):
     client, url, car_id = app
-    add_lease(client, car_id, charging_reimbursed="on")
+    add_lease(client, car_id)
+    per_km(client, car_id)
     set_rate(client)
     readings(url, car_id)
     with connect(url) as conn:
@@ -522,7 +523,8 @@ def test_the_rate_of_an_earlier_year_is_used_and_named_when_the_year_has_none(ap
 
 def test_without_a_rate_the_report_says_so_and_shows_no_after_tax_figure(app):
     client, url, car_id = app
-    add_lease(client, car_id, charging_reimbursed="on")
+    add_lease(client, car_id)
+    per_km(client, car_id)
     fill_year(url, car_id)
     readings(url, car_id)
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
@@ -551,7 +553,8 @@ def test_a_car_that_is_not_reimbursed_has_no_reimbursement_box(app):
 
 def test_teslamates_charging_is_counted_as_paid_personally_and_its_odometer_is_used(empty_db, monkeypatch):
     client, car_id = tessie(empty_db, monkeypatch)
-    add_lease(client, car_id, start_date="2026-01-02", end_date="2028-12-31", charging_reimbursed="on")
+    add_lease(client, car_id, start_date="2026-01-02", end_date="2028-12-31")
+    per_km(client, car_id)
     set_rate(client)
     body = client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()
     box = section(body)
@@ -562,7 +565,8 @@ def test_teslamates_charging_is_counted_as_paid_personally_and_its_odometer_is_u
 
 def test_when_teslamate_is_held_back_its_charging_and_odometer_are_unavailable(empty_db, monkeypatch):
     client, car_id = tessie(empty_db, monkeypatch)
-    add_lease(client, car_id, start_date="2026-01-02", end_date="2028-12-31", charging_reimbursed="on")
+    add_lease(client, car_id, start_date="2026-01-02", end_date="2028-12-31")
+    per_km(client, car_id)
     set_rate(client)
     with connect(empty_db) as conn:
         conn.execute("ALTER TABLE public.positions RENAME COLUMN odometer TO odo")
@@ -578,7 +582,8 @@ def test_with_no_teslamate_at_all_the_after_tax_part_still_draws(empty_db, monke
     client.post("/cars", data={"name": "Own", "kind": "BEV"}, headers=ORIGIN)
     with connect(empty_db) as conn:
         car_id = conn.execute("SELECT id FROM garagebooks.car").fetchone()["id"]
-    add_lease(client, car_id, charging_reimbursed="on")
+    add_lease(client, car_id)
+    per_km(client, car_id)
     set_rate(client)
     fill_year(empty_db, car_id)
     assert "$1,560.00" in text_of(section(client.get(f"/cars/{car_id}/fbt?year=2025").data.decode()))

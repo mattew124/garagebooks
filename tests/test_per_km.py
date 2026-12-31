@@ -1,4 +1,4 @@
-"""Claiming by the kilometre (a lease with home charging reimbursed, on an electric car): charging expenses can't be
+"""Claiming by the kilometre (a car claiming by the kilometre for that FBT year): charging expenses can't be
 claimed and are paid personally, the reimbursement is what the fuel or charging pool spends, and the tax saved on it
 reaches the dashboard's figures. All figures invented."""
 
@@ -32,7 +32,8 @@ def rates_put_back(admin):
 
 def reimbursed(admin, start="2025-10-01", end="2028-09-30", ticked=True):
     add_lease(admin, start, end)
-    admin.execute("UPDATE garagebooks.lease SET charging_reimbursed = %s", (ticked,))
+    if ticked:          # from the first FBT year on: the later ones follow it
+        admin.execute("INSERT INTO garagebooks.car_charging_method (car_id, fbt_year, method) VALUES (1, 2022, 'per_km')")
 
 
 def charging(admin, amount="100.00", at="2025-11-10 01:00+00"):
@@ -55,8 +56,9 @@ def test_only_charging_is_blocked_by_claiming_by_the_kilometre(pool, per_km, blo
 
 @pytest.mark.parametrize(("ticked", "kind", "at", "can"), [
     pytest.param(True, "BEV", "2025-11-10 01:00+00", False, id="claimed-by-the-km"),
-    pytest.param(False, "BEV", "2025-11-10 01:00+00", True, id="not-ticked"),
-    pytest.param(True, "PHEV", "2025-11-10 01:00+00", True, id="not-electric"),
+    pytest.param(False, "BEV", "2025-11-10 01:00+00", True, id="actual-cost"),
+    pytest.param(True, "PHEV", "2025-11-10 01:00+00", False, id="plug-in-hybrid"),
+    pytest.param(True, "ICE", "2025-11-10 01:00+00", True, id="not-electric"),
     pytest.param(True, "BEV", "2028-09-30 01:00+00", False, id="last-day"),
 ])
 def test_where_a_charging_expense_can_be_claimed(client, admin, fake, ticked, kind, at, can):
@@ -195,10 +197,36 @@ def test_the_claims_page_sets_what_was_declared_against_what_was_paid(client, ad
 
 
 @pytest.mark.parametrize(("ticked", "saved"), [(True, True), (False, False)])
-def test_declarations_can_only_be_turned_on_for_a_lease_claimed_by_the_kilometre(client, admin, ticked, saved):
+def test_declarations_can_only_be_turned_on_for_a_car_claiming_by_the_kilometre(client, admin, ticked, saved):
     today = date.today()
     reimbursed(admin, f"{today.year - 1}-01-01", f"{today.year + 1}-12-31", ticked)
     resp = client.post("/settings/claims/declaration", headers=ORIGIN, data={
-        "enabled": "1", "car_id": "1", "recipient": "claims@example.com"})
+        "enabled": "1", "cars_posted": "1", "cars": "1", "recipient": "claims@example.com"})
     assert (resp.status_code == 303) == saved
-    assert saved or "cents-per-km" in said(resp)
+    assert saved or "claims by the kilometre today" in said(resp)
+
+
+# ---- a plug-in hybrid: only charging is paid personally, and only the electric kilometres are paid for --------------
+
+@pytest.mark.parametrize(("per_100km", "litres", "km"), [
+    pytest.param(2.0, 20, D("1000.0"), id="known"),
+    pytest.param(None, 20, None, id="no-consumption-figure"),
+    pytest.param(2.0, None, None, id="no-fill-up"),
+])
+def test_a_plug_in_hybrids_electric_kilometres(client, admin, per_100km, litres, km):
+    reimbursed(admin)
+    set_rate(client)
+    admin.execute("UPDATE garagebooks.car SET kind = 'PHEV', hybrid_l_per_100km = %s WHERE id = 1", (per_100km,))
+    readings(admin, ("2025-09-30", 10000), ("2026-03-31", 12000))          # 2,000 km in FBT 2025
+    if litres:
+        fill = expense(admin, category="Fuel", at="2025-11-10 01:00+00")
+        admin.execute("UPDATE garagebooks.expense SET litres = %s WHERE id = %s", (litres, fill))
+        assert f"/{fill}/claim" in said(client.get("/"))                   # petrol is still claimed
+    mine = charging(admin)
+    assert f"/{mine}/claim" not in said(client.get("/"))
+    segments = admin.execute("SELECT km, amount FROM garagebooks.home_charging_segments(%s) WHERE fbt_year = 2025", (TZ,)).fetchall()
+    found = None if any(r["km"] is None for r in segments) else sum(r["km"] for r in segments)
+    assert found == km
+    box = text_of(re.search(r'id="fbt-reimbursement".*?</div>', said(client.get("/cars/1/fbt?year=2025")), re.S).group(0))
+    assert ("$42.00" in box) == (km is not None)
+    assert ("not known" in box.lower()) == (km is None)

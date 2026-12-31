@@ -16,6 +16,8 @@
   </form>
   {% else %}
   <form method="post" action="{{ url_for('mail_connect') }}">
+    <input type="hidden" name="allow_send_asked" value="1">
+    <label class="check"><input type="checkbox" name="allow_send" value="1"{% if allow_send %} checked{% endif %}> Also allow sending from this mailbox (odometer declarations)</label>
     <button type="submit" class="button">{{ brand("outlook") }} Connect mailbox</button>
   </form>
   <small>Opens Microsoft's sign-in page, then comes back here, with the Microsoft account's app registration. It returns to

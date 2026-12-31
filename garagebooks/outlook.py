@@ -105,6 +105,14 @@ class Mailbox:
             return None
         return me.get("displayName") or me.get("mail") or me.get("userPrincipalName")
 
+    def login(self, access_token):
+        """The signed-in account's address (what a sign-in's login_hint takes), or None."""
+        try:
+            me = self._get(access_token, f"{GRAPH}/me?$select=mail,userPrincipalName", prefer=None)
+        except OneDriveError:
+            return None
+        return me.get("userPrincipalName") or me.get("mail")
+
     # ---- folders --------------------------------------------------------------
 
     def _root(self, access_token):

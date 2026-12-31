@@ -4,7 +4,7 @@ from datetime import datetime, time as dtime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from flask import abort, render_template, request
+from flask import abort, redirect, render_template, request, url_for
 
 from .. import db, lease, sources, tax
 from .registry import Routes
@@ -19,13 +19,14 @@ def register(app, ctx):
 
 
 def home_charging(ctx, conn, car, leases, year, today):
-    """The home charging reimbursement of an FBT year, for an electric car on a lease that has it ticked:
-    None when there is nothing to work out, else {"km", "rate", "result"}. The distance is the odometer at the
-    end of the days the car was held in the year (or now, if earlier) less the odometer at their start,
-    from sources.odometer_at() only: km is None when either reading isn't known, and then there is no result.
+    """The home charging reimbursement of an FBT year claimed by the kilometre, for an electric or plug-in hybrid car on
+    a lease: None when there is nothing to work out, else {"km", "rate", "result", "reason", "total_km"}. The distance is
+    the odometer at the end of the days the car was held in the year (or now, if earlier) less the odometer at their
+    start, from sources.odometer_at() only. A plug-in hybrid is paid for its electric kilometres only
+    (lease.electric_km). km is None, with the reason, when something needed isn't known, and then there is no result.
     `rate` is (the FBT year whose cents per km it is, cents per km), or None before the first year with one.
     The tax saved is at the marginal rate of each income year the days fall in, weighted by days."""
-    if car["kind"] != "BEV":
+    if car["kind"] not in ("BEV", "PHEV") or db.charging_method(conn, car["id"], year) != "per_km":
         return None
     spans = lease.reimbursed_spans([row for row, _ in leases], year, today)
     if not spans:
@@ -40,10 +41,16 @@ def home_charging(ctx, conn, car, leases, year, today):
             km = None
             break
         km += (Decimal(str(at_end.km)) - Decimal(str(at_start.km))).quantize(Decimal("0.1"))
+    total, reason = km, "" if km is not None else "the distance driven isn't known"
+    if car["kind"] == "PHEV":
+        bought = [db.petrol_litres(conn, car["id"], first, last, ctx.tz) for first, last in spans]
+        km, reason = lease.electric_km(km, sum(b[0] for b in bought), sum(b[1] for b in bought),
+                                       any(b[2] for b in bought), car["hybrid_l_per_100km"])
     ev = lease.ev_rate(db.ev_charging_rates(conn), year)
     positions = db.tax_positions(conn, "employee", {tax.income_year(d) for span in spans for d in span})
     rate = lease.rate_over_days(spans, lambda y: positions[y] and positions[y]["marginal_rate"])
-    return {"km": km, "rate": ev, "result": lease.charging_reimbursement(km, ev and ev[1], rate)}
+    return {"km": km, "total_km": total, "reason": reason, "rate": ev,
+            "result": lease.charging_reimbursement(km, ev and ev[1], rate)}
 
 
 def per_km_pool(ctx, conn, car, leases, year, today):
@@ -67,7 +74,7 @@ def per_km_pool(ctx, conn, car, leases, year, today):
             inside = sources.Answer(inside.value + answer.value, "")
     km, rate = reimbursement["km"], reimbursement["rate"]
     worked = lease.charging_reimbursement(km, rate and rate[1], 0)      # the amount itself needs no tax bracket
-    reason = "" if worked else ("the distance driven isn't known" if km is None else "there is no cents-per-km rate for the year")
+    reason = "" if worked else (reimbursement["reason"] or "there is no cents-per-km rate for the year")
     return {"amount": worked and worked["amount"], "reason": reason, "personal": personal, "charging": inside}
 
 
@@ -134,7 +141,32 @@ def car_fbt(ctx, car_id):
         associate = [r for r in db.lease_years(conn, car_id) if r["associate"] and r["income_year"] in (year - 1, year)]
         paces = [km_pace_for(ctx, conn, car, row, year, today) for row, _budgets, _figures in report["leases"]]
         pace_year = km_pace_year(paces, [row for row, _b, _f in report["leases"]], year, today)
+        methods, method = db.charging_methods(conn, car_id), db.charging_method(conn, car_id, year)
     earlier, later = [y for y in years if y < year], [y for y in years if y > year]
-    return render_template("fbt.html", car=car, report=report, paces=paces, today=today, budgets_on=budgets_on, frequencies={k: v[0] for k, v in lease.FREQUENCIES.items()},
+    return render_template("fbt.html", car=car, report=report, methods=methods, method=method, paces=paces, today=today, budgets_on=budgets_on, frequencies={k: v[0] for k, v in lease.FREQUENCIES.items()},
                            previous=earlier[-1] if earlier else None, following=later[0] if later else None,
                            label=lease.fbt_label, after=after, associate=associate, tax_label=tax.year_label, pace_year=pace_year)
+
+
+@routes.post("/cars/<int:car_id>/fbt/charging")
+def car_charging_method(ctx, car_id):
+    """How home charging is claimed in one FBT year, and a plug-in hybrid's consumption."""
+    car = car_or_404(ctx, car_id)
+    year, method = request.form.get("year", type=int), request.form.get("method", "")
+    if car["kind"] not in ("BEV", "PHEV") or year is None or not 1990 <= year <= 2200 or method not in ("", "actual", "per_km"):
+        abort(400)
+    per100 = None
+    if car["kind"] == "PHEV":
+        raw = request.form.get("hybrid_l_per_100km", "").strip()
+        try:
+            per100 = Decimal(raw) if raw else None
+        except ArithmeticError:
+            abort(400)
+        if per100 is not None and not (per100.is_finite() and 0 < per100 <= 99):
+            abort(400)
+    with ctx.connect() as conn:
+        db.set_charging_method(conn, car_id, year, method or None)
+        if car["kind"] == "PHEV":
+            db.set_hybrid_consumption(conn, car_id, per100)
+    ctx.log.info("car %d: home charging claim method for FBT year %d saved", car_id, year)
+    return redirect(url_for("car_fbt", car_id=car_id, year=year, _anchor="charging"), 303)

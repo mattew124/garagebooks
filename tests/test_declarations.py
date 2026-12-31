@@ -35,6 +35,7 @@ class FakeGraph(FakeMicrosoft):
         self.sent, self.files, self.scopes = [], {}, []
         self.send_answer = 202            # a status, or an exception to raise
         self.upload_fails = 0             # how many uploads fail after the file arrives
+        self.login = "owner@example.com"  # who signs in
 
     def __call__(self, method, url, data=None, headers=None, raw=False):
         path = unquote(urlparse(url).path)
@@ -51,7 +52,7 @@ class FakeGraph(FakeMicrosoft):
                 self.sent.append(json.loads(data)["message"])
             return self.send_answer, {}
         if path.endswith("/v1.0/me"):
-            return 200, {"displayName": "Sending Owner"}
+            return 200, {"displayName": "Sending Owner", "userPrincipalName": self.login}
         if method == "PUT" and path.endswith(":/content"):
             name = path.split(":/")[1].removesuffix(":")
             self.files.setdefault(name, []).append(data)
@@ -78,6 +79,10 @@ def client(pg, admin, graph, monkeypatch, tmp_path):
     return make_client(pg, monkeypatch, tmp_path, None, transport=graph, GARAGEBOOKS_ENCRYPTION_KEY=KEY)
 
 
+def sent_said(said, note=""):
+    return said.startswith(f"Test car: declaration sent{note}, next one due ")
+
+
 def ctx_of(client):
     """The application context, as the scheduled job gets it."""
     job = client.application.extensions["scheduler"].jobs["declarations"]
@@ -96,8 +101,11 @@ def configure(admin, template=None, **values):
               "fields": {k: {"source": v, "text": ""} for k, v in MAPPING.items()},
               "signature_field": "Signature1", "send_from": "other", **values}
     values.setdefault("mapped_fields", declarations.field_set(pdfform.fields(values["template"])))
-    with db.psycopg.connect(admin.info.dsn, password=admin.info.password) as conn:
+    car = values.pop("car_id")
+    own = {k: values.pop(k) for k in ("previous_date", "previous_odometer", "folder_id", "folder_path") if k in values}
+    with db.psycopg.connect(admin.info.dsn, password=admin.info.password, row_factory=db.dict_row) as conn:
         db.save_declaration_settings(conn, **values)
+        db.save_declaration_car(conn, car, **own)
 
 
 def connect_sender(client, graph):
@@ -124,15 +132,18 @@ def ready(client, graph, admin):
 def per_km_lease(admin, reimbursed=True, start="2024-01-01", end="2029-01-01"):
     """Declarations are only for a lease that has its home charging claimed per kilometre."""
     admin.execute("DELETE FROM garagebooks.lease")
+    admin.execute("DELETE FROM garagebooks.car_charging_method")
+    if reimbursed:
+        admin.execute("INSERT INTO garagebooks.car_charging_method VALUES (1, 2023, 'per_km')")
     admin.execute("INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, pay_frequency,"
-                  " charging_reimbursed) VALUES (1, 'Example Finance', %s, %s, 36, 'weekly', %s)", (start, end, reimbursed))
+                  " car_cost) VALUES (1, 'Example Finance', %s, %s, 36, 'weekly', 50000)", (start, end))
 
 
 def folder(client, graph, admin):
     """OneDrive connected (on the registration already saved) and a folder chosen for the copies."""
     query = start_sign_in(client, graph)
     assert client.get(f"/microsoft/callback?code=AUTH-CODE&state={query['state']}").status_code == 303
-    admin.execute("UPDATE garagebooks.declaration_setting SET folder_id = 'INV', folder_path = '/Declarations'")
+    admin.execute("UPDATE garagebooks.declaration_car SET folder_id = 'INV', folder_path = '/Declarations'")
 
 
 def states(admin):
@@ -285,8 +296,8 @@ def test_tick_boxes_and_option_groups_can_be_set(ready, admin, graph, client, ch
     assert "Vehicle use" in page and "Private and business" in select_of(page, "Use") and "I agree" in page
     post = {f"source:{k}": v for k, v in {**MAPPING, **chosen}.items()}
     assert client.post("/settings/claims/declaration", headers=ORIGIN, data={
-        **post, "enabled": "1", "email_on": "1", "sign_on": "1", "split_on": "1", "car_id": "1"}).status_code == 303
-    assert declarations.scheduled(ready) == "declaration sent"
+        **post, "enabled": "1", "email_on": "1", "sign_on": "1", "split_on": "1", "cars": "1", "cars_posted": "1"}).status_code == 303
+    assert sent_said(declarations.scheduled(ready))
     ((_name, pdf),) = attachments(graph.sent[0]).items()
     with pikepdf.open(io.BytesIO(pdf)) as opened:
         found = {name: (str(obj.V)[1:], [str(w.AS)[1:] for w in widgets])
@@ -347,9 +358,9 @@ def set_up_from_connector(linked, admin):
                        data={"form_url": "https://provider.example/forms/declaration"}).status_code == 303
     assert linked.post("/settings/claims/declaration/form", headers=ORIGIN).status_code == 303
     assert linked.post("/settings/claims/declaration", headers=ORIGIN, data={
-        "enabled": "1", "email_on": "1", "sign_on": "1", "car_id": "1", "recipient": "claims@example.com",
-        "send_from": "other", "signer_name": "Sample Person", "previous_date": "2026-05-01",
-        "previous_odometer": "10000", "signature_field": "sign", "source:f1": "opening_date",
+        "enabled": "1", "email_on": "1", "sign_on": "1", "cars": "1", "cars_posted": "1", "recipient": "claims@example.com",
+        "send_from": "other", "signer_name": "Sample Person", "previous_date_1": "2026-05-01",
+        "previous_odometer_1": "10000", "signature_field": "sign", "source:f1": "opening_date",
         "source:f2": "opening_odometer", "source:f3": "closing_date", "source:f4": "closing_odometer",
         "source:f5": "profile:member_no", "source:tick": "state:Yes"}).status_code == 303
     admin.execute("UPDATE garagebooks.declaration_setting SET send_after = '09:00'")
@@ -359,7 +370,7 @@ def set_up_from_connector(linked, admin):
 def test_the_form_is_fetched_again_for_each_declaration_and_filled(linked, fake, admin, graph):
     ctx = set_up_from_connector(linked, admin)
     before = len([c for c in fake.calls if c[1] == "/v1/form"])
-    assert declarations.scheduled(ctx) == "declaration sent"
+    assert sent_said(declarations.scheduled(ctx))
     assert len([c for c in fake.calls if c[1] == "/v1/form"]) == before + 1
     ((_name, pdf),) = attachments(graph.sent[0]).items()
     filled = values(pdf)
@@ -376,8 +387,8 @@ def test_a_form_whose_fields_changed_is_not_sent_until_the_mapping_is_checked(li
     assert "check" in told.message.lower()
     assert "Something new" in linked.get("/settings/claims").data.decode()       # the new form, to map
     assert linked.post("/settings/claims/declaration", headers=ORIGIN, data={
-        "enabled": "1", "email_on": "1", "sign_on": "1", "car_id": "1", "source:f6": "keep"}).status_code == 303
-    assert declarations.scheduled(ctx) == "declaration sent"
+        "enabled": "1", "email_on": "1", "sign_on": "1", "cars": "1", "cars_posted": "1", "source:f6": "keep"}).status_code == 303
+    assert sent_said(declarations.scheduled(ctx))
 
 
 @pytest.mark.parametrize("override", [
@@ -389,16 +400,16 @@ def test_a_form_whose_fields_changed_is_not_sent_until_the_mapping_is_checked(li
 def test_the_stored_form_is_used_when_the_connector_cant_give_it_and_that_is_said(linked, fake, admin, graph, override):
     ctx = set_up_from_connector(linked, admin)
     fake.config["override"] = {"form": override}
-    preview = linked.get("/claims/declarations/preview").data.decode()
+    preview = linked.get("/claims/declarations/preview?car=1").data.decode()
     assert "stored copy" in preview
-    assert declarations.scheduled(ctx) == "declaration sent (the stored copy of the form was used)"
+    assert sent_said(declarations.scheduled(ctx), " (the stored copy of the form was used)")
     assert len(graph.sent) == 1
 
 
 def test_a_preview_fetches_the_form_but_saves_nothing(linked, fake, admin):
     set_up_from_connector(linked, admin)
     before = admin.execute("SELECT * FROM garagebooks.declaration_setting").fetchone()
-    assert linked.get("/claims/declarations/preview").status_code == 200
+    assert linked.get("/claims/declarations/preview?car=1").status_code == 200
     assert admin.execute("SELECT * FROM garagebooks.declaration_setting").fetchone() == before
 
 
@@ -439,7 +450,7 @@ def mailbox_ready(client, graph, admin):
 
 def test_the_connected_mailbox_sends(mailbox_ready, client, graph, admin):
     connect_mailbox(client, graph)
-    assert declarations.scheduled(mailbox_ready) == "declaration sent"
+    assert sent_said(declarations.scheduled(mailbox_ready))
     assert len(graph.sent) == 1
     assert [s for g, s in graph.scopes if g == "refresh_token"][-1] == READ_AND_SEND
 
@@ -448,13 +459,13 @@ def test_a_mailbox_connected_to_read_only_is_told_to_reconnect(mailbox_ready, cl
     admin.execute("UPDATE garagebooks.declaration_setting SET send_from = NULL")
     connect_mailbox(client, graph)
     admin.execute("UPDATE garagebooks.declaration_setting SET send_from = 'mailbox'")
-    assert "Connect the mailbox again" in client.get("/settings/claims").data.decode()
-    with pytest.raises(jobs.JobError, match="[Cc]onnect the mailbox again"):
+    assert "Allow sending from" in client.get("/settings/claims").data.decode()
+    with pytest.raises(jobs.JobError, match="Allow sending from the mailbox"):
         declarations.scheduled(mailbox_ready)
     assert graph.sent == [] and states(admin) == []
     connect_mailbox(client, graph)
-    assert "Connect the mailbox again" not in client.get("/settings/claims").data.decode()
-    assert declarations.scheduled(mailbox_ready) == "declaration sent"
+    assert "Allow sending from" not in client.get("/settings/claims").data.decode()
+    assert sent_said(declarations.scheduled(mailbox_ready))
 
 
 # ---- one settings page ---------------------------------------------------------------------------------------------
@@ -482,7 +493,7 @@ def test_the_sent_pdf_is_filled_and_signed(ready, admin, graph, date_format, sho
     keep_profile(admin)
     admin.execute("UPDATE garagebooks.declaration_setting SET date_format = %s, fields = fields ||"
                   " '{\"Customer\": {\"source\": \"profile:holder\", \"text\": \"\"}}'", (date_format,))
-    assert declarations.scheduled(ready) == "declaration sent"
+    assert sent_said(declarations.scheduled(ready))
     (message,) = graph.sent
     ((name, pdf),) = attachments(message).items()
     assert name == "260520 - 10500 Form.pdf"
@@ -529,9 +540,11 @@ def test_split_sends_one_email_with_a_pdf_for_each_side(client, graph, admin, mo
 
 @pytest.mark.parametrize(("change", "said", "sent"), [
     pytest.param({"enabled": False}, "off", 0, id="off"),
-    pytest.param({"previous_date": date(2026, 5, 10)}, "next one due 24 May 2026", 0, id="not-due"),
-    pytest.param({"previous_date": date(2026, 5, 10), "every_days": 10}, "declaration sent", 1, id="due-on-the-day"),
-    pytest.param({"send_after": "11:00"}, "waiting until 11:00", 0, id="too-early"),
+    pytest.param({"previous_date": date(2026, 5, 10)}, "Test car: next one due 24 May 2026 09:00", 0, id="not-due"),
+    pytest.param({"previous_date": date(2026, 5, 10), "every_days": 10},
+                 "Test car: declaration sent, next one due 30 May 2026 09:00", 1, id="due-on-the-day"),
+    pytest.param({"previous_date": date(2026, 5, 6), "send_after": "11:00"},
+                 "Test car: next one due 20 May 2026 11:00", 0, id="too-early"),
 ])
 def test_when_the_job_sends(ready, admin, graph, change, said, sent):
     configure(admin, **change)
@@ -589,7 +602,7 @@ def test_only_a_clear_refusal_is_tried_again(ready, admin, graph, answer, state)
     assert states(admin) == [state]
     graph.send_answer = 202
     if state == "failed":
-        assert declarations.scheduled(ready) == "declaration sent"
+        assert sent_said(declarations.scheduled(ready))
         assert len(graph.sent) == 1 and states(admin) == ["sent"]
     else:
         for _ in range(3):
@@ -597,7 +610,7 @@ def test_only_a_clear_refusal_is_tried_again(ready, admin, graph, answer, state)
                 declarations.scheduled(ready)
         assert graph.sent == [] and states(admin) == ["sending"]
         with pytest.raises(declarations.Refused):
-            declarations.send(ready)
+            declarations.send(ready, 1)
         assert [n.title for n in notices.declaration_notices(admin, NOW)] == [
             "Odometer declaration may not have been delivered"]
 
@@ -629,7 +642,7 @@ def test_a_process_that_died_before_sending_resumes_without_duplicates(ready, cl
         with pytest.raises(Killed):
             declarations.scheduled(ready)
     assert graph.sent == [] and states(admin)[0] in ("prepared", "uploaded")
-    assert declarations.scheduled(ready) == "declaration sent"
+    assert sent_said(declarations.scheduled(ready))
     assert len(graph.sent) == 1 and states(admin) == ["sent"]
     assert {k: len(v) for k, v in graph.files.items()} == {"260520 - 10500 Form.pdf": 1}
 
@@ -650,13 +663,13 @@ def test_two_processes_cannot_both_send(ready, admin, graph):
         assert mine
         assert declarations.scheduled(ready) == "a declaration is being sent"
         with pytest.raises(declarations.Refused, match="right now"):
-            declarations.send(ready)
+            declarations.send(ready, 1)
     assert graph.sent == [] and states(admin) == []
 
 
 def test_the_database_refuses_a_second_unfinished_declaration(admin):
-    insert = ("INSERT INTO garagebooks.declaration (car_name, status, closing_date, closing_odometer, total_km, email_on)"
-              " VALUES ('Test car', %s, '2026-05-20', 1, 1, true)")
+    insert = ("INSERT INTO garagebooks.declaration (car_id, car_name, status, closing_date, closing_odometer, total_km, email_on)"
+              " VALUES (1, 'Test car', %s, '2026-05-20', 1, 1, true)")
     admin.execute(insert, ("sending",))
     with pytest.raises(db.psycopg.errors.UniqueViolation):
         admin.execute(insert, ("prepared",))
@@ -675,36 +688,35 @@ def test_the_owner_settles_one_of_unknown_fate(ready, client, admin, graph, acti
 # ---- preview, send now, the sender ----------------------------------------------------------------------------------
 
 def test_preview_changes_nothing(ready, client, admin, graph):
-    admin.execute("UPDATE garagebooks.declaration_setting SET folder_id = 'INV'")
     before = admin.execute("SELECT * FROM garagebooks.declaration_setting").fetchone()
     calls = len(graph.calls)
-    page = client.get("/claims/declarations/preview").data.decode()
+    page = client.get("/claims/declarations/preview?car=1").data.decode()
     assert "260520 - 10500 Form.pdf" in page and "Nothing has been saved" in page
-    pdf = client.get("/claims/declarations/preview/0.pdf")
+    pdf = client.get("/claims/declarations/preview/0.pdf?car=1")
     assert pdf.mimetype == "application/pdf"
     assert_signed(pdf.data)
-    assert client.get("/claims/declarations/preview/1.pdf").status_code == 404
+    assert client.get("/claims/declarations/preview/1.pdf?car=1").status_code == 404
     assert admin.execute("SELECT * FROM garagebooks.declaration_setting").fetchone() == before
     assert states(admin) == [] and len(graph.calls) == calls
 
 
 def test_send_now_shows_what_it_will_send_and_sends_once(ready, client, admin, graph):
     configure(admin, previous_date=date(2026, 5, 18), enabled=False)      # not due: the owner may still send
-    page = client.post("/claims/declarations/send", headers=ORIGIN).data.decode()
+    page = client.post("/claims/declarations/send", data={"car": "1"}, headers=ORIGIN).data.decode()
     assert "10,000 km" in page and "10,500 km" in page and "claims@example.com" in page
     assert graph.sent == []
     token = page.split('name="confirm" value="', 1)[1].split('"', 1)[0]
-    assert client.post("/claims/declarations/send", data={"confirm": token}, headers=ORIGIN).status_code == 303
-    again = client.post("/claims/declarations/send", data={"confirm": token}, headers=ORIGIN)
+    assert client.post("/claims/declarations/send", data={"car": "1", "confirm": token}, headers=ORIGIN).status_code == 303
+    again = client.post("/claims/declarations/send", data={"car": "1", "confirm": token}, headers=ORIGIN)
     assert again.status_code == 400 and "already declared" in again.data.decode()
     assert len(graph.sent) == 1 and states(admin) == ["sent"]
 
 
 def test_send_now_refuses_figures_that_moved_since_confirmation(ready, client, admin, graph):
-    page = client.post("/claims/declarations/send", headers=ORIGIN).data.decode()
+    page = client.post("/claims/declarations/send", data={"car": "1"}, headers=ORIGIN).data.decode()
     token = page.split('name="confirm" value="', 1)[1].split('"', 1)[0]
     reading(admin, date(2026, 5, 20), 10_600)
-    resp = client.post("/claims/declarations/send", data={"confirm": token}, headers=ORIGIN)
+    resp = client.post("/claims/declarations/send", data={"car": "1", "confirm": token}, headers=ORIGIN)
     assert resp.status_code == 400 and "changed since" in resp.data.decode()
     assert graph.sent == [] and states(admin) == []
 
@@ -713,7 +725,7 @@ def test_email_off_files_the_declaration_without_a_sender(client, graph, admin):
     configure(admin, email_on=False, recipient=None)
     per_km_lease(admin)
     reading(admin, date(2026, 5, 19), 10_500)
-    assert declarations.scheduled(ctx_of(client)) == "declaration filed (email is off)"
+    assert declarations.scheduled(ctx_of(client)).startswith("Test car: declaration filed (email is off), next one due ")
     assert states(admin) == ["sent"] and graph.sent == []
 
 
@@ -754,8 +766,8 @@ def test_the_sender_leaves_the_other_sign_ins_alone(client, graph, admin):
     ({"recipient": "a@b.com, c@d.com"}, "one email address"),
     ({"split_on": "1", "split_day": "29", "split_month": "2"}, "every year"),
     ({"name_format": "{closing_date.year}"}, "Use only"),
-    ({"previous_date": "2026-05-01", "previous_odometer": ""}, "both the date and the odometer"),
-    ({"enabled": "1"}, "Choose the car"),
+    ({"previous_date_1": "2026-05-01", "previous_odometer_1": ""}, "both the date and the odometer"),
+    ({"enabled": "1"}, "Choose the cars"),
 ])
 def test_settings_that_cant_work_are_refused(client, admin, data, said):
     before = admin.execute("SELECT * FROM garagebooks.declaration_setting").fetchone()

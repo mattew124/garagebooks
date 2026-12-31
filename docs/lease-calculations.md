@@ -146,8 +146,8 @@ after tax   = 1,000.00 × (1 − 0.32)                     = 680.00
 
 The same $1,100.00 on a category whose GST only partly applies, with no GST entered, is 1,100.00 × 0.68 = $748.00.
 
-**Home charging reimbursement.** For a battery electric car on a lease that has *Home charging is reimbursed at
-the ATO's cents-per-km rate* ticked, the FBT year report adds, for each FBT year:
+**Home charging reimbursement.** For a battery electric or plug-in hybrid car on a lease, in an FBT year whose
+[claim method](odometer-declarations.md#actual-costs-or-cents-per-km) is cents per km, the FBT year report adds:
 
 ```text
 km             = odometer at the end of the days held in the year (or now, if earlier)
@@ -157,10 +157,24 @@ tax saved      = reimbursement × rate        (each day at its income year's rat
 after-tax cost of the year = after-tax running costs (and TeslaMate's charging, paid personally) − tax saved
 ```
 
-Ticking it also means **that car's home charging is claimed by the kilometre**, for the dates of the lease:
+For a **plug-in hybrid**, `km` above is replaced by the electric kilometres, by the ATO's method
+(PCG 2024/2):
 
-- A charging or fuel expense dated within it can't be claimed (no Claim link or notice; a claim already recorded
-  stays), and counts as **paid personally**, not packaged: no GST credit and no tax saved on the invoice. One already
+```text
+petrol km   = litres of petrol bought in the days held × 100 / L per 100 km in hybrid mode
+electric km = km − petrol km
+```
+
+Use the manufacturer's combined "Condition B" (hybrid mode) figure. The result is *not known*, never a made-up
+figure, when the consumption isn't entered, no fill-up is recorded, one has no litres or follows a missed one, or the
+petrol kilometres come to more than the distance driven. The litres are those recorded on the fill-ups dated in the
+days held, so fuel left in the tank at either end isn't allowed for. Check the method against the ATO's guideline
+before relying on it.
+
+Cents per km also means **that car's home charging is claimed by the kilometre**, for the lease's days in that year:
+
+- A charging expense dated within them can't be claimed (petrol can; no Claim link or notice; a claim already
+  recorded stays), and counts as **paid personally**, not packaged: no GST credit and no tax saved on the invoice. One already
   claimed or matched to a provider payment, or given *Paid from* by you, stays as it is.
 - The reimbursement comes out of the package's fuel and charging budget, so that is what the pool has spent on the FBT
   year report; what you paid yourself for charging is shown apart. The tax saved is the only benefit: there is no GST
