@@ -46,6 +46,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 |---|---|
 | `__init__.py` | Builds the Flask app (`create_app`). |
 | `__main__.py` | `python -m garagebooks worker`: runs the scheduled jobs in their own process. |
+| `errors.py` | Errors whose text is written for the user. |
 | `wiring.py` | What `create_app` sets up before any page: database, TeslaMate, dashboards, invoice storage, request hooks. |
 | `db.py` | The database queries, with one short connection per request. |
 | `schema.sql` | The `garagebooks` database schema, applied on every start. |
@@ -382,6 +383,7 @@ Mostly run through `make`.
 | `test_drive_viewer.py` | Opening OneDrive invoices through the app. |
 | `test_drivestore.py` | The cached OneDrive listing. |
 | `test_duplicates.py` | Duplicate warnings. |
+| `test_error_messages.py` | An unexpected error's text never reaches the browser. |
 | `test_fbt.py` | FBT year and taxable value. |
 | `test_fuel.py` | Litres and consumption. |
 | `test_fuel_prefill_figures.py` | Working out a receipt's third figure. |
