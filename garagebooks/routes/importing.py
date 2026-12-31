@@ -10,7 +10,7 @@ import psycopg
 from flask import (abort, redirect, render_template, request,
                    url_for)
 
-from .. import db, docinfo, dupadvice, invoices, lease, leaseform, onedrive, outlook, sources, storage, validation
+from .. import db, declfolder, docinfo, dupadvice, invoices, lease, leaseform, onedrive, outlook, sources, storage, validation
 from ..constants import LEARN_FIELDS, SOURCES
 from .leases import lease_from_form_fields
 from .registry import Routes
@@ -168,7 +168,7 @@ def render_browse(ctx, store, car, wanted, error=None, status=200):
 
 
 def import_row(n, **fields):
-    return {"n": n, "include": False, "skip": False, "date": "", "category_id": "", "vendor": "",
+    return {"n": n, "hidden": False, "include": False, "skip": False, "date": "", "category_id": "", "vendor": "",
             "amount": "", "odometer_km": "", "url": "", "name": "", "folder": "",
             "note": "", "id": "", "attach": "", "location": "", "car_fill": False, "car_fields": [], "services": [], "wheels": [], "item_wheels": {}, "notes": "", "gst_amount": "", "card_payment_ref": "",
             "bpay_biller_code": "", "bpay_ref": "", "car_vin": "", "car_build_year": "", "car_model_year": "",
@@ -222,8 +222,9 @@ def import_context(ctx, car_id, kind):
 
 def pending_files(ctx, store, imp, car_id):
     """-> (all PDFs in the folder, those with no expense yet and not skipped, how many were skipped)."""
-    files = store.pdfs(imp["folder"]["folder_id"])
+    listed = store.pdfs(imp["folder"]["folder_id"])
     with ctx.connect() as conn:
+        files = declfolder.not_declarations(conn, store.kind, imp["folder"], listed)
         known = db.known_invoices(conn, [f["web_url"] for f in files])
         skipped = db.skipped_import_urls(conn, car_id)
     left = [f for f in files if f["web_url"] not in known]
@@ -256,6 +257,7 @@ def read_document(ctx, store, item_id, ref="", size=None):
         try:
             with ctx.connect() as conn:
                 db.remember_read(conn, ref, invoices.READ_VERSION, size, text, email)
+                declfolder.note_read(conn, ref, pdf)
                 if pdf is not None:       # its bytes, so the same PDF is known under any other name or link
                     db.record_file_hash(conn, ref, db.file_digest(pdf))
         except psycopg.Error as exc:       # keeping a reading is an extra: never lose the read itself
@@ -351,6 +353,13 @@ def setup_fee_row(ctx, text, guess):
 
 
 def read_file(ctx, store, car, imp, n, f):
+    """proposed_row() of one PDF (or email), or None for a copy of the declaration form, which is never imported."""
+    row = proposed_row(ctx, store, car, imp, n, f)
+    with ctx.connect() as conn:      # known only once it has been read
+        return None if f["url"] in db.declaration_refs(conn) else row
+
+
+def proposed_row(ctx, store, car, imp, n, f):
     """Read one PDF (or email) and propose its expense: an import row. A file that can't be fetched
     becomes a row saying why, never an error for the whole page."""
     by_name = {c["name"]: c["id"] for c in imp["categories"]}

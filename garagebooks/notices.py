@@ -215,7 +215,7 @@ def invoice_notices(conn, heard=False):
         "SELECT f.*, c.name AS car_name, c.kind AS car_kind, g.applies_to FROM garagebooks.found_invoice f "
         "JOIN garagebooks.car c ON c.id = f.car_id LEFT JOIN garagebooks.category g ON g.name = f.category "
         f"WHERE NOT f.quiet AND f.found_at > now() - interval '{FOUND_FOR}' ORDER BY f.id").fetchall()
-    done = db.known_invoices(conn, [r["ref"] for r in rows])
+    done = db.known_invoices(conn, [r["ref"] for r in rows]) | db.declaration_refs(conn)
     skipped = {car_id: db.skipped_import_urls(conn, car_id) for car_id in {r["car_id"] for r in rows}}
     found = []
     for r in rows:
@@ -282,9 +282,11 @@ def declaration_notices(conn, tz_now):
                                 else "Odometer declaration not sent",
                                 f"{d['car_name']}: {d['error']}", "error", DECLARATIONS))
     row = db.declaration_settings(conn)
-    if row and row["enabled"] and row["problem"]:
-        found.append(Notice(f"declaration_problem:{row['problem_at']:%Y%m%dT%H%M%S}",
-                            "Odometer declaration can't be made", row["problem"], "error", DECLARATIONS))
+    if row and row["enabled"]:
+        found.extend(Notice(f"declaration_problem:{car['car_id']}:{car['problem_at']:%Y%m%dT%H%M%S}",
+                            f"Odometer declaration can't be made ({car['car_name'] or car['car_id']})",
+                            car["problem"], "error", DECLARATIONS)
+                     for car in db.declaration_cars(conn) if car["problem"])
     account = db.onedrive_account(conn)
     lost = account and account["send_signin_lost_at"]
     if lost and row and row["enabled"] and row["send_from"] == "other":   # the mailbox's is told as its own

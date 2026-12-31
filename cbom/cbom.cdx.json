@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:33c865d2-8bf7-8bfc-8d6a-4f5e496df473",
+  "serialNumber": "urn:uuid:8a559f5c-39a8-842e-af03-c86089a1012b",
   "version": 1,
   "metadata": {
     "component": {
@@ -376,7 +376,7 @@
           },
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 164
+            "line": 200
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -767,7 +767,7 @@
         "occurrences": [
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 138
+            "line": 174
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -813,7 +813,7 @@
         "occurrences": [
           {
             "location": "garagebooks/declarations.py",
-            "line": 342
+            "line": 429
           }
         ]
       },
@@ -1138,7 +1138,7 @@
           },
           {
             "location": "garagebooks/declarations.py",
-            "line": 463
+            "line": 551
           },
           {
             "location": "garagebooks/llm.py",
@@ -1178,7 +1178,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1239,
+            "line": 1240,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
@@ -1757,10 +1757,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:pypi/pyhanko@0.38.2",
+      "bom-ref": "pkg:pypi/pyhanko@0.38.3",
       "name": "pyHanko",
-      "version": "0.38.2",
-      "purl": "pkg:pypi/pyhanko@0.38.2",
+      "version": "0.38.3",
+      "purl": "pkg:pypi/pyhanko@0.38.3",
       "properties": [
         {
           "name": "cbom:crypto",
@@ -1948,7 +1948,7 @@
       ]
     },
     {
-      "ref": "pkg:pypi/pyhanko@0.38.2",
+      "ref": "pkg:pypi/pyhanko@0.38.3",
       "dependsOn": [
         "decl:declaration-signature"
       ]

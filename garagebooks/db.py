@@ -168,7 +168,8 @@ def applies(applies_to, car_kind):
 
 def cars(conn):
     """The app's own car list: the cars TeslaMate tracks (sources.sync_cars adds them) and those added by hand."""
-    return conn.execute("SELECT id, name, kind, make, model, teslamate_car_id, sold_at, sale_price FROM garagebooks.car ORDER BY id").fetchall()
+    return conn.execute("SELECT id, name, kind, make, model, teslamate_car_id, sold_at, sale_price, hybrid_l_per_100km"
+                        " FROM garagebooks.car ORDER BY id").fetchall()
 
 
 _PURCHASES = ("FROM garagebooks.expense e JOIN garagebooks.category k ON k.id = e.category_id "
@@ -1394,7 +1395,7 @@ LEASE_FIELDS = ("package_name", "financier", "start_date", "end_date", "refinanc
                 "pay_frequency", "pretax_payment", "posttax_payment", "admin_fee", "car_cost",
                 "residual_amount", "residual_percent", "fbt_base_value", "fbt_method", "statutory_percent",
                 "ev_exempt", "tax_treatment", "tax_treatment_note", "estimated_km_per_year",
-                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "first_lease", "charging_reimbursed", "depreciation_value",
+                "rego_expiry", "rego_renewed_by_provider", "associate_lease", "first_lease", "depreciation_value",
                 "form_url", "form_path", "agreement_url", "agreement_path")
 
 
@@ -1863,13 +1864,53 @@ def history(conn, car_id=None, table=None, operation=None, page=1):
 # ---- claims (roadmap L3: what was sent to the salary packaging provider) ------------------------------
 
 def per_km_spans(conn):
-    """-> {car_id: [(start_date, end_date)]} of the leases claimed by the kilometre: an electric car's lease with home
-    charging reimbursed at the ATO's rate. Fuel and charging expenses dated in them aren't claimed."""
+    """-> {car_id: [(start_date, end_date)]} of the days claimed by the kilometre: what a lease of an electric or plug-in
+    hybrid car covers in the FBT years whose method is cents per km. Charging expenses dated in them aren't claimed."""
     spans = {}
-    for row in conn.execute("SELECT l.car_id, l.start_date, l.end_date FROM garagebooks.lease l "
-                            "JOIN garagebooks.car c ON c.id = l.car_id AND c.kind = 'BEV' WHERE l.charging_reimbursed"):
-        spans.setdefault(row["car_id"], []).append((row["start_date"], row["end_date"]))
+    for row in conn.execute(
+            "SELECT l.car_id, greatest(l.start_date, make_date(y, 4, 1)) AS first_day,"
+            " least(l.end_date, make_date(y + 1, 3, 31)) AS last_day"
+            " FROM garagebooks.lease l JOIN garagebooks.car c ON c.id = l.car_id AND c.kind IN ('BEV', 'PHEV')"
+            " CROSS JOIN LATERAL generate_series(garagebooks.fbt_year(l.start_date), garagebooks.fbt_year(l.end_date)) y"
+            " WHERE garagebooks.charging_method(l.car_id, y) = 'per_km' ORDER BY 1, 2"):
+        spans.setdefault(row["car_id"], []).append((row["first_day"], row["last_day"]))
     return spans
+
+
+def charging_methods(conn, car_id):
+    """The car's own choices: {FBT year: 'actual' or 'per_km'}."""
+    return {r["fbt_year"]: r["method"] for r in conn.execute(
+        "SELECT fbt_year, method FROM garagebooks.car_charging_method WHERE car_id = %s ORDER BY fbt_year", (car_id,))}
+
+
+def charging_method(conn, car_id, year):
+    return conn.execute("SELECT garagebooks.charging_method(%s::integer, %s::integer) AS method",
+                        (car_id, year)).fetchone()["method"]
+
+
+def set_charging_method(conn, car_id, year, method):
+    """Choose for one FBT year; None takes the choice away, so the year follows the earlier ones again."""
+    if method is None:
+        conn.execute("DELETE FROM garagebooks.car_charging_method WHERE car_id = %s AND fbt_year = %s", (car_id, year))
+    else:
+        conn.execute("INSERT INTO garagebooks.car_charging_method (car_id, fbt_year, method) VALUES (%s, %s, %s) "
+                     "ON CONFLICT (car_id, fbt_year) DO UPDATE SET method = EXCLUDED.method", (car_id, year, method))
+
+
+def set_hybrid_consumption(conn, car_id, litres_per_100km):
+    conn.execute("UPDATE garagebooks.car SET hybrid_l_per_100km = %s WHERE id = %s", (litres_per_100km, car_id))
+
+
+def petrol_litres(conn, car_id, first, last, tz):
+    """The petrol bought for a car from `first` to `last` (both included) -> (fill-ups, litres, whether any of them
+    leaves the total unknown: no litres, or one missed before it)."""
+    row = conn.execute(
+        "SELECT count(*) AS fills, COALESCE(sum(e.litres), 0) AS litres,"
+        " COALESCE(bool_or(e.litres IS NULL OR e.missed_fill), false) AS bad"
+        " FROM garagebooks.expense e JOIN garagebooks.category k ON k.id = e.category_id AND k.budget_pool = 'fuel_charging'"
+        " WHERE e.car_id = %s AND (k.has_litres OR e.litres IS NOT NULL)"
+        " AND (e.occurred_at AT TIME ZONE %s)::date BETWEEN %s AND %s", (car_id, tz, first, last)).fetchone()
+    return row["fills"], row["litres"], row["bad"]
 
 
 def lease_spans(conn):
@@ -2128,16 +2169,73 @@ def save_declaration_settings(conn, **fields):
     conn.execute(sql.SQL("UPDATE garagebooks.declaration_setting SET {}").format(columns), values)
 
 
-def note_declaration_problem(conn, problem):
-    """Why the job can't go ahead (None: it can). problem_at stays the time this same problem was first seen."""
-    conn.execute("UPDATE garagebooks.declaration_setting SET problem_at = CASE WHEN %(p)s::text IS NULL THEN NULL "
-                 "WHEN problem IS NOT DISTINCT FROM %(p)s THEN problem_at ELSE now() END, problem = %(p)s",
-                 {"p": problem})
+def declaration_cars(conn):
+    """The cars declarations are made for, with their names and kinds, in the cars' order."""
+    return conn.execute("SELECT d.*, c.name AS car_name, c.kind AS car_kind FROM garagebooks.declaration_car d "
+                        "JOIN garagebooks.car c ON c.id = d.car_id WHERE d.selected ORDER BY d.car_id").fetchall()
 
 
-def open_declaration(conn):
-    return conn.execute("SELECT * FROM garagebooks.declaration WHERE status = ANY(%s)",
-                        (list(DECLARATION_OPEN),)).fetchone()
+def declaration_car_rows(conn):
+    """{car_id: what is kept for it}, chosen now or not."""
+    return {r["car_id"]: r for r in conn.execute("SELECT * FROM garagebooks.declaration_car")}
+
+
+def save_declaration_car(conn, car_id, **fields):
+    """Save the columns named for one car, and no others."""
+    names = list(fields)
+    conn.execute(sql.SQL("INSERT INTO garagebooks.declaration_car (car_id, {}) VALUES (%s, {}) "
+                         "ON CONFLICT (car_id) DO UPDATE SET {}").format(
+        sql.SQL(", ").join(map(sql.Identifier, names)), sql.SQL(", ").join(sql.Placeholder() * len(names)),
+        sql.SQL(", ").join(sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(n)) for n in names)),
+        [car_id, *fields.values()])
+
+
+def note_declaration_problem(conn, car_id, problem):
+    """Why a car's declaration can't go ahead (None: it can). problem_at stays when this problem was first seen."""
+    conn.execute("UPDATE garagebooks.declaration_car SET problem_at = CASE WHEN %(p)s::text IS NULL THEN NULL "
+                 "WHEN problem IS NOT DISTINCT FROM %(p)s THEN problem_at ELSE now() END, problem = %(p)s "
+                 "WHERE car_id = %(car)s", {"p": problem, "car": car_id})
+
+
+def open_declaration(conn, car_id):
+    return conn.execute("SELECT * FROM garagebooks.declaration WHERE car_id = %s AND status = ANY(%s)",
+                        (car_id, list(DECLARATION_OPEN))).fetchone()
+
+
+def unsent_declaration_files(conn, car_id):
+    """The files of a car's declarations that never went, or were set aside."""
+    return conn.execute(
+        "SELECT p.filename, p.uploaded_url, p.upload_tried, length(p.pdf) AS size FROM garagebooks.declaration_part p "
+        "JOIN garagebooks.declaration d ON d.id = p.declaration_id WHERE d.car_id = %s AND d.status <> 'sent'",
+        (car_id,)).fetchall()
+
+
+def declaration_folder_paths(conn):
+    return [r["folder_path"] for r in conn.execute(
+        "SELECT folder_path FROM garagebooks.declaration_car WHERE folder_path IS NOT NULL")]
+
+
+def note_declaration_files(conn, refs, declaration):
+    conn.execute("INSERT INTO garagebooks.declaration_file (ref, declaration) SELECT ref, %s FROM unnest(%s::text[]) ref "
+                 "ON CONFLICT (ref) DO UPDATE SET declaration = EXCLUDED.declaration", (declaration, list(set(refs))))
+
+
+def declaration_refs(conn):
+    """The links of the files known to be declarations, the app's own uploads among them."""
+    return {r["ref"] for r in conn.execute(
+        "SELECT ref FROM garagebooks.declaration_file WHERE declaration "
+        "UNION SELECT uploaded_url FROM garagebooks.declaration_part WHERE uploaded_url IS NOT NULL")}
+
+
+def quiet_found_invoices(conn, refs):
+    """Drop the New invoice notices of these files (they stay noted, so they aren't found again)."""
+    conn.execute("UPDATE garagebooks.found_invoice SET quiet = true, token = NULL WHERE ref = ANY(%s) AND NOT quiet",
+                 (list(refs),))
+
+
+def forget_reads(conn):
+    """Read every file afresh next time: what is looked for in them has changed."""
+    conn.execute("DELETE FROM garagebooks.import_read")
 
 
 def get_declaration(conn, declaration_id):

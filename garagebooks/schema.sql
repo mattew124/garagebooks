@@ -2256,10 +2256,6 @@ CREATE TABLE IF NOT EXISTS garagebooks.declaration (
     updated_at       timestamptz NOT NULL DEFAULT now(),
     sent_at          timestamptz
 );
--- Only one declaration may be unfinished at a time, whichever process asks.
-CREATE UNIQUE INDEX IF NOT EXISTS declaration_one_open_idx ON garagebooks.declaration ((true))
-    WHERE status IN ('prepared', 'uploaded', 'sending', 'failed');
-
 -- The PDFs of a declaration: one, or one for each side of a tax-year split date.
 CREATE TABLE IF NOT EXISTS garagebooks.declaration_part (
     id               bigserial PRIMARY KEY,
@@ -2425,3 +2421,157 @@ $fn$;
 -- The sign-in code email (code_email.py): whether to delete it once used, and the one last sent to the connector.
 ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS claims_code_delete boolean NOT NULL DEFAULT true;
 ALTER TABLE garagebooks.claims_schedule ADD COLUMN IF NOT EXISTS code_email text;
+
+-- ---- how home charging is claimed (per car per FBT year), and declarations for several cars ---------------------
+
+-- 'actual' = actual costs are claimed; 'per_km' = the ATO's cents per km. A year with no row takes the latest earlier
+-- year's choice, and with none it is 'actual'. It replaces lease.charging_reimbursed.
+CREATE TABLE IF NOT EXISTS garagebooks.car_charging_method (
+    car_id   smallint NOT NULL REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    fbt_year integer NOT NULL,
+    method   text NOT NULL CHECK (method IN ('actual', 'per_km')),
+    PRIMARY KEY (car_id, fbt_year)
+);
+-- A plug-in hybrid's petrol consumption in hybrid mode (L/100 km, the manufacturer's Condition B figure): what the
+-- ATO's per-kilometre method takes the petrol kilometres from.
+ALTER TABLE garagebooks.car ADD COLUMN IF NOT EXISTS hybrid_l_per_100km numeric(5, 2)
+    CHECK (hybrid_l_per_100km IS NULL OR hybrid_l_per_100km > 0);
+
+CREATE OR REPLACE FUNCTION garagebooks.charging_method(p_car integer, p_year integer) RETURNS text
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT COALESCE((SELECT m.method FROM garagebooks.car_charging_method m
+                     WHERE m.car_id = p_car AND m.fbt_year <= p_year ORDER BY m.fbt_year DESC LIMIT 1), 'actual')
+$fn$;
+
+-- The leases' old tick, carried over once: the FBT years a ticked lease covers are 'per_km', and years that only an
+-- unticked lease of the same car covers stay 'actual'. A choice already made is never overwritten.
+ALTER TABLE garagebooks.setting ADD COLUMN IF NOT EXISTS charging_method_migrated boolean NOT NULL DEFAULT false;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM garagebooks.setting WHERE id = 1 AND NOT charging_method_migrated) THEN
+        INSERT INTO garagebooks.car_charging_method (car_id, fbt_year, method)
+        SELECT l.car_id, y, CASE WHEN bool_or(l.charging_reimbursed) THEN 'per_km' ELSE 'actual' END
+        FROM garagebooks.lease l
+        JOIN garagebooks.car c ON c.id = l.car_id AND c.kind IN ('BEV', 'PHEV')
+        CROSS JOIN LATERAL generate_series(garagebooks.fbt_year(l.start_date), garagebooks.fbt_year(l.end_date)) y
+        WHERE EXISTS (SELECT 1 FROM garagebooks.lease t WHERE t.car_id = l.car_id AND t.charging_reimbursed)
+        GROUP BY l.car_id, y
+        ON CONFLICT (car_id, fbt_year) DO NOTHING;
+        UPDATE garagebooks.setting SET charging_method_migrated = true WHERE id = 1;
+    END IF;
+END $$;
+
+-- Is this expense one paid personally because home charging is claimed per kilometre? A charging expense (never petrol,
+-- which a plug-in hybrid still claims) on a day that a lease covers, in a per-kilometre FBT year.
+CREATE OR REPLACE FUNCTION garagebooks.per_km_personal(p_expense bigint, tz text) RETURNS boolean
+LANGUAGE sql STABLE
+AS $fn$
+    SELECT EXISTS (
+        SELECT 1 FROM garagebooks.expense e
+        JOIN garagebooks.category k ON k.id = e.category_id AND k.budget_pool = 'fuel_charging'
+        JOIN garagebooks.car c ON c.id = e.car_id AND c.kind IN ('BEV', 'PHEV')
+        JOIN garagebooks.lease l ON l.car_id = e.car_id
+             AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN l.start_date AND l.end_date
+        WHERE e.id = p_expense AND NOT k.has_litres AND e.litres IS NULL
+          AND garagebooks.charging_method(e.car_id, garagebooks.fbt_year((e.occurred_at AT TIME ZONE tz)::date)) = 'per_km'
+          AND NOT EXISTS (SELECT 1 FROM garagebooks.expense_claim x WHERE x.expense_id = e.id)
+          AND NOT EXISTS (SELECT 1 FROM garagebooks.provider_claim x WHERE x.expense_id = e.id)
+          AND NOT EXISTS (SELECT 1 FROM garagebooks.provider_transaction x
+                          WHERE x.expense_id = e.id AND x.kind = 'direct_payment'))
+$fn$;
+
+-- The reimbursement again, for the years claimed by the kilometre. A plug-in hybrid is paid for its electric kilometres
+-- only (PCG 2024/2): total km less the petrol kilometres (litres bought / hybrid-mode L per 100 km), worked out over the
+-- FBT year and shared over its segments by distance. km and amount are NULL when something needed is unknown (no
+-- consumption figure, no fill-up recorded, one without litres or after a missed one, more petrol km than km): never 0.
+CREATE OR REPLACE FUNCTION garagebooks.home_charging_segments(tz text)
+RETURNS TABLE (car_id smallint, lease_id integer, fbt_year integer, income_year integer, km numeric, amount numeric,
+               tax_saved numeric)
+LANGUAGE sql STABLE
+AS $fn$
+    WITH segment AS (
+        SELECT l.car_id, l.id AS lease_id, c.kind, c.hybrid_l_per_100km AS per100,
+               greatest(l.start_date, p.first_day) AS first_day,
+               least(l.end_date, p.last_day, (now() AT TIME ZONE tz)::date) AS last_day
+        FROM garagebooks.lease l
+        JOIN garagebooks.car c ON c.id = l.car_id AND c.kind IN ('BEV', 'PHEV')
+        CROSS JOIN LATERAL generate_series(extract(year FROM l.start_date)::int - 1,
+                                           extract(year FROM l.end_date)::int) y
+        CROSS JOIN LATERAL (VALUES (make_date(y, 4, 1), make_date(y, 6, 30)),
+                                   (make_date(y, 7, 1), make_date(y + 1, 3, 31))) p(first_day, last_day)
+        WHERE garagebooks.charging_method(l.car_id, garagebooks.fbt_year(p.first_day)) = 'per_km'),
+    driven AS (
+        SELECT s.*, garagebooks.fbt_year(s.first_day) AS year, d.km AS total_km, f.fills, f.litres, f.bad
+        FROM segment s
+        CROSS JOIN LATERAL (SELECT garagebooks.odometer_at(s.car_id::integer, s.first_day::timestamp AT TIME ZONE tz) AS a,
+                                   garagebooks.odometer_at(s.car_id::integer, least((s.last_day + 1)::timestamp
+                                                                                AT TIME ZONE tz, now())) AS b) o
+        CROSS JOIN LATERAL (SELECT CASE WHEN o.b >= o.a THEN round((o.b - o.a)::numeric, 1) END AS km) d
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS fills, COALESCE(sum(e.litres), 0) AS litres,
+                   COALESCE(bool_or(e.litres IS NULL OR e.missed_fill), false) AS bad
+            FROM garagebooks.expense e
+            JOIN garagebooks.category k ON k.id = e.category_id AND k.budget_pool = 'fuel_charging'
+            WHERE e.car_id = s.car_id AND (k.has_litres OR e.litres IS NOT NULL)
+              AND (e.occurred_at AT TIME ZONE tz)::date BETWEEN s.first_day AND s.last_day) f
+        WHERE s.first_day <= s.last_day),
+    yearly AS (
+        SELECT d.*, sum(d.total_km) OVER w AS year_km, count(*) OVER w - count(d.total_km) OVER w AS unknown,
+               sum(d.fills) OVER w AS year_fills, sum(d.litres) OVER w AS year_litres, bool_or(d.bad) OVER w AS year_bad
+        FROM driven d
+        WINDOW w AS (PARTITION BY d.car_id, d.lease_id, d.year)),
+    electric AS (
+        SELECT y.*,
+               CASE WHEN y.kind = 'BEV' THEN y.total_km
+                    WHEN y.per100 IS NULL OR y.unknown > 0 OR y.year_fills = 0 OR y.year_bad OR y.year_km <= 0
+                         OR y.year_km < y.year_litres * 100 / y.per100 THEN NULL
+                    ELSE round(y.total_km * (y.year_km - y.year_litres * 100 / y.per100) / y.year_km, 1) END AS paid_km
+        FROM yearly y)
+    SELECT s.car_id, s.lease_id, s.year, garagebooks.income_year(s.first_day), s.paid_km,
+           round(s.paid_km * rate.cents_per_km / 100, 2),
+           round(round(s.paid_km * rate.cents_per_km / 100, 2)
+                 * garagebooks.marginal_rate('employee', s.first_day) / 100, 2)
+    FROM electric s
+    LEFT JOIN LATERAL (SELECT r.cents_per_km FROM garagebooks.ev_charging_rate r
+                       WHERE r.fbt_year <= s.year ORDER BY r.fbt_year DESC LIMIT 1) rate ON true
+$fn$;
+
+-- One row per car that declarations have been set up for. `selected`: it gets them now (the rest is kept when not).
+-- found_*: the newest accepted form in its folder, as last looked.
+CREATE TABLE IF NOT EXISTS garagebooks.declaration_car (
+    car_id            smallint PRIMARY KEY REFERENCES garagebooks.car (id) ON DELETE CASCADE,
+    selected          boolean NOT NULL DEFAULT true,
+    folder_id         text,
+    folder_path       text,
+    previous_date     date,
+    previous_odometer integer CHECK (previous_odometer >= 0),
+    problem           text,
+    problem_at        timestamptz,
+    found_name        text,
+    found_date        date,
+    found_odometer    integer
+);
+-- The one car and folder of the single settings row move to its own row, once (car_id is emptied as they go).
+INSERT INTO garagebooks.declaration_car (car_id, folder_id, folder_path, previous_date, previous_odometer)
+SELECT car_id, folder_id, folder_path, previous_date, previous_odometer
+FROM garagebooks.declaration_setting WHERE car_id IS NOT NULL
+ON CONFLICT (car_id) DO NOTHING;
+UPDATE garagebooks.declaration_setting SET car_id = NULL, folder_id = NULL, folder_path = NULL, previous_date = NULL,
+       previous_odometer = NULL WHERE car_id IS NOT NULL;
+
+-- One unfinished declaration for each car (it was one in all).
+DROP INDEX IF EXISTS garagebooks.declaration_one_open_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS declaration_one_open_car_idx ON garagebooks.declaration (car_id)
+    WHERE status IN ('prepared', 'uploaded', 'sending', 'failed');
+
+-- Files that are declarations (in a declarations folder, or a PDF with the form's fields): never imported.
+CREATE TABLE IF NOT EXISTS garagebooks.declaration_file (
+    ref         text PRIMARY KEY,
+    declaration boolean NOT NULL
+);
+
+-- Who the mailbox's and the sending sign-ins are (their addresses): a later sign-in that adds a permission, or renews
+-- one, must be the same account.
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS mail_login text;
+ALTER TABLE garagebooks.onedrive_account ADD COLUMN IF NOT EXISTS send_login text;

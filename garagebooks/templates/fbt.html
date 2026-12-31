@@ -18,6 +18,29 @@
   {% if following is not none %}<a id="fbt-next" class="button secondary-link" href="{{ url_for('car_fbt', car_id=car.id, year=following) }}">{{ label(following) }} →</a>{% endif %}
 </nav>
 
+{% if car.kind in ('BEV', 'PHEV') %}
+<section class="card stack fbt" id="charging" aria-labelledby="fbt-charging">
+  <h2 id="fbt-charging">Home charging in this FBT year</h2>
+  <p>Claimed as <strong id="charging-method">{{ 'cents per km' if method == 'per_km' else 'actual costs' }}</strong>{% if report.year not in methods %} <small>(as the years before; actual costs until you choose)</small>{% endif %}.</p>
+  <form method="post" action="{{ url_for('car_charging_method', car_id=car.id) }}" class="row">
+    <input type="hidden" name="year" value="{{ report.year }}">
+    <label>Claim
+      <select name="method">
+        <option value=""{{ ' selected' if report.year not in methods }}>Same as the year before</option>
+        <option value="actual"{{ ' selected' if methods.get(report.year) == 'actual' }}>Actual costs</option>
+        <option value="per_km"{{ ' selected' if methods.get(report.year) == 'per_km' }}>Cents per km</option>
+      </select></label>
+    {% if car.kind == 'PHEV' %}
+    <label>Petrol use in hybrid mode (L/100 km)
+      <input type="number" name="hybrid_l_per_100km" min="0.01" max="99" step="0.01" value="{{ car.hybrid_l_per_100km or '' }}">
+      <small>The manufacturer's combined "Condition B" figure, used for the ATO's per-kilometre method.</small></label>
+    {% endif %}
+    <button type="submit" class="button secondary">Save claim method</button>
+  </form>
+  <p><small>Cents per km: the provider pays the ATO's rate for the distance driven, so charging expenses aren't claimed{% if car.kind == 'PHEV' %} (petrol still is) and only the electric kilometres count{% endif %}.</small></p>
+</section>
+{% endif %}
+
 <section class="card stack fbt" aria-labelledby="fbt-tax">
   <h2 id="fbt-tax">Taxable value and contributions</h2>
   <dl class="facts">
@@ -198,19 +221,19 @@
   <div id="fbt-reimbursement">
     <h3>Home charging reimbursement</h3>
     {% if r.km is none %}
-    <p><strong class="unavailable">Not known.</strong> The odometer isn't known at the start or the end of the days the car was held, so the distance driven
-      can't be worked out. It comes from TeslaMate or from readings you enter on the <a href="{{ url_for('cars_page') }}">Cars</a> page, and is never counted as nothing.</p>
+    <p><strong class="unavailable">Not known</strong>: {{ r.reason }}. The distance comes from TeslaMate or from readings you enter on the
+      <a href="{{ url_for('cars_page') }}">Cars</a> page{% if car.kind == 'PHEV' %}, the petrol from the fill-ups entered as expenses{% endif %}; nothing missing is counted as nothing.</p>
     {% elif not r.rate %}
     <p><strong class="unavailable">There is no rate</strong> in <a href="{{ url_for('settings_tax') }}">Settings</a> for FBT {{ report.year }} or any earlier year,
       so the reimbursement for the {{ r.km|km }} driven can't be worked out.</p>
     {% else %}
-    <p>{{ r.km|km }} driven while held and leased in this FBT year × {{ r.rate[1] }} cents per km
+    <p>{{ r.km|km }} {% if car.kind == 'PHEV' %}of the {{ r.total_km|km }} driven, taken as electric (the rest is the petrol bought ÷ {{ car.hybrid_l_per_100km }} L/100 km),{% else %}driven{% endif %} while held and leased in this FBT year × {{ r.rate[1] }} cents per km
       = <strong>{{ r.result.amount|money }}</strong>. At your marginal rate for the income year (or years) of those days the tax saved on it is <strong>{{ r.result.tax_saved|money }}</strong>.</p>
     {% if r.rate[0] != report.year %}
     <p><small>The rate used is the one for {{ label(r.rate[0]) }}, the latest year with one in <a href="{{ url_for('settings_tax') }}">Settings</a>:
       there is none for {{ label(report.year) }}.</small></p>{% endif %}
     {% endif %}
-    <p><small>The reimbursement is the distance times the ATO's cents-per-km rate for home charging an electric car, for the days held under a lease that has it ticked, up to today.</small></p>
+    <p><small>The reimbursement is the distance times the ATO's cents-per-km rate for home charging an electric car, for the days held under a lease in an FBT year claimed by the kilometre, up to today.</small></p>
   </div>
   {% endif %}
   <p><small>An expense paid from the package has its GST claimed back (1/11 of an invoice, or the GST entered on it where a category's GST only partly applies) and the rest comes from pre-tax salary, so it costs less than
