@@ -67,7 +67,7 @@ header .add { white-space: nowrap; }
   html:not(.js) .bar { flex-wrap: wrap; }
   html:not(.js) header nav { display: flex; order: 3; flex-basis: 100%; margin: 0 -.5rem; }
   html.js header nav a:not(.keep) { display: none; }
-  .bar { column-gap: .6rem; }
+  .bar { column-gap: .5rem; }   /* .6rem was a pixel too wide for a 320px screen */
   .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* the icon is the home link on a phone: Cars and Reminders need the room */
   html.js header nav a.keep { padding: .4rem .45rem; }   /* Cars and Reminders both stay in the bar on a phone */
   html.js header.menu-open nav a:not(.keep) { display: block; order: 4; }
@@ -177,8 +177,9 @@ input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--accen
 @media (max-width: 40rem) {
   .page-head { flex-direction: column; align-items: start; }
   .total { text-align: left; }
-  .filter { display: grid; grid-template-columns: 1fr 1fr; }
-  .filter select, .filter label:first-child select { width: 100%; }
+  /* minmax(0, ...): a date field's own width would otherwise push the two columns off a narrow screen. */
+  .filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter select, .filter label:first-child select, .filter input[type=date] { width: 100%; min-width: 0; }
   .filter .view-toggle { justify-self: end; }
 }
 
@@ -258,16 +259,18 @@ col.c-claim { width: var(--col-claim, 22%); }
 [data-view=tiles] .card.list .filter { padding: 0 0 1rem; border: 0; }
 [data-view=tiles] .card.list .empty { padding: 0; }
 [data-view=tiles] .list .table-wrap { overflow: visible; }
-[data-view=tiles] .list tr { display: grid; grid-template-columns: 1fr auto auto; gap: .25rem .9rem; align-items: center; padding: .8rem 1rem; }
+[data-view=tiles] .list tr { display: grid; grid-template-columns: 1fr auto auto; gap: .25rem .9rem; align-items: center; align-content: start; padding: .8rem 1rem; }
 [data-view=tiles] .list td, [data-view=tiles] .list td.num { display: block; width: auto; min-width: 0; padding: 0; }
 [data-view=tiles] .list td[data-label]::before { content: none; }
 [data-view=tiles] .list td.vendor { grid-area: 1 / 1; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
 [data-view=tiles] .list td.amount { grid-area: 1 / 2 / auto / -1; font-size: 1.05rem; }
+/* The notes under an amount (an invoice check, say) wrap: a long one would otherwise take the whole card. */
+[data-view=tiles] .list td.amount small { max-width: 9rem; margin-left: auto; }
 [data-view=tiles] .list td.cat { grid-area: 2 / 1; text-align: left; }
 [data-view=tiles] .list td.date { grid-area: 2 / 2 / auto / -1; color: var(--muted); font-size: .85rem; }
 [data-view=tiles] .list td.odo { grid-area: 3 / 1; text-align: left; font-size: .85rem; margin-top: .2rem; }
 [data-view=tiles] .list td.inv { grid-area: 3 / 2; margin-top: .2rem; }
-[data-view=tiles] .list td.inv.none { display: none; }
+[data-view=tiles] .list td.inv.none, [data-view=tiles] .list td.odo.none { display: none; }
 [data-view=tiles] .list td.actions { grid-area: 3 / 3; margin-top: .2rem; }
 [data-view=tiles] .list td.claim-state { grid-area: 4 / 1 / auto / -1; text-align: left; font-size: .85rem; margin-top: .2rem; }
 [data-view=tiles] .list td.claim-state.none { display: none; }

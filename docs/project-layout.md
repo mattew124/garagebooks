@@ -499,6 +499,7 @@ The real app driven by Chromium (`make test-e2e`). CI runs these.
 | `test_pages.py` | Every primary page opens cleanly. |
 | `test_pages_more.py` | Cars, leases, FBT, imports, Tesla and reminders. |
 | `test_workflows.py` | What an owner does: add, find, change, delete. |
+| `test_tiles.py` | Nothing in the list's tiles is squashed, on the All and Claims pages. |
 | `test_forms.py` | The Add and Edit forms. |
 | `test_category_fields.py` | Each category shows only its own fields. |
 | `test_scripts.py` | What the pages' scripts do. |
