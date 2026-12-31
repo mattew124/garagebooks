@@ -33,22 +33,29 @@ def live_server(connector, live_server):      # the app reads the connector's ad
 
 @pytest.fixture()
 def charges(admin, demo):
-    """A lease on the first car and two Tesla site charges in it, each with its invoice's note: one that cost money
-    (claimable) and one that cost nothing (not). -> (claimable id, ineligible id)."""
+    """A lease on the first car and two Tesla site charges in it, each with its invoice's note, a PDF and a TeslaMate
+    charge to link to: one that cost money (claimable) and one that cost nothing (not), the latter too far from any
+    odometer reading to estimate one. Reminders are overdue, so the header carries its badge.
+    -> (claimable id, ineligible id)."""
     admin.execute("INSERT INTO garagebooks.lease (car_id, financier, start_date, end_date, term_months, pay_frequency)"
                   " VALUES (1, 'Example Finance', '2025-01-01', '2028-01-01', 36, 'fortnightly')")
+    before = admin.execute("SELECT grafana_url FROM garagebooks.setting WHERE id = 1").fetchone()["grafana_url"]
+    admin.execute("UPDATE garagebooks.setting SET grafana_url = 'https://grafana.example/d/garagebooks-tco' WHERE id = 1")
+    for title in ("Wiper blades", "Cabin filter", "Brake fluid"):
+        admin.execute("INSERT INTO garagebooks.reminder (car_id, title, due_date) VALUES (1, %s, '2020-01-01')", (title,))
     ids = []
-    for n, amount in enumerate(("9.23", "0.00")):
+    for n, (amount, day) in enumerate((("9.23", "2025-12-01"), ("0.00", "2026-06-01"))):
         eid = admin.execute(
-            "INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor) "
-            "SELECT 1, id, '2025-12-01 04:00+00', %s, %s FROM garagebooks.category WHERE name = 'Charging' RETURNING id",
-            (amount, SITE)).fetchone()["id"]
+            "INSERT INTO garagebooks.expense (car_id, category_id, occurred_at, amount, vendor, invoice_url,"
+            " teslamate_charge_id) SELECT 1, id, %s::date + time '12:00', %s, %s, 'https://example.com/invoice.pdf', %s"
+            " FROM garagebooks.category WHERE name = 'Charging' RETURNING id", (day, amount, SITE, n + 1)).fetchone()["id"]
         admin.execute("INSERT INTO garagebooks.tesla_charge (session_id, car_id, started_at, amount, currency, expense_id,"
                       " corrected_from) VALUES (%s, 1, '2025-12-01 04:00+00', 9.23, 'AUD', %s, 8.39)", (f"session-{n}", eid))
         ids.append(eid)
     yield tuple(ids)
     admin.execute("DELETE FROM garagebooks.tesla_charge")
     admin.execute("DELETE FROM garagebooks.lease")
+    admin.execute("UPDATE garagebooks.setting SET grafana_url = %s WHERE id = 1", (before,))
 
 
 @pytest.mark.parametrize("width", [320, 390, 1280], ids=["small-phone", "phone", "desktop"])
