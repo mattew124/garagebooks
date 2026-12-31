@@ -1,0 +1,1 @@
+The CBOM identifies each use of cryptography by its file, function and statement instead of its line number, so it changes only when the cryptography does. The copy attached to a release still has line numbers.
