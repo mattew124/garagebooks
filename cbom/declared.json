@@ -507,12 +507,19 @@
     },
     {
       "id": "tls-github",
-      "name": "TLS client: GitHub releases",
-      "purpose": "Checks for a newer release.",
+      "name": "TLS client: GitHub",
+      "purpose": "Checks for a newer release, and reads the record of TeslaMate releases the running version is confirmed with.",
       "sources": [
         {
           "file": "garagebooks/updates.py",
           "contains": "api.github.com",
+          "covers": [
+            "urllib.request"
+          ]
+        },
+        {
+          "file": "garagebooks/confirmed.py",
+          "contains": "raw.githubusercontent.com",
           "covers": [
             "urllib.request"
           ]
