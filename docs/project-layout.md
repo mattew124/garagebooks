@@ -130,6 +130,7 @@ One module per area. Each has a `register(app, ctx)`.
 | `acar_confirm.py` | Checks and saves an aCar import. |
 | `linkt_import.py` | Linkt upload, preview and save. |
 | `statement_match.py` | The bank statement check. |
+| `place_suggest.py` | Addresses suggested for a Location box. |
 | `statement_stations.py` | Choosing petrol stations for matched payments. |
 | `new_invoices.py` | The buttons on a new-invoice notice. |
 | `invoice_files.py` | Serves invoices kept in the server's folder. |
@@ -229,6 +230,7 @@ Served to the browser. There are no inline scripts, because the Content-Security
 | `view.js` | Applies the rows or tiles choice and column widths before the page draws. |
 | `claims.js` | The claim page's provider sign-in. |
 | `stations.js` | Choosing a petrol station from a list or map. |
+| `suggest.js` | The list of addresses under a Location box. |
 | `pdf-viewer.js` | Draws an invoice PDF with pdf.js. |
 | `icon-32.png` | App icon, 32 px. |
 | `icon-64.png` | App icon, 64 px. |
@@ -468,6 +470,7 @@ Mostly run through `make`.
 | `test_statement_match.py` | Matching bank statements. |
 | `test_statement_stations.py` | Choosing stations for statement payments. |
 | `test_station_lookup.py` | Finding a receipt's station. |
+| `test_suggest.py` | Address suggestions and the point of the one picked. |
 | `test_station_relocate.py` | Moving fuel expenses to their station's point. |
 | `test_stop_hook.py` | The Claude Code Stop hook. |
 | `test_sweep.py` | `sweep.sh`. |
