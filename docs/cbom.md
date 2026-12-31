@@ -44,6 +44,9 @@ make cbom-check
 What CI runs: fails if the file is out of date, a declaration no longer matches the code, or the gate finds weak
 cryptography the baseline does not accept.
 
+A use is known by its file, function and statement, not its line, so code that only moves or is laid out differently
+passes. A failure names each statement that changed. For line numbers, see `.dev/cbom/cbom-lines.cdx.json`.
+
 ```bash
 make cbom IMAGE=garagebooks:dev
 ```
