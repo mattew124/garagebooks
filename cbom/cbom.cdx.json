@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:5da782a7-c471-86aa-a38e-fe4a30f5e683",
+  "serialNumber": "urn:uuid:cd5493d4-6901-849d-919e-38ac26c924b1",
   "version": 1,
   "metadata": {
     "component": {
@@ -15,7 +15,7 @@
         {
           "type": "application",
           "name": "cbom-kit",
-          "version": "0.1.0"
+          "version": "0.2.0"
         },
         {
           "type": "application",
@@ -55,8 +55,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:legacy-fernet@garagebooks/secretbox.py#SecretBox.__init__:36959a9abad6:1",
             "location": "garagebooks/secretbox.py",
-            "line": 55
+            "symbol": "SecretBox.__init__",
+            "additionalContext": "self._legacy = Fernet(), base64.urlsafe_b64encode()"
           }
         ]
       },
@@ -101,8 +103,9 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:pdfjs-aes128@garagebooks/static/pdfjs/pdf.worker.min.mjs#:b2a54156d9e3:1",
             "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-            "line": 28
+            "additionalContext": "+=16)o.set(r[e],t);return o}}class AES128Cipher extends AESBaseCipher{_rcon=new Uint8Array([141,1..."
           }
         ]
       },
@@ -147,8 +150,9 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:pdfjs-aes256@garagebooks/static/pdfjs/pdf.worker.min.mjs#:0b9fae49fac9:1",
             "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-            "line": 28
+            "additionalContext": "=l^=n[e-16];e++}}return n}}class AES256Cipher extends AESBaseCipher{constructor(e){super();this._..."
           }
         ]
       },
@@ -194,12 +198,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:stored-secret-aead@garagebooks/secretbox.py#<module>:2c1ef8a63198:1",
             "location": "garagebooks/secretbox.py",
-            "line": 21
+            "symbol": "<module>",
+            "additionalContext": "from cryptography.hazmat.primitives.ciphers.aead import AESGCM"
           },
           {
+            "bom-ref": "decl:stored-secret-aead@garagebooks/secretbox.py#SecretBox.__init__:ae285dd9e7a7:1",
             "location": "garagebooks/secretbox.py",
-            "line": 54
+            "symbol": "SecretBox.__init__",
+            "additionalContext": "self._aead = AESGCM(), HKDF().derive(), hashes.SHA384()"
           }
         ]
       },
@@ -236,8 +244,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:connector-transport@garagebooks/claims.py#from_env:16516373cf19:1",
             "location": "garagebooks/claims.py",
-            "line": 346
+            "symbol": "from_env",
+            "additionalContext": "raise RuntimeError()"
           }
         ]
       },
@@ -285,8 +295,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:connector-shared-token@garagebooks/claims.py#Connector:93f56d80d5e0:1",
             "location": "garagebooks/claims.py",
-            "line": 181
+            "symbol": "Connector",
+            "additionalContext": "a docstring or bare literal"
           }
         ]
       },
@@ -327,8 +339,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:connector-signing-key@garagebooks/claims.py#Connector._signed:59f442dbbd08:1",
             "location": "garagebooks/claims.py",
-            "line": 199
+            "symbol": "Connector._signed",
+            "additionalContext": "key = serialization.load_pem_private_key()"
           }
         ]
       },
@@ -367,20 +381,28 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:constant-time-compare@garagebooks/noticeaccept.py#_tapped:1f2116780a3e:1",
             "location": "garagebooks/noticeaccept.py",
-            "line": 44
+            "symbol": "_tapped",
+            "additionalContext": "if hmac.compare_digest()"
           },
           {
+            "bom-ref": "decl:constant-time-compare@garagebooks/routes/new_invoices.py#_with_token:cd3bdd9f1e59:1",
             "location": "garagebooks/routes/new_invoices.py",
-            "line": 40
+            "symbol": "_with_token",
+            "additionalContext": "if hmac.compare_digest()"
           },
           {
+            "bom-ref": "decl:constant-time-compare@garagebooks/routes/onedrive_routes.py#microsoft_callback:4def7bbcf2c3:1",
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 200
+            "symbol": "microsoft_callback",
+            "additionalContext": "if datetime.now(), hmac.compare_digest(), request.cookies.get()"
           },
           {
+            "bom-ref": "decl:constant-time-compare@garagebooks/routes/tesla_routes.py#_sign_in_is_ours:1bcd9a26737f:1",
             "location": "garagebooks/routes/tesla_routes.py",
-            "line": 180
+            "symbol": "_sign_in_is_ours",
+            "additionalContext": "return bool(), datetime.now(), hmac.compare_digest(), request.cookies.get()"
           }
         ]
       },
@@ -417,8 +439,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:connector-token-es384@garagebooks/claims.py#Connector._signed:5e5509bd4dda:1",
             "location": "garagebooks/claims.py",
-            "line": 203
+            "symbol": "Connector._signed",
+            "additionalContext": "algorithm = ..."
           }
         ]
       },
@@ -460,12 +484,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:declaration-signature@garagebooks/pdfform.py#new_certificate:4230b1d6954d:1",
             "location": "garagebooks/pdfform.py",
-            "line": 160
+            "symbol": "new_certificate",
+            "additionalContext": "key = ec.generate_private_key(), ec.SECP384R1()"
           },
           {
+            "bom-ref": "decl:declaration-signature@garagebooks/pdfform.py#sign:47299c51bfaa:1",
             "location": "garagebooks/pdfform.py",
-            "line": 189
+            "symbol": "sign",
+            "additionalContext": "meta = signers.PdfSignatureMetadata()"
           }
         ]
       },
@@ -506,8 +534,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:connector-token-eddsa@garagebooks/claims.py#Connector._signed:38811b599124:1",
             "location": "garagebooks/claims.py",
-            "line": 205
+            "symbol": "Connector._signed",
+            "additionalContext": "algorithm = ..."
           }
         ]
       },
@@ -548,8 +578,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:stored-secret-key@garagebooks/secretbox.py#SecretBox.__init__:01e5b483fe5d:1",
             "location": "garagebooks/secretbox.py",
-            "line": 51
+            "symbol": "SecretBox.__init__",
+            "additionalContext": "if len()"
           }
         ]
       },
@@ -589,8 +621,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:stored-secret-kdf@garagebooks/secretbox.py#SecretBox.__init__:ae285dd9e7a7:1",
             "location": "garagebooks/secretbox.py",
-            "line": 54
+            "symbol": "SecretBox.__init__",
+            "additionalContext": "self._aead = AESGCM(), HKDF().derive(), hashes.SHA384()"
           }
         ]
       },
@@ -630,8 +664,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:legacy-fernet-mac@garagebooks/secretbox.py#SecretBox.decrypt:e0febc52b830:1",
             "location": "garagebooks/secretbox.py",
-            "line": 63
+            "symbol": "SecretBox.decrypt",
+            "additionalContext": "return self._legacy.decrypt()"
           }
         ]
       },
@@ -674,8 +710,9 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:pdfjs-md5@garagebooks/static/pdfjs/pdf.worker.min.mjs#:0a76e0b016ce:1",
             "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-            "line": 28
+            "additionalContext": "1560198380,1309151649,-145523070,-1120210379,718787259,-343485551]))}};function calculateMD5(e,t,..."
           }
         ]
       },
@@ -716,8 +753,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:notify-transport@garagebooks/notify.py#_open:09c2d15efb88:1",
             "location": "garagebooks/notify.py",
-            "line": 65
+            "symbol": "_open",
+            "additionalContext": "request = urllib.request.Request()"
+          },
+          {
+            "bom-ref": "decl:notify-transport@garagebooks/notify.py#_post:c3288468c4a6:1",
+            "location": "garagebooks/notify.py",
+            "symbol": "_post",
+            "additionalContext": "request = urllib.request.Request()"
           }
         ]
       },
@@ -766,12 +811,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:oauth-state-cookie@garagebooks/routes/onedrive_routes.py#start_sign_in:7731c1378a80:1",
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 174
+            "symbol": "start_sign_in",
+            "additionalContext": "resp.set_cookie()"
           },
           {
+            "bom-ref": "decl:oauth-state-cookie@garagebooks/routes/tesla_routes.py#tesla_connect:482c6d3f91d2:1",
             "location": "garagebooks/routes/tesla_routes.py",
-            "line": 168
+            "symbol": "tesla_connect",
+            "additionalContext": "resp.set_cookie()"
           }
         ]
       },
@@ -812,8 +861,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:declaration-signing-key@garagebooks/declarations.py#certificate:80f0714a13ca:1",
             "location": "garagebooks/declarations.py",
-            "line": 429
+            "symbol": "certificate",
+            "additionalContext": "db.save_declaration_settings(), ctx.secret_box.encrypt().decode(), key.encode()"
           }
         ]
       },
@@ -852,32 +903,46 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:random-source@garagebooks/claims.py#Connector._signed:6e401a6c4813:1",
             "location": "garagebooks/claims.py",
-            "line": 215
+            "symbol": "Connector._signed",
+            "additionalContext": "return jwt.encode(), secrets.token_urlsafe()"
           },
           {
+            "bom-ref": "decl:random-source@garagebooks/drivestore.py#DriveStore.sync:b672eaeeb90b:1",
             "location": "garagebooks/drivestore.py",
-            "line": 121
+            "symbol": "DriveStore.sync",
+            "additionalContext": "mine = uuid.uuid4()"
           },
           {
+            "bom-ref": "decl:random-source@garagebooks/invoicewatch.py#_note:366489a4b3a9:1",
             "location": "garagebooks/invoicewatch.py",
-            "line": 44
+            "symbol": "_note",
+            "additionalContext": "conn.execute(), guess.get(), _clip(), _amount(), secrets.token_urlsafe()"
           },
           {
+            "bom-ref": "decl:random-source@garagebooks/onedrive.py#new_pkce:15fdf1a85d96:1",
             "location": "garagebooks/onedrive.py",
-            "line": 151
+            "symbol": "new_pkce",
+            "additionalContext": "verifier = secrets.token_urlsafe()"
           },
           {
+            "bom-ref": "decl:random-source@garagebooks/secretbox.py#SecretBox.encrypt:c4b67231b279:1",
             "location": "garagebooks/secretbox.py",
-            "line": 58
+            "symbol": "SecretBox.encrypt",
+            "additionalContext": "nonce = os.urandom()"
           },
           {
+            "bom-ref": "decl:random-source@garagebooks/storage.py#LocalFolder.upload:aa99f79c4a4c:1",
             "location": "garagebooks/storage.py",
-            "line": 320
+            "symbol": "LocalFolder.upload",
+            "additionalContext": "tmp = secrets.token_hex()"
           },
           {
+            "bom-ref": "decl:random-source@garagebooks/tesla.py#Fleet.new_state:08f3974030bd:1",
             "location": "garagebooks/tesla.py",
-            "line": 131
+            "symbol": "Fleet.new_state",
+            "additionalContext": "return secrets.token_urlsafe()"
           }
         ]
       },
@@ -913,8 +978,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:database-transport@garagebooks/db.py#connect:4493ba3de421:1",
             "location": "garagebooks/db.py",
-            "line": 96
+            "symbol": "connect",
+            "additionalContext": "return psycopg.connect(), dsn()"
+          },
+          {
+            "bom-ref": "decl:database-transport@garagebooks/db.py#migrate:d9a08e9882cb:1",
+            "location": "garagebooks/db.py",
+            "symbol": "migrate",
+            "additionalContext": "conn = psycopg.connect(), dsn()"
           }
         ]
       },
@@ -963,8 +1036,9 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:python-tls-defaults@Dockerfile#:74dff6bded81:1",
             "location": "Dockerfile",
-            "line": 1
+            "additionalContext": "FROM python:3.15-slim"
           }
         ]
       },
@@ -1020,8 +1094,9 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:pdfjs-rc4@garagebooks/static/pdfjs/pdf.worker.min.mjs#:f0da19749758:1",
             "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-            "line": 28
+            "additionalContext": "65032,65033,65034,65035,65036,65037,65038,65039,65279]);class ARCFourCipher{a=0;b=0;constructor(e..."
           }
         ]
       },
@@ -1063,8 +1138,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "det:4108fff011d7@garagebooks/pdfform.py#new_certificate:4230b1d6954d:1",
             "location": "garagebooks/pdfform.py",
-            "line": 160
+            "symbol": "new_certificate",
+            "additionalContext": "key = ec.generate_private_key(), ec.SECP384R1()"
           }
         ]
       },
@@ -1091,8 +1168,9 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:pdfjs-sha2@garagebooks/static/pdfjs/pdf.worker.min.mjs#:3b9987bcb792:1",
             "location": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-            "line": 28
+            "additionalContext": "rotr(e,17)^rotr(e,19)^e>>>10}function calculateSHA256(e,t,a){let n=1779033703,s=3144134277,r="
           }
         ]
       },
@@ -1132,23 +1210,28 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "det:116778b24f15@garagebooks/claims.py#thumbprint:db71e2fda6b7:1",
             "location": "garagebooks/claims.py",
-            "line": 154,
-            "additionalContext": "RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
+            "symbol": "thumbprint",
+            "additionalContext": "return b64url(), hashlib.sha256().digest(), b64url().encode(): RFC 8037 JWK thumbprint of an Ed25519 key: the kid of connector tokens"
           },
           {
+            "bom-ref": "det:116778b24f15@garagebooks/declarations.py#_form_from_connector:888f8ff1799d:1",
             "location": "garagebooks/declarations.py",
-            "line": 551
+            "symbol": "_form_from_connector",
+            "additionalContext": "if hashlib.sha256().hexdigest(), reply.body.get(), len()"
           },
           {
+            "bom-ref": "det:116778b24f15@garagebooks/llm.py#Gemini.read_photo:f65dd5e0813a:1",
             "location": "garagebooks/llm.py",
-            "line": 163,
-            "additionalContext": "Key of the in-memory cache of answers about one photo (not a security control)"
+            "symbol": "Gemini.read_photo",
+            "additionalContext": "key = hashlib.sha256().hexdigest(), tuple(): Key of the in-memory cache of answers about one photo (not a security control)"
           },
           {
+            "bom-ref": "det:116778b24f15@garagebooks/onedrive.py#new_pkce:2c034c15cb65:1",
             "location": "garagebooks/onedrive.py",
-            "line": 152,
-            "additionalContext": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
+            "symbol": "new_pkce",
+            "additionalContext": "challenge = base64.urlsafe_b64encode().rstrip().decode(), hashlib.sha256().digest(), verifier.enc...: PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
           }
         ]
       },
@@ -1172,33 +1255,40 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "det:7fd62a2405c1@garagebooks/claims.py#thumbprint:82360f601573:1",
             "location": "garagebooks/claims.py",
-            "line": 152,
-            "additionalContext": "RFC 7638 JWK thumbprint of a P-384 key: the kid of connector tokens"
+            "symbol": "thumbprint",
+            "additionalContext": "return b64url(), hashlib.sha384().digest(), ....encode(): RFC 7638 JWK thumbprint of a P-384 key: the kid of connector tokens"
           },
           {
+            "bom-ref": "det:7fd62a2405c1@garagebooks/db.py#file_digest:78657f3f95c7:1",
             "location": "garagebooks/db.py",
-            "line": 1236,
-            "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
+            "symbol": "file_digest",
+            "additionalContext": "return hashlib.sha384().hexdigest(): The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
+            "bom-ref": "det:7fd62a2405c1@garagebooks/docinfo.py#sha12:f5e28f7fe401:1",
             "location": "garagebooks/docinfo.py",
-            "line": 13,
-            "additionalContext": "Short identity of a PDF's bytes (not a security control)"
+            "symbol": "sha12",
+            "additionalContext": "return hashlib.sha384().hexdigest(): Short identity of a PDF's bytes (not a security control)"
           },
           {
+            "bom-ref": "det:7fd62a2405c1@garagebooks/pdfform.py#new_certificate:c78604cf19b3:1",
             "location": "garagebooks/pdfform.py",
-            "line": 169
+            "symbol": "new_certificate",
+            "additionalContext": "cert = x509.CertificateBuilder().subject_name().issuer_name().public_key().serial_number().not_va..."
           },
           {
+            "bom-ref": "det:7fd62a2405c1@garagebooks/secretbox.py#SecretBox.__init__:ae285dd9e7a7:1",
             "location": "garagebooks/secretbox.py",
-            "line": 54,
-            "additionalContext": "The hash inside HKDF-SHA-384 that derives the AES key"
+            "symbol": "SecretBox.__init__",
+            "additionalContext": "self._aead = AESGCM(), HKDF().derive(), hashes.SHA384(): The hash inside HKDF-SHA-384 that derives the AES key"
           },
           {
+            "bom-ref": "det:7fd62a2405c1@garagebooks/wiring.py#add_static_versions.version_static:ae8eff196d19:1",
             "location": "garagebooks/wiring.py",
-            "line": 332,
-            "additionalContext": "Cache-busting version of a static file (not a security control)"
+            "symbol": "add_static_versions.version_static",
+            "additionalContext": "static_versions[] = hashlib.sha384().hexdigest(), path.read_bytes(): Cache-busting version of a static file (not a security control)"
           }
         ]
       },
@@ -1223,8 +1313,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-ato@garagebooks/ato.py#get:3161f8da735d:1",
             "location": "garagebooks/ato.py",
-            "line": 5
+            "symbol": "get",
+            "additionalContext": "if ..."
           }
         ]
       },
@@ -1273,12 +1365,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-map-portal@garagebooks/mapdownload.py#<module>:ba121f346df9:1",
             "location": "garagebooks/mapdownload.py",
-            "line": 26
+            "symbol": "<module>",
+            "additionalContext": "_URL = re.compile()"
           },
           {
+            "bom-ref": "decl:tls-map-portal@garagebooks/mapupdates.py#<module>:fa28692739ac:1",
             "location": "garagebooks/mapupdates.py",
-            "line": 17
+            "symbol": "<module>",
+            "additionalContext": "PORTAL = ..."
           }
         ]
       },
@@ -1327,8 +1423,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-gemini@garagebooks/llm.py#<module>:770d6bbdc8e7:1",
             "location": "garagebooks/llm.py",
-            "line": 25
+            "symbol": "<module>",
+            "additionalContext": "API = ..."
           }
         ]
       },
@@ -1377,12 +1475,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-github@garagebooks/confirmed.py#<module>:acac5663f7b2:1",
             "location": "garagebooks/confirmed.py",
-            "line": 18
+            "symbol": "<module>",
+            "additionalContext": "URL = ..."
           },
           {
+            "bom-ref": "decl:tls-github@garagebooks/updates.py#<module>:490faf28a388:1",
             "location": "garagebooks/updates.py",
-            "line": 24
+            "symbol": "<module>",
+            "additionalContext": "API_URL = ..."
           }
         ]
       },
@@ -1431,8 +1533,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-icon-cdn@garagebooks/icons.py#<module>:8004aab782bb:1",
             "location": "garagebooks/icons.py",
-            "line": 32
+            "symbol": "<module>",
+            "additionalContext": "SOURCES = ..."
           }
         ]
       },
@@ -1481,12 +1585,16 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-microsoft@garagebooks/onedrive.py#<module>:6e880731ab91:1",
             "location": "garagebooks/onedrive.py",
-            "line": 38
+            "symbol": "<module>",
+            "additionalContext": "GRAPH = ..."
           },
           {
+            "bom-ref": "decl:tls-microsoft@garagebooks/onedrive.py#<module>:a596b3efb865:1",
             "location": "garagebooks/onedrive.py",
-            "line": 39
+            "symbol": "<module>",
+            "additionalContext": "AUTHORITY = ..."
           }
         ]
       },
@@ -1535,8 +1643,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-nominatim@garagebooks/geocode.py#<module>:7b069a7a7a40:1",
             "location": "garagebooks/geocode.py",
-            "line": 25
+            "symbol": "<module>",
+            "additionalContext": "SEARCH_URL = ..."
           }
         ]
       },
@@ -1585,8 +1695,10 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:tls-tesla@garagebooks/tesla.py#<module>:b0bf6316d7ed:1",
             "location": "garagebooks/tesla.py",
-            "line": 40
+            "symbol": "<module>",
+            "additionalContext": "OAUTH_ENDPOINT = ..."
           }
         ]
       },
@@ -1635,12 +1747,14 @@
       "evidence": {
         "occurrences": [
           {
+            "bom-ref": "decl:proxy-tls-termination@Dockerfile#:6e9d81ad6e01:1",
             "location": "Dockerfile",
-            "line": 45
+            "additionalContext": "EXPOSE 8080"
           },
           {
+            "bom-ref": "decl:proxy-tls-termination@docker-compose.traefik.yml#:a74515753f00:1",
             "location": "docker-compose.traefik.yml",
-            "line": 19
+            "additionalContext": "- \"traefik.http.routers.garagebooks-secure.tls=true\""
           }
         ]
       },

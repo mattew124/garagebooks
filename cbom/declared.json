@@ -486,7 +486,7 @@
       "sources": [
         {
           "file": "garagebooks/ato.py",
-          "contains": "www.ato.gov.au",
+          "contains": "parts.hostname != \"www.ato.gov.au\"",
           "covers": [
             "urllib.request"
           ]
@@ -647,7 +647,8 @@
           "covers": [
             "urllib.request",
             "http.client"
-          ]
+          ],
+          "every": true
         }
       ]
     },
@@ -669,7 +670,8 @@
           "contains": "psycopg.connect(dsn()",
           "covers": [
             "psycopg.connect"
-          ]
+          ],
+          "every": true
         }
       ]
     },
@@ -759,7 +761,7 @@
       "sources": [
         {
           "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-          "contains": "calculateMD5"
+          "contains": "function calculateMD5"
         }
       ]
     },
@@ -825,7 +827,7 @@
       "sources": [
         {
           "file": "garagebooks/static/pdfjs/pdf.worker.min.mjs",
-          "contains": "calculateSHA256"
+          "contains": "function calculateSHA256"
         }
       ]
     }
