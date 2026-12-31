@@ -378,7 +378,8 @@ What the provider holds about you that its forms ask for, to fill [odometer decl
  "values": [{"key": "member_no", "label": "Member number", "value": "AB12345"}]}
 ```
 
-The keys and labels are whatever the connector says: each value can be chosen for a form field, by its label. The last
+The keys and labels are whatever the connector says: each value can be chosen for a form field, by its label. Values
+keyed `given_name` and `surname`, if present, are also the signer's name until one is saved. The last
 answer is kept. A lapsed session answers 409 with `"needs": "signin"`; a connector that doesn't offer the call answers
 404.
 

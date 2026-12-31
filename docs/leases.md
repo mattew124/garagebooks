@@ -120,8 +120,8 @@ FBT year, with links to the previous and next years that have a lease or an expe
 
 - **After tax**: the year's running costs on the invoices and what they cost after tax (TeslaMate's charging
   counted as paid personally), and the year's after-tax cost of running the car. The breakdown by pool or
-  category, and every year side by side, are on the [dashboard](dashboard.md#cost-after-tax). For an electric car
-  whose lease has its home charging reimbursed it adds the
+  category, and every year side by side, are on the [dashboard](dashboard.md#cost-after-tax). For an electric or
+  plug-in hybrid car claiming that year in cents per km it adds the
   [reimbursement](#cost-after-tax): the km driven, the ATO's rate used, the reimbursement and the tax saved on it.
   With no tax bracket chosen under Settings → Tax it says so and shows no after-tax figure.
 
@@ -196,17 +196,18 @@ Then, for a car with a lease:
 - The FBT year report has an **After tax** part, and the dashboard has two panels below the others (see
   [the dashboard](dashboard.md#cost-after-tax)).
 
-For an electric car on a novated or associate lease whose provider reimburses home charging at the ATO's
-cents-per-km rate, tick **Home charging is reimbursed at the ATO's cents-per-km rate** on the lease form (it is
-offered for a battery electric car only: the ATO's rate doesn't cover a plug-in hybrid). The FBT year report then
-shows the reimbursement (the km driven in the days held, times the rate) and the tax saved on it. The ATO's rates
-by FBT year are listed under **Settings → Tax**, with where each came from and when it was last checked: the `ato_rates`
-[scheduled job](scheduled-jobs.md) reads them from the ATO each week, so there is nothing to type. The distance needs the odometer, so with no
-reading it says *not known* rather than counting it as nothing.
+For a battery electric or plug-in hybrid car, the FBT year report has **Home charging in this FBT year**: choose
+whether that year is claimed at **actual costs** or in **cents per km** (the ATO's rate, where your provider offers
+it). A year with no choice follows the year before; until you choose it is actual costs. For a cents-per-km year the
+report shows the reimbursement (the km driven in the days held, times the rate) and the tax saved on it. The ATO's
+rates by FBT year are listed under **Settings → Tax**, with where each came from and when it was last checked: the
+`ato_rates` [scheduled job](scheduled-jobs.md) reads them from the ATO each week, so there is nothing to type. The
+distance needs the odometer, so with no reading it says *not known* rather than counting it as nothing.
 
-Ticking it means home charging is **claimed per kilometre**, with [odometer declarations](odometer-declarations.md):
-that car's charging expenses in the lease's dates are not offered for claiming and count as paid personally (see
-[the calculations](lease-calculations.md)).
+Cents per km means home charging is **claimed per kilometre**, with [odometer declarations](odometer-declarations.md):
+that car's charging expenses on the lease's days in that year are not offered for claiming and count as paid
+personally (see [the calculations](lease-calculations.md)). A plug-in hybrid's petrol is claimed as usual, and only
+its electric kilometres are reimbursed: enter its petrol use in hybrid mode on the same page.
 
 The formulas, their simplifications and a worked example are on
 [Novated lease calculations](lease-calculations.md#cost-after-tax-l5).
@@ -314,7 +315,7 @@ expense stands: claimed (with its reference, status, approved amount and paid da
 **reimbursed it in full**, part paid it, or is still to pay), ready to claim, or why it can't be claimed (its
 category has no claimable pool, it is a refund, or no lease covers its date). **Provider history** is what the
 provider's own transaction list says, with the expense each payment belongs to (through its claim, so part
-payments work), or **No matching expense**. The one exception is an electric car's per-kilometre charging
+payments work), or **No matching expense**. The one exception is a car's per-kilometre charging
 reimbursement, which has no expense. **Sync provider history** fetches the claims and transactions through the
 connector and keeps a copy in the database. The provider's site is slow, so it runs in the background (the page shows
 it and updates itself), and after the first sync it only fetches what is new (**Full resync** goes back to your first

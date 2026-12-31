@@ -5,7 +5,7 @@ registration of your own, entered once in the **Microsoft account** card of the 
 connected on its own, in its own card, with a sign-in that asks only for what it needs: OneDrive for its files, the
 mailbox to read mail. They can be different Microsoft accounts, and disconnecting one leaves the other connected.
 [Odometer declarations](odometer-declarations.md) send by email: from the connected mailbox, whose sign-in then also
-asks for `Mail.Send` (connect it again once), or from a third sign-in on the same registration, made under Settings →
+asks for `Mail.Send` (tick the box when connecting it, or press **Allow sending from** later), or from a third sign-in on the same registration, made under Settings →
 Claims, which asks only to send mail and can be yet another account.
 Entering a new client secret disconnects all of them.
 
