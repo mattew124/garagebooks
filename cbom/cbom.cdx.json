@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:4b87d297-ab03-827d-8e59-d40b5daf217a",
+  "serialNumber": "urn:uuid:07301098-3305-818f-87d0-e79e69136139",
   "version": 1,
   "metadata": {
     "component": {
@@ -368,7 +368,7 @@
         "occurrences": [
           {
             "location": "garagebooks/noticeaccept.py",
-            "line": 43
+            "line": 44
           },
           {
             "location": "garagebooks/routes/new_invoices.py",
@@ -376,7 +376,7 @@
           },
           {
             "location": "garagebooks/routes/onedrive_routes.py",
-            "line": 162
+            "line": 164
           },
           {
             "location": "garagebooks/routes/tesla_routes.py",
@@ -865,7 +865,7 @@
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 145
+            "line": 151
           },
           {
             "location": "garagebooks/secretbox.py",
@@ -1147,7 +1147,7 @@
           },
           {
             "location": "garagebooks/onedrive.py",
-            "line": 146,
+            "line": 152,
             "additionalContext": "PKCE S256 code challenge for the Microsoft sign-in (RFC 7636)"
           }
         ]
@@ -1178,7 +1178,7 @@
           },
           {
             "location": "garagebooks/db.py",
-            "line": 1216,
+            "line": 1235,
             "additionalContext": "The hash a PDF is known by, to recognise the same file again (not a security control)"
           },
           {
@@ -1197,7 +1197,7 @@
           },
           {
             "location": "garagebooks/wiring.py",
-            "line": 329,
+            "line": 332,
             "additionalContext": "Cache-busting version of a static file (not a security control)"
           }
         ]
@@ -1366,7 +1366,7 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "decl:tls-github",
-      "name": "TLS client: GitHub releases",
+      "name": "TLS client: GitHub",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1376,6 +1376,10 @@
       },
       "evidence": {
         "occurrences": [
+          {
+            "location": "garagebooks/confirmed.py",
+            "line": 18
+          },
           {
             "location": "garagebooks/updates.py",
             "line": 24
@@ -1397,7 +1401,7 @@
         },
         {
           "name": "cbom:purpose",
-          "value": "Checks for a newer release."
+          "value": "Checks for a newer release, and reads the record of TeslaMate releases the running version is confirmed with."
         },
         {
           "name": "cbom:tls-verify",
