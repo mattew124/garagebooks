@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from flask import (make_response, redirect, render_template, request,
                    url_for)
 
-from .. import declarations, db, docinfo, drivestore, onedrive, validation
+from .. import code_email, declarations, db, docinfo, drivestore, onedrive, validation
 from ..constants import MESSAGES, STORES
 from .registry import Routes
 from .common import name_example, or_404
@@ -142,9 +142,11 @@ def start_sign_in(ctx, purpose):
 
 def sign_in_scopes(ctx, purpose):
     """What a sign-in asks for. The mailbox asks to send too only where declarations are set to send from it."""
-    if purpose == "mail" and declarations.mailbox_sends(declarations.settings(ctx)):
-        return onedrive.MAIL_SEND_SCOPES
-    return SIGN_INS[purpose][1]
+    if purpose != "mail":
+        return SIGN_INS[purpose][1]
+    with ctx.connect() as conn:
+        write = code_email.wanted(ctx, conn)
+    return onedrive.mail_scopes(write=write, send=declarations.mailbox_sends(declarations.settings(ctx)))
 
 
 @routes.get("/microsoft/callback")

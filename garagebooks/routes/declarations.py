@@ -103,6 +103,7 @@ def claims_code_save(ctx):
         return render_settings(ctx, 400, notice="Choose SMS or email, and give the word in 200 characters or fewer.")
     with ctx.connect() as conn:
         db.save_claims_code(conn, channel, mail_from or claim_lib.mail_word(None))
+        db.save_claims_code_delete(conn, request.form.get("delete_email") == "1")
     return redirect(url_for("settings_claims", msg="claims_code_saved", _anchor="signin-code"), 303)
 
 

@@ -100,6 +100,7 @@ The app. Routes are in [`routes/`](#garagebooksroutes).
 | `claims.py` | Sends an expense and its invoice to a claims connector ([protocol](claims-connector.md)). |
 | `claims_schedule.py` | When to ask the claims provider for news, and sign in to it. |
 | `claims_session.py` | Keeps the connector's provider session in the database, encrypted. |
+| `code_email.py` | Deletes the claims provider's used sign-in code email. |
 | `declarations.py` | Fills, signs, files and emails odometer declarations. |
 | `reminders.py` | Reminders due by date, odometer reading, or both. |
 | `recurrence.py` | The date and odometer arithmetic of repeating reminders. |
@@ -353,6 +354,7 @@ Mostly run through `make`.
 | `test_claims_history.py` | The Claims ledger. |
 | `test_claims_renewal.py` | Asking the provider to pay a registration. |
 | `test_claims_schedule.py` | The claims schedule. |
+| `test_claims_code_delete.py` | Deleting the used sign-in code email. |
 | `test_claims_session.py` | Saving and restoring the provider session. |
 | `test_claims_signing.py` | Signed tokens for the connector. |
 | `test_compat.py` | Behaviour on an untested TeslaMate. |

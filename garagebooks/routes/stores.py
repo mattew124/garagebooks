@@ -67,8 +67,9 @@ def access_token(ctx, mail=False, send=False):
         if mine.get("key") == account[f"{p}refresh_token"] and mine["until"] > time.monotonic():
             return mine["token"]
         try:
-            if purpose == "mail" and "Mail.Send" in (account["mail_scope"] or ""):
-                scopes = onedrive.MAIL_SEND_SCOPES      # only what was consented to can be asked for
+            if purpose == "mail":       # only what was consented to can be asked for
+                had = account["mail_scope"] or ""
+                scopes = onedrive.mail_scopes(write="Mail.ReadWrite" in had, send="Mail.Send" in had)
             tokens = ctx.drive.refresh(account["client_id"], ctx.drive.decrypt(account["client_secret"]),
                                        ctx.drive.decrypt(account[f"{p}refresh_token"]),
                                        scopes=scopes, what=what, where=where)

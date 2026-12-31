@@ -434,6 +434,10 @@ A provider that asks for a code (a text message, say) needs a person. The app dr
    holds none) has that number sent as above, once per email, so the code goes on within one poll of arriving. The
    mailbox is only read, only its Inbox, and only while a code is wanted; a failure reading it is logged and the
    box for the code stays.
+   Once the provider accepts a code read this way, the app moves that one email to Deleted Items, unless you clear
+   **Delete the code email** under Settings, Claims. That needs `Mail.ReadWrite`: a mailbox connected before asks to
+   be reconnected there, and until then the email is left alone. Add the permission to the app registration too if
+   you listed them by hand.
 4. `signed_in` carries on to the claim. `failed` shows `signin.error`.
 
 ### `GET /v1/session` and `PUT /v1/session` (optional)

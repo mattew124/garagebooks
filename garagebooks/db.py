@@ -349,6 +349,23 @@ def get_claims_code(conn):
     return (row["claims_code_channel"] or "sms", row["claims_code_mail_from"] or "") if row else ("sms", "")
 
 
+def get_claims_code_delete(conn):
+    """Whether the sign-in code email is deleted once used (code_email.py)."""
+    row = conn.execute("SELECT claims_code_delete FROM garagebooks.setting WHERE id = 1").fetchone()
+    return bool(row and row["claims_code_delete"])
+
+
+def save_claims_code_delete(conn, delete):
+    conn.execute("UPDATE garagebooks.setting SET claims_code_delete = %s WHERE id = 1", (delete,))
+
+
+def take_code_email(conn):
+    """The email whose code was last sent, forgotten in the same statement so only one caller gets it. Or None."""
+    row = conn.execute("UPDATE garagebooks.claims_schedule s SET code_email = NULL FROM (SELECT id, code_email FROM"
+                       " garagebooks.claims_schedule FOR UPDATE) old WHERE s.id = old.id RETURNING old.code_email").fetchone()
+    return row["code_email"] if row else None
+
+
 def save_claims_code(conn, channel, mail_from):
     conn.execute("UPDATE garagebooks.setting SET claims_code_channel = %s, claims_code_mail_from = %s WHERE id = 1",
                  (channel, mail_from or None))
@@ -379,7 +396,7 @@ def save_notify_accept(conn, on):
 
 CLAIMS_SCHEDULE = {"sync_on": True, "sync_days": 14, "sync_next": None, "sync_tried_at": None, "status_on": True,
                    "status_days": 1, "status_tried_at": None, "signin_on_new": True, "signin_tried_at": None,
-                   "balance": None, "balance_at": None}
+                   "balance": None, "balance_at": None, "code_email": None}
 
 
 def get_claims_schedule(conn):

@@ -65,6 +65,7 @@ class FakeOutlook(FakeMicrosoft):
         super().__init__()
         self.messages = copy.deepcopy(MESSAGES)      # a test may change an attachment
         self.scopes = []
+        self.move_status = 201
 
     def __call__(self, method, url, data=None, headers=None, raw=False):
         headers = headers or {}
@@ -77,7 +78,9 @@ class FakeOutlook(FakeMicrosoft):
             return super().__call__(method, url, data, headers, raw)
         self.calls.append((method, url, data, headers))
         assert headers["Authorization"].startswith("Bearer AT-")
-        assert method == "GET", "the mailbox is only ever read"
+        if method == "POST" and path.endswith("/move"):       # the one write: a used sign-in code email
+            return self.move_status, {}
+        assert method == "GET", "otherwise the mailbox is only read"
         if path.endswith("/me"):
             return 200, {"displayName": "Test Owner", "mail": "owner@example.com"}
         if path.endswith("/mailFolders/msgfolderroot"):

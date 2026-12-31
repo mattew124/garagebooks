@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from flask import (abort, jsonify, redirect, render_template, request,
                    url_for)
 
-from .. import claims as claim_lib, db, jobs, notices, onedrive, storage, tax
+from .. import claims as claim_lib, code_email, db, jobs, notices, onedrive, storage, tax
 from ..constants import MESSAGES
 from .registry import Routes
 from .common import car_or_404, local_day, or_404
@@ -585,7 +585,11 @@ def claims_code_choice(ctx):
     with ctx.connect() as conn:
         channel, mail_from = db.get_claims_code(conn)
         connected = bool(ctx.mailbox and (db.onedrive_account(conn) or {}).get("mail_refresh_token"))
+    with ctx.connect() as conn:
+        delete = db.get_claims_code_delete(conn)
+        reconnect = connected and code_email.wanted(ctx, conn) and not code_email.granted(db.onedrive_account(conn))
     return {"channel": channel, "mail_from": claim_lib.mail_word(mail_from), "mail_connected": connected,
+            "delete": delete, "reconnect": reconnect,
             "mail_available": ctx.mailbox is not None}
 
 
@@ -631,6 +635,8 @@ def code_from_mailbox(ctx, signin):
         if (since, found[0]) in ctx.mail_code_tried:
             return False
         ctx.mail_code_tried.add((since, found[0]))
+        with ctx.connect() as conn:
+            db.save_claims_schedule(conn, code_email=found[0])     # deleted once the provider accepts the code
         reply = ctx.connector.signin_code(found[1])
     except (onedrive.OneDriveError, claim_lib.ConnectorError, ValueError) as exc:
         ctx.log.warning("sign-in code from the mailbox: %s", type(exc).__name__)   # never the email or the code
@@ -646,6 +652,8 @@ def claims_signin_status(ctx):
     if failed:
         return failed
     view = signin_view(reply.body)
+    if view["state"] in ("signed_in", "failed"):
+        code_email.finish(ctx, view["state"] == "signed_in")
     from_mailbox = view["state"] == "code_needed" and code_from_mailbox(ctx, reply.body.get("signin"))
     if from_mailbox:
         view = {"state": "checking", "message": "Found the provider's email and sent its code. Waiting for the provider to accept it."}
@@ -665,6 +673,7 @@ def claims_signin(ctx):
         if channel not in ("sms", "email") or not isinstance(mail_from, str) or len(mail_from.strip()) > 200:
             return jsonify(ok=False, error="Choose SMS or email, and give the word in 200 characters or fewer."), 400
         db.save_claims_code(conn, channel, mail_from.strip())
+    code_email.finish(ctx, False)      # a new sign-in: whatever the last one was sent stays in the mailbox
     reply, failed = connector_json(lambda: ctx.connector.signin(channel))
     if failed:
         return failed

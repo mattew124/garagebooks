@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import claims as claim_lib
-from . import claims_session, db, jobs
+from . import claims_session, code_email, db, jobs
 from .routes import claims as claims_routes
 
 SIGNIN_POLL_SECONDS = 3
@@ -135,6 +135,7 @@ def ensure_signed_in(ctx):
             if problem:
                 return problem
             db.save_claims_schedule(conn, signin_tried_at=datetime.now(UTC))
+        code_email.finish(ctx, False)
         reply = ctx.connector.signin("email")
         if not reply.ok:
             raise jobs.JobError(f"The connector would not start a sign-in: {reply.error}")
@@ -156,6 +157,8 @@ def wait_for_sign_in(ctx):
     waiting_for_code = False
     while time.monotonic() < deadline:
         signin = connector_health(ctx).get("signin") or {}
+        if signin.get("state") in ("signed_in", "failed"):
+            code_email.finish(ctx, signin["state"] == "signed_in")
         if signin.get("state") == "signed_in":
             return
         if signin.get("state") == "failed":
