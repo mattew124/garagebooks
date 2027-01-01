@@ -75,7 +75,7 @@ Grafana dashboard (`grafana/`). See README.md and `docs/`, the documentation sit
 
 Everything runs through `make`; `make help` lists each target with its options, so don't read the `Makefile` or
 `scripts/` to find one. Start a checkout with `make setup`. Merge with `make ship PR=<number>`, or several with
-`make ship PRS="<number> <number>"`.
+`make ship PRS="<number> <number>"`; all worktrees share one queue (`make ship-status`), so just ship and wait.
 More in [docs/development.md](docs/development.md); what runs at each stage is in
 [docs/workflow.md](docs/workflow.md), whose table a test compares with `.github/workflows/`. A new `dev.sh` command gets a target, with its options in its
 help line, in the same change.

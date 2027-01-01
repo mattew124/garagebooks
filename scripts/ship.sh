@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # Merge pull requests, wait for CI to publish the edge image, then run that image on the main dev stack.
 #
-#   scripts/ship.sh PR [PR...]  squash-merge them in that order, then wait and deploy once, from the last commit
+#   scripts/ship.sh PR [PR...]  queue them, then squash-merge them in that order and deploy once, from the last commit
+#   scripts/ship.sh --status    what is queued
+#   scripts/ship.sh --run       work through the queue (what the detached runner runs)
 #   scripts/ship.sh --wait SHA  only wait for SHA's edge image and deploy it (what the detached waiter runs)
+#
+# One queue serves every worktree on this machine, and one runner works through it, so two sessions never merge at
+# once. A pull request is queued when it is open, into main, not a draft and its checks have not failed; checks still
+# running are waited for (up to SHIP_CHECK_SECONDS), and one that is ready goes ahead of one that is not. What was
+# queued is what merges: a push made since is refused. A failed entry is reported and dropped, and the queue goes on.
+# The command follows its own entry and exits with its result; interrupting it leaves the entry queued, and WAIT=0
+# returns as soon as it is queued. The runner is detached like the waiter below, and a later ship starts another if
+# it was lost (a reboot), which carries on with what is still queued.
 #
 # Nothing merges unless every pull request given is ready: open, not a draft, into main, its required checks passed.
 # Several are first merged on trial, here, in a checkout that is thrown away: a conflict stops the batch, and when two
@@ -36,7 +46,11 @@
 #   SHIP_LOCK          the lock file (default ~/.cache/garagebooks/ship.lock)
 #   SHIP_STATE         the commit last deployed (default ~/.cache/garagebooks/ship.last)
 #   SHIP_MAIN          the main checkout (default: found from this script; the tests)
-#   SHIP_FOREGROUND=1  run the waiter in this process (the tests)
+#   SHIP_QUEUE         the queue's folder (default ~/.cache/garagebooks/ship.queue)
+#   SHIP_CHECK_SECONDS how long a queued pull request's running checks are waited for (default 2700)
+#   SHIP_POLL_SECONDS  how often the queue is looked at while waiting (default 20)
+#   WAIT=0             queue and return at once
+#   SHIP_FOREGROUND=1  run the runner and the waiter in this process (the tests)
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,6 +65,10 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/garagebooks"
 log="${SHIP_LOG:-$cache/ship.log}"
 lock="${SHIP_LOCK:-$cache/ship.lock}"
 state="${SHIP_STATE:-$cache/ship.last}"
+queue="${SHIP_QUEUE:-$cache/ship.queue}"
+check_seconds="${SHIP_CHECK_SECONDS:-2700}"
+poll_seconds="${SHIP_POLL_SECONDS:-20}"
+self="$here/scripts/ship.sh"
 # What the dev stack reads from the checkout rather than from the image.
 stack_files=("dev/compose*.yml" scripts/dev.sh grafana/provider.dev.yml tests/fake_connector.py)
 
@@ -174,16 +192,24 @@ wait_and_deploy() {
     ) 9>"$lock" || { notified=1; return 1; }       # the deploy said what went wrong itself
 }
 
-detach() {
+# Run this script again, detached from the terminal or session, logging to $log. $1 names the systemd unit.
+spawn() {
+    local unit="$1" script="$self"
+    shift
+    [ -x "$script" ] || script="$main/scripts/ship.sh"          # the worktree that queued it has been removed
     mkdir -p "$(dirname "$log")"
+    if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --quiet --collect --unit="$unit" \
+            --property=StandardOutput="append:$log" --property=StandardError="append:$log" "$script" "$@" 7>&- 8>&- 2>/dev/null; then
+        return 0
+    fi
+    setsid nohup "$script" "$@" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+}
+
+detach() {
     if [ -n "${SHIP_FOREGROUND:-}" ]; then
         wait_and_deploy "$1"
-    elif command -v systemd-run >/dev/null 2>&1 && systemd-run --user --quiet --collect \
-            --unit="garagebooks-ship-${1:0:7}" --property=StandardOutput="append:$log" \
-            --property=StandardError="append:$log" "$0" --wait "$1" 2>/dev/null; then
-        echo "Merged. Waiting for the image in the background: tail -f $log"
     else
-        setsid nohup "$0" --wait "$1" >>"$log" 2>&1 </dev/null &
+        spawn "garagebooks-ship-${1:0:7}" --wait "$1"
         echo "Merged. Waiting for the image in the background: tail -f $log"
     fi
 }
@@ -192,14 +218,22 @@ detach() {
 
 declare -A head=()          # pull request -> the commit that was checked
 
-check_ready() {
+# Open, into main and not a draft; remembers the commit.
+check_open() {
     local pr="$1" state draft base
     read -r state draft base "head[$pr]" < <(gh_retry pr view "$pr" --json state,isDraft,baseRefName,headRefOid \
         --jq '"\(.state) \(.isDraft) \(.baseRefName) \(.headRefOid)"') || die "could not read pull request $pr"
     [ "$state" = OPEN ] || die "pull request $pr is not open ($state)"
     [ "$draft" = false ] || die "pull request $pr is a draft; mark it ready first: gh pr ready $pr"
     [ "$base" = main ] || die "pull request $pr goes into $base, not main"
-    gh pr checks "$pr" --required >/dev/null || die "pull request $pr has required checks that have not passed"
+}
+
+# -> 0 the required checks passed, 8 still running, anything else failed.
+checks() { gh pr checks "$1" --required >/dev/null 2>&1; }
+
+check_ready() {
+    check_open "$1"
+    checks "$1" || die "pull request $1 has required checks that have not passed"
 }
 
 # Merge them all here, in order, without touching any branch or checkout. Sets $trial to the resulting commit, and
@@ -237,34 +271,186 @@ test_trial() {
     [ "$rc" = 0 ] || die "the pull requests fail their tests together. Nothing was merged"
 }
 
+# One queue entry, as "PR:commit" words.
 ship_prs() {
-    local pr sha="" done="" failed=""
-    for pr in "$@"; do [[ "$pr" =~ ^[0-9]+$ ]] || die "not a pull request number: $pr"; done
-    for pr in "$@"; do check_ready "$pr"; done
-    if [ "$#" -gt 1 ]; then
-        trial_merge "$@"
+    local pr pair sha="" done="" failed=""
+    local prs=()
+    for pair in "$@"; do
+        pr="${pair%:*}"
+        prs+=("$pr")
+        check_ready "$pr"
+        [ "${head[$pr]}" = "${pair#*:}" ] || die "pull request $pr was pushed to after it was queued; ship it again"
+    done
+    if [ "${#prs[@]}" -gt 1 ]; then
+        trial_merge "${prs[@]}"
         [ -z "$together" ] || test_trial
     fi
-    for pr in "$@"; do
+    for pr in "${prs[@]}"; do
         # Tried again: GitHub takes a moment to work out that the next one still merges after the one before it.
         if ! gh_retry pr merge "$pr" --squash --match-head-commit "${head[$pr]}"; then failed="$pr"; break; fi
         done="$done $pr"
         sha="$(gh_retry pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)" || sha=""
     done
-    [ -z "$failed" ] || echo "ship: pull request $failed did not merge, so the batch stopped there. Merged:${done:- none}" >&2
+    [ -z "$failed" ] || echo "ship: pull request $failed did not merge (if main has moved into it, merge main and ship it again), so the batch stopped there. Merged:${done:- none}" >&2
     [ -n "$done" ] || exit 1
     [ -n "$sha" ] || die "merged$done, but GitHub has no merge commit for the last one yet; run: ship.sh --wait <commit>"
-    detach "$sha"
+    detach "$sha" || return 1
     [ -z "$failed" ]
+}
+
+# ---- the queue ---------------------------------------------------------------------------------------------------
+# $queue/<time>-<pid>.entry holds "PR:commit ..."; its result, once run, is the exit code then what went wrong.
+
+entries() { local e; for e in "$queue"/*.entry; do [ ! -e "$e" ] || printf '%s\n' "$e"; done; }
+
+describe() { local pair out=""; for pair in $(<"$1"); do out="$out #${pair%:*}"; done; printf '%s' "${out# }"; }
+
+runner_busy() { ! flock -n "$queue/.runner" true; }
+
+# -> 0 when one of these is still being checked, so it is not its turn yet.
+still_checking() {
+    local pair rc
+    for pair in "$@"; do
+        rc=0
+        checks "${pair%:*}" || rc=$?
+        [ "$rc" != 8 ] || return 0
+    done
+    return 1
+}
+
+run_entry() {
+    local entry="$1" id="${1%.entry}" err rc=0 names
+    local pairs=()
+    read -ra pairs < "$entry"
+    names="$(describe "$entry")"
+    say "shipping $names"
+    err="$(mktemp)"
+    ( ship_prs "${pairs[@]}" ) 2>"$err" || rc=$?
+    cat "$err" >&2
+    { echo "$rc"; cat "$err"; } > "$id.tmp"
+    mv "$id.tmp" "$id.result"
+    rm -f "$entry" "$err"
+    [ "$rc" = 0 ] || notify error "$names did not ship; see $log"
+}
+
+run_queue() {
+    local entry ran
+    local pairs=()
+    mkdir -p "$queue"
+    exec 8>"$queue/.runner"
+    flock -n 8 || return 0                                     # another runner has it
+    cd "$main"
+    find "$queue" -name '*.result' -mmin +1440 -delete
+    while :; do
+        ran=""
+        for entry in $(entries); do
+            read -ra pairs < "$entry"
+            if [ $(($(date +%s) - $(stat -c %Y "$entry"))) -lt "$check_seconds" ] && still_checking "${pairs[@]}"; then
+                continue
+            fi
+            run_entry "$entry"
+            ran=1
+            break
+        done
+        [ -z "$ran" ] || continue
+        exec 7>"$queue/.lock"
+        flock 7
+        # Given up under the queue's lock, so an entry added now finds no runner and starts one.
+        if [ -z "$(entries)" ]; then flock -u 8; flock -u 7; return 0; fi
+        flock -u 7
+        sleep "$poll_seconds"
+    done
+}
+
+start_runner() {
+    runner_busy && return 0
+    if [ -n "${SHIP_FOREGROUND:-}" ]; then ( run_queue ); else spawn garagebooks-ship-queue --run; fi
+}
+
+# Sets $id to the entry for these pull requests: the one already queued, or a new one.
+enqueue() {
+    local pr rc entry pair wanted
+    local pairs=()
+    for pr in "$@"; do [[ "$pr" =~ ^[0-9]+$ ]] || die "not a pull request number: $pr"; done
+    for pr in "$@"; do
+        check_open "$pr"
+        rc=0
+        checks "$pr" || rc=$?
+        [ "$rc" = 0 ] || [ "$rc" = 8 ] || die "pull request $pr has required checks that have not passed"
+        pairs+=("$pr:${head[$pr]}")
+    done
+    wanted="${pairs[*]}"
+    mkdir -p "$queue"
+    exec 7>"$queue/.lock"
+    flock 7
+    id=""
+    for entry in $(entries); do
+        if [ "$(<"$entry")" = "$wanted" ]; then id="${entry%.entry}"; break; fi
+        for pair in $(<"$entry"); do                           # queued before in another form: the newest wins
+            case " $* " in *" ${pair%:*} "*) rm -f "$entry"; break ;; esac
+        done
+    done
+    if [ -z "$id" ]; then
+        id="$queue/$(date +%s%N)-$$"
+        echo "$wanted" > "$id.tmp"
+        mv "$id.tmp" "$id.entry"
+    fi
+    flock -u 7
+}
+
+position() { entries | grep -n -x -F "$1.entry" | cut -d: -f1; }
+
+# Wait for this entry's result and exit with it.
+follow() {
+    local id="$1" at last=""
+    while [ ! -e "$id.result" ]; do
+        if [ ! -e "$id.entry" ]; then
+            [ -e "$id.result" ] && break
+            die "this entry was replaced by a newer ship of the same pull request"
+        fi
+        start_runner
+        [ -e "$id.result" ] && break
+        at="$(position "$id" || true)"
+        if [ -n "$at" ] && [ "$at" != "$last" ]; then echo "Waiting: position $at in the ship queue (log $log)"; last="$at"; fi
+        sleep "$poll_seconds"
+    done
+    [ -n "${SHIP_FOREGROUND:-}" ] || tail -n +2 "$id.result" >&2          # in the foreground it was already printed
+    return "$(head -n 1 "$id.result")"
+}
+
+queue_and_follow() {
+    local id names
+    enqueue "$@"
+    names="$(describe "$id.entry" 2>/dev/null || printf '%s' "$*")"
+    if runner_busy; then
+        echo "Another ship is running: $names queued (position $(position "$id" || echo 1)), not merged yet."
+    fi
+    if [ "${WAIT:-1}" = 0 ]; then
+        echo "$names queued, not merged yet. Watch: make ship-status, tail -f $log"
+        start_runner
+        return 0
+    fi
+    follow "$id"
+}
+
+show_queue() {
+    local entry n=0
+    for entry in $(entries); do
+        n=$((n + 1))
+        echo "$n. $(describe "$entry")"
+    done
+    if [ "$n" = 0 ]; then echo "The ship queue is empty."; elif ! runner_busy; then echo "No runner: the next make ship starts one."; fi
 }
 
 # Everything below is one function and the last line runs it and exits, so bash has read the whole script before it
 # starts: a waiter keeps working when this file changes under it (a git pull in the main checkout, say).
 ship() {
     case "${1:-}" in
-        "") die "usage: ship.sh PR [PR...] | ship.sh --wait SHA" ;;
+        "") die "usage: ship.sh PR [PR...] | ship.sh --status | ship.sh --run | ship.sh --wait SHA" ;;
+        --status) mkdir -p "$queue"; show_queue ;;
+        --run) run_queue ;;
         --wait) [ -n "${2:-}" ] || die "--wait needs a commit"; wait_and_deploy "$2" ;;
-        *) ship_prs "$@" ;;
+        *) queue_and_follow "$@" ;;
     esac
 }
 ship "$@"; exit $?
