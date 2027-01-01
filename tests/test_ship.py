@@ -1,5 +1,6 @@
 """scripts/ship.sh: merge a pull request, wait for CI to publish the edge image, then put that image on the main dev
 stack. `gh` and `make` are stubs on PATH that log their calls; SHIP_FOREGROUND=1 runs the waiter in the foreground."""
+import fcntl
 import os
 import stat
 import subprocess
@@ -28,7 +29,10 @@ GH = r"""#!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 case "$1 $2" in
   "repo view") echo "mattew124/garagebooks" ;;
-  "pr checks") case " ${RED_PRS:-} " in *" $3 "*) exit 1 ;; esac; exit "${CHECKS_RC:-0}" ;;
+  "pr checks") case " ${RED_PRS:-} " in *" $3 "*) exit 1 ;; esac
+      n=$(($(cat "$STUB_DIR/c" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STUB_DIR/c"
+      [ "$n" -gt "${PENDING_TIMES:-0}" ] || exit 8
+      exit "${CHECKS_RC:-0}" ;;
   "pr merge") case " ${STUCK_PRS:-} " in *" $3 "*) echo "not mergeable" >&2; exit 1 ;; esac; exit 0 ;;
   "pr view")
       case "$*" in *mergeCommit*) echo "$MERGE_SHA"; exit 0 ;; esac
@@ -72,6 +76,7 @@ def run(tmp_path, *args, **env):
         ["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=60,
         env={**os.environ, "SHIP_MAIN": str(main), "PR_HEAD": HEAD, "PATH": f"{bin_dir}:{os.environ['PATH']}", "STUB_LOG": str(log), "STUB_DIR": str(tmp_path),
              "MERGE_SHA": SHA, "SHIP_FOREGROUND": "1", "SHIP_LOCK": str(tmp_path / "lock"),
+             "SHIP_QUEUE": str(tmp_path / "queue"),
              "SHIP_STATE": str(tmp_path / "state" / "last"),
              "SHIP_NOTIFY_CMD": str(bin_dir / "notify"), "SHIP_WAIT_SECONDS": "30", **env},
     )
@@ -417,3 +422,68 @@ def test_a_batch_that_stops_part_way_says_so_and_deploys_what_merged(tmp_path):
     assert r.returncode != 0
     assert "2" in r.stderr and "1" in r.stderr
     assert len([c for c in calls if c.startswith("make ")]) == 1
+
+
+# ---- one queue for every worktree ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def another_ship(tmp_path):
+    """Another checkout's ship is running: it holds the queue's runner lock until the test calls this."""
+    (tmp_path / "queue").mkdir()
+    with open(tmp_path / "queue" / ".runner", "w") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        yield lambda: fcntl.flock(holder, fcntl.LOCK_UN)
+
+
+def test_a_ship_while_another_runs_is_queued_and_merged_by_the_runner_in_order(tmp_path, another_ship):
+    for number in ("7", "8"):
+        r, calls = run(tmp_path, number, WAIT="0")
+        assert r.returncode == 0, r.stderr
+        assert "queued" in r.stdout and "not merged yet" in r.stdout
+        assert merged(calls) == []
+    status, _ = run(tmp_path, "--status")
+    assert status.stdout.index("#7") < status.stdout.index("#8")
+    another_ship()
+    r, calls = run(tmp_path, "--run")
+    assert r.returncode == 0, r.stderr
+    assert merged(calls) == ["7", "8"]
+    assert "empty" in run(tmp_path, "--status")[0].stdout
+
+
+def test_a_queued_pull_request_that_fails_does_not_hold_up_the_next(tmp_path, another_ship):
+    run(tmp_path, "7", WAIT="0")
+    run(tmp_path, "8", WAIT="0")
+    another_ship()
+    _, calls = run(tmp_path, "--run", RED_PRS="7")
+    assert merged(calls) == ["8"]
+    assert any(c.startswith("notify error") and "#7" in c for c in calls)
+
+
+def test_a_push_after_queueing_is_not_merged(tmp_path, another_ship):
+    run(tmp_path, "7", WAIT="0")
+    another_ship()
+    r, calls = run(tmp_path, "--run", PR_HEAD="b" * 40)
+    assert merged(calls) == []
+    assert "pushed" in r.stderr
+
+
+def test_queueing_the_same_pull_request_twice_merges_it_once(tmp_path, another_ship):
+    run(tmp_path, "7", WAIT="0")
+    run(tmp_path, "7", WAIT="0")
+    another_ship()
+    _, calls = run(tmp_path, "--run")
+    assert merged(calls) == ["7"]
+
+
+def test_running_checks_are_waited_for(tmp_path):
+    r, calls = run(tmp_path, "123", PENDING_TIMES="3")
+    assert r.returncode == 0, r.stderr
+    assert merged(calls) == ["123"]
+    assert len([c for c in calls if c.startswith("gh pr checks")]) >= 4
+
+
+def test_checks_that_never_finish_are_given_up_on(tmp_path):
+    r, calls = run(tmp_path, "123", PENDING_TIMES="1000", SHIP_CHECK_SECONDS="0")
+    assert r.returncode != 0
+    assert merged(calls) == []
+    assert "have not passed" in r.stderr

@@ -263,6 +263,17 @@ of an older commit, and only the newest is deployed. Its progress is in `~/.cach
 `SHIP_NOTIFY_CMD` in `dev.env` to a command that takes a level (`info` or `error`) and a message, to be told when it
 finishes or fails. A failed CI run publishes nothing and leaves the stack as it was.
 
+**One queue for every worktree.** `make ship` puts the pull request in a queue that all checkouts on the machine
+share, and a single runner, detached from any session, merges from it one at a time, so two sessions no longer race each
+other to `main`. A pull request is accepted when its checks have passed or are still running; running checks are waited
+for (up to `SHIP_CHECK_SECONDS`, 45 minutes), and one that is ready goes ahead of one that isn't. The command waits for
+its own result and exits with it; interrupting it leaves the entry queued, and `make ship PR=<number> WAIT=0` returns as
+soon as it is queued. `make ship-status` lists the queue. A push made after queueing is not merged: ship it again. An
+entry that fails (a red check, a conflict with `main`) is reported in the log and through `SHIP_NOTIFY_CMD`, dropped,
+and the queue carries on. If the runner is lost (a reboot), the next `make ship` starts another, which takes up what is
+still queued. The queue orders only `make ship`: a merge made on GitHub, or by a checkout whose `scripts/ship.sh`
+predates the queue, doesn't wait in it.
+
 `make ship PRS="12 15 14"` merges several in that order and deploys once. Nothing merges unless all of them are ready
 (not a draft, required checks passed) and they merge together without a conflict. When two change the same file, or one
 changes `schema.sql`, the test suite runs on the combination first. If GitHub refuses one part way, the batch stops there

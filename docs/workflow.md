@@ -29,7 +29,8 @@ exactly what they say. This page explains them, and a test fails when its table 
    ([Development](development.md#dev-stack)). Run the tests of what you touched.
 2. **Pull request.** GitHub tests the branch *merged with `main` as it is at that moment*. A new push cancels the run on
    the commit it replaces.
-3. **Merge.** `make ship PR=<number>` squash-merges once the required checks have passed.
+3. **Merge.** `make ship PR=<number>` queues the pull request (one queue for all worktrees) and squash-merges it
+   once the required checks have passed.
 4. **Edge image.** The merge runs the tests again, because `main` may have moved since the pull request was tested: two changes
    that each pass can fail together. Only a pass publishes an image, and the main dev stack then runs it. A merge
    that changes nothing the image is built from publishes none.

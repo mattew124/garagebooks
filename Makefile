@@ -90,9 +90,13 @@ demo-screenshots: ## Take the documentation screenshots (demo stack only, never 
 # ---- housekeeping across stacks -----------------------------------------------------------------
 
 .PHONY: ship
-ship: ## Squash-merge: PR=<number>, or PRS="<number> <number>" in that order (checked together first). Then deploys once to the main dev stack in the background (log ~/.cache/garagebooks/ship.log)
+ship: ## Squash-merge: PR=<number>, or PRS="<number> <number>" in that order (checked together first), in one queue for all worktrees; WAIT=0 returns once queued. Then deploys once to the main dev stack in the background (log ~/.cache/garagebooks/ship.log)
 	@test -n "$(PR)$(PRS)" || { echo 'usage: make ship PR=<number>, or PRS="<number> <number>"'; exit 2; }
 	scripts/ship.sh $(PR) $(PRS)
+
+.PHONY: ship-status
+ship-status: ## What is queued to ship, from every worktree
+	scripts/ship.sh --status
 
 .PHONY: prune auto-prune auto-prune-on auto-prune-off
 prune: ## Destroy stacks of merged branches and removed checkouts; DRY_RUN=1 only lists them
