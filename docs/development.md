@@ -308,6 +308,11 @@ main checkout's own stacks are never pruned. `prune` removes stacks only: the wo
 `destroy`. `make auto-prune-on` adds one entry to your crontab that runs the main checkout's `scripts/dev.sh`, so it
 outlives every worktree, and logs to `~/.cache/garagebooks/dev-prune.log`.
 
+`scripts/sweep.sh` clears what merged work leaves besides stacks: worktree folders, local and remote branches, and
+leftover Docker volumes. It only reports unless given `--apply`. `make auto-sweep-on` runs it with `--apply` every
+Sunday at 04:30 from the crontab, logging to `~/.cache/garagebooks/sweep.log`; `make auto-sweep-off` stops it, and
+`make auto-sweep` says whether it is on.
+
 Each dev stack creates its own Docker network. Docker's default address pool starts at
 `172.17.0.0/16` and moves on to `192.168.0.0/16` after about ten networks, and a network
 there (even a stopped one) captures routing for the whole range, which VPN clients and home

@@ -32,6 +32,8 @@
 #   scripts/dev.sh auto-prune [on|off]
 #                                    run `prune` hourly from cron (the main checkout's copy), or stop it;
 #                                    with neither, says whether it is on
+#   scripts/dev.sh auto-sweep [on|off]
+#                                    the same for `scripts/sweep.sh --apply`, weekly
 #   scripts/dev.sh test-browser [--onedrive] [--failed] [--only TEXT]
 #                                    run the browser tests against the dev stack;
 #                                    --onedrive fails if the real OneDrive checks can't run
@@ -725,35 +727,43 @@ prune() {
     done < <(all_stacks)
 }
 
-# ---- auto-prune: prune from cron ------------------------------------------------
+# ---- auto-prune and auto-sweep: clean-up from cron -------------------------------
 
-CRON_BEGIN='# BEGIN garagebooks dev-prune'
-CRON_END='# END garagebooks dev-prune'
-
-auto_prune() {
-    local main_root log others
-    main_root="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-    log="$HOME/.cache/garagebooks/dev-prune.log"
-    others="$(crontab -l 2>/dev/null | sed "/^${CRON_BEGIN}\$/,/^${CRON_END}\$/d")" || true
-    case "${1:-}" in
+# cron_entry <command name> <marker> <how often, in words> <log name> <cron schedule and command> [on|off]
+# Each command manages one marked block of the crontab and leaves the rest alone.
+cron_entry() {
+    local name="$1" begin="# BEGIN $2" end="# END $2" log="$HOME/.cache/garagebooks/$4" others
+    others="$(crontab -l 2>/dev/null | sed "/^${begin}\$/,/^${end}\$/d")" || true
+    case "${6:-}" in
         on)
             mkdir -p "$(dirname "$log")"
-            # The main checkout's copy: a worktree's folder goes away when the worktree is removed.
             { [ -z "$others" ] || printf '%s\n' "$others"
-              printf '%s\n' "$CRON_BEGIN" \
-                  '# Written by scripts/dev.sh auto-prune; "scripts/dev.sh auto-prune off" removes it.' \
-                  "23 * * * * \"$main_root/scripts/dev.sh\" prune >> \"$log\" 2>&1" "$CRON_END"
+              printf '%s\n' "$begin" \
+                  "# Written by scripts/dev.sh $name; \"scripts/dev.sh $name off\" removes it." \
+                  "$5 >> \"$log\" 2>&1" "$end"
             } | crontab -
-            crontab -l 2>/dev/null | grep -qxF "$CRON_BEGIN" || { echo "dev: the cron entry didn't take; see crontab -l" >&2; exit 1; }
-            echo "dev: auto-prune on: hourly, log in $log" ;;
+            crontab -l 2>/dev/null | grep -qxF "$begin" || { echo "dev: the cron entry didn't take; see crontab -l" >&2; exit 1; }
+            echo "dev: $name on: $3, log in $log" ;;
         off)
             if [ -n "$others" ]; then printf '%s\n' "$others" | crontab -; else crontab -r 2>/dev/null || true; fi
-            echo "dev: auto-prune off" ;;
+            echo "dev: $name off" ;;
         "")
-            if crontab -l 2>/dev/null | grep -qxF "$CRON_BEGIN"; then echo "dev: auto-prune on (log in $log)"
-            else echo "dev: auto-prune off"; fi ;;
-        *) echo "dev: auto-prune takes on, off or nothing" >&2; exit 2 ;;
+            if crontab -l 2>/dev/null | grep -qxF "$begin"; then echo "dev: $name on (log in $log)"
+            else echo "dev: $name off"; fi ;;
+        *) echo "dev: $name takes on, off or nothing" >&2; exit 2 ;;
     esac
+}
+
+# The main checkout's scripts: a worktree's folder goes away when the worktree is removed.
+main_scripts() { echo "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/scripts"; }
+
+auto_prune() {
+    cron_entry auto-prune "garagebooks dev-prune" hourly dev-prune.log "23 * * * * \"$(main_scripts)/dev.sh\" prune" "${1:-}"
+}
+
+auto_sweep() {
+    cron_entry auto-sweep garagebooks-sweep "weekly, on Sunday" sweep.log \
+        "30 4 * * 0 \"$(main_scripts)/sweep.sh\" --apply" "${1:-}"
 }
 
 case "${1:-}" in
@@ -783,6 +793,7 @@ case "${1:-}" in
     list) docker compose ls -a --filter name=garagebooks-dev ;;
     prune) prune "${2:-}" ;;
     auto-prune) auto_prune "${2:-}" ;;
+    auto-sweep) auto_sweep "${2:-}" ;;
     setup) setup ;;
     info) info ;;
     screenshots) demo_screenshots ;;

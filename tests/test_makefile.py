@@ -39,6 +39,7 @@ def test_arguments_pass_through():
     assert "sample-expenses clear" in make("sample-expenses-clear").stdout
     assert "prune --dry-run" in make("prune", "DRY_RUN=1").stdout
     assert "auto-prune on" in make("auto-prune-on").stdout
+    assert "auto-sweep on" in make("auto-sweep-on").stdout
     assert "dev.sh demo up" in make("demo-up").stdout
     assert "ship.sh 12" in make("ship", "PR=12").stdout
     assert "ship.sh  12 15 14" in make("ship", "PRS=12 15 14").stdout
