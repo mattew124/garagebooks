@@ -325,19 +325,23 @@ def test_prune_dry_run_changes_nothing(repo, tmp_path):
     assert "garagebooks-dev-done" in r.stdout and "garagebooks-dev-gone" in r.stdout
 
 
-def test_auto_prune_adds_and_removes_its_own_cron_entry_only(repo, tmp_path):
+@pytest.mark.parametrize("command, job", [("auto-prune", '/scripts/dev.sh" prune'), ("auto-sweep", '/scripts/sweep.sh" --apply')],
+                         ids=["prune", "sweep"])
+def test_a_cleanup_command_adds_and_removes_its_own_cron_entry_only(repo, tmp_path, command, job):
     env = fake_tools(tmp_path, {})
     (tmp_path / "crontab").write_text("0 6 * * * /opt/other-job.sh\n")
     wt = worktree(repo, "anywhere")
-    assert dev(wt, env, "auto-prune", "on").returncode == 0
-    assert dev(wt, env, "auto-prune", "on").returncode == 0      # twice: still one entry
+    other = "auto-sweep" if command == "auto-prune" else "auto-prune"
+    assert dev(wt, env, command, "on").returncode == 0
+    assert dev(wt, env, command, "on").returncode == 0      # twice: still one entry
+    assert f"{other} off" in dev(wt, env, other).stdout
     tab = (tmp_path / "crontab").read_text()
     assert "/opt/other-job.sh" in tab
-    jobs = [line for line in tab.splitlines() if "dev.sh" in line and not line.startswith("#")]
+    jobs = [line for line in tab.splitlines() if str(repo) in line]
     # The main checkout's script: a worktree's folder goes away when it is removed.
-    assert len(jobs) == 1 and f'"{repo}/scripts/dev.sh" prune' in jobs[0]
-    assert "on" in dev(wt, env, "auto-prune").stdout
-    assert dev(wt, env, "auto-prune", "off").returncode == 0
+    assert len(jobs) == 1 and f'"{repo}{job}' in jobs[0]
+    assert f"{command} on" in dev(wt, env, command).stdout
+    assert dev(wt, env, command, "off").returncode == 0
     assert (tmp_path / "crontab").read_text() == "0 6 * * * /opt/other-job.sh\n"
 
 

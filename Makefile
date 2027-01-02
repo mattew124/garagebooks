@@ -98,7 +98,7 @@ ship: ## Squash-merge: PR=<number>, or PRS="<number> <number>" in that order (ch
 ship-status: ## What is queued to ship, from every worktree
 	scripts/ship.sh --status
 
-.PHONY: prune auto-prune auto-prune-on auto-prune-off
+.PHONY: prune auto-prune auto-prune-on auto-prune-off auto-sweep auto-sweep-on auto-sweep-off
 prune: ## Destroy stacks of merged branches and removed checkouts; DRY_RUN=1 only lists them
 	$(DEV) prune $(if $(DRY_RUN),--dry-run)
 auto-prune: ## Say whether the hourly prune is on
@@ -107,6 +107,12 @@ auto-prune-on: ## Run prune hourly from cron
 	$(DEV) auto-prune on
 auto-prune-off: ## Stop the hourly prune
 	$(DEV) auto-prune off
+auto-sweep: ## Say whether the weekly sweep of merged worktrees and branches is on
+	$(DEV) auto-sweep
+auto-sweep-on: ## Run scripts/sweep.sh --apply weekly from cron
+	$(DEV) auto-sweep on
+auto-sweep-off: ## Stop the weekly sweep
+	$(DEV) auto-sweep off
 
 # ---- tests, analysis and docs -------------------------------------------------------------------
 
